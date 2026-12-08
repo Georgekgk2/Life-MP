@@ -110,6 +110,9 @@ medusaIntegrationTestRunner({
           "Карпатський Льон",
         );
         expect(response.data.artisan_application.status).toBe("pending");
+        expect(response.data.artisan_application.privacy_policy_version).toBe(
+          "2026-12-08-v1",
+        );
         expect(
           response.data.artisan_application.privacy_consent_accepted_at,
         ).toBeTruthy();
@@ -129,6 +132,27 @@ medusaIntegrationTestRunner({
         );
         expect(persisted).toBeDefined();
         expect(persisted.email).toBe("olena@karpaty-linen.ua");
+
+        const marketplaceService = getContainer().resolve(
+          MARKETPLACE_MODULE,
+        ) as {
+          listAuditEvents: (
+            filters: Record<string, unknown>,
+          ) => Promise<
+            Array<{ action: string; payload: Record<string, unknown> }>
+          >;
+        };
+        const consentEvents = await marketplaceService.listAuditEvents({
+          action: "artisan_application.privacy_consent_accepted",
+          correlation_id: response.data.artisan_application.id,
+        });
+        expect(consentEvents).toHaveLength(1);
+        expect(consentEvents[0]?.payload).toMatchObject({
+          application_id: response.data.artisan_application.id,
+          accepted_terms: true,
+          accepted_privacy_policy: true,
+          privacy_policy_version: "2026-12-08-v1",
+        });
       });
 
       it("0b. rejects non-allowlisted portfolio_url schemes on POST /public/artisan-applications", async () => {

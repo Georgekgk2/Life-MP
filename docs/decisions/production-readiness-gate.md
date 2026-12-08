@@ -372,3 +372,15 @@ Public infrastructure accessibility не є application, legal, financial або
 - **Promotion scope:** лише `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound canonical runner; Compose зберігає fixture-only flags. DB migrations/restore, DNS/TLS, live integrations, host cleanup і customer notifications поза scope.
 - **Review boundary:** no-peer-review виняток `EXC-20261003-SINGLE-OWNER-PR-127-RUNNER-FIX` покриває тільки runner-fix PR #127; усі required checks мають пройти на фінальному head. Exception не змінює точні images/source/run grant та не дозволяє інші host-side дії.
 - **Післяпромоційна перевірка:** canonical `verify` підтвердив commerce `sha256:a39f61738f6f0eeb7a11582fe4b3ef603f779e49fa494ad2894830cbda1c429e`, storefront `sha256:66923372c46a122a499a83a8b20290f950a28dad89feec787add2ed3963ae581` та успішні HTTP checks. Browser smoke відобразив `/` demo banner, `/catalog` fixture catalog і `/checkout` synthetic demo flow; реальні персональні дані, оплата та доставка не використовувалися.
+
+### DEMO-UPDATE-a1b3096 — public artisan intake та P0 security remediation для public-demo
+
+- **Дата запису:** 2026-12-08.
+- **Статус:** `SCOPED GRANT PINNED / PROMOTION PENDING / PUBLIC-DEMO ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** лише fixture-only `https://life-mp.pp.ua/` для демонстрації оновленої форми `/join-as-artisan` (`POST /public/artisan-applications` з атомарним записом згоди в `audit_event`, rate limiting і allowlist) та P0 remediation залежностей/образів; live payments, shipping і fiscalization залишаються вимкненими.
+- **Незмінний release candidate:** merged source commit `a1b3096b9bbd275645bfd2073cce20f928ba851f` (PR #139), [Release Container Images run 48167994807](https://github.com/Georgekgk2/Life-MP/actions/runs/48167994807), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `4256e77ca171f51395034ba7c602894298e2abc9f4b76b2a3f127ddaf7f7820c`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:b10845948cdce66c83dc3a2e2b5a0ca849a36593d76e68ef5fbeacc1b0c08a52`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:b68862dfe726de9acb9afad9b30530a9292ac952fde1f03c95245d225fae6c78`.
+- **Scan та provenance:** release run `48167994807` успішний; обидва fail-closed Trivy archive scans (без `.trivyignore`), checksum invariant і Cosign attest/verify завершилися успішно.
+- **Promotion scope:** лише `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound canonical runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh`; Compose зберігає fixture-only flags та вмикає `PUBLIC_INTAKE_TRUST_PROXY=true` для rate limiting за Caddy. DB migrations/restore, DNS/TLS, live integrations, host cleanup і customer notifications поза scope.
+- **Післяпромоційний стан:** поки не виконано canonical `promote`, `verify` і browser smoke на `https://life-mp.pp.ua`, цей запис не є доказом оновлення хоста.

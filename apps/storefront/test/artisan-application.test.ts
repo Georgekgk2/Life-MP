@@ -15,6 +15,7 @@ describe("artisanApplicationSchema", () => {
     phone: "+380 67 123 45 67",
     portfolioUrl: "https://instagram.com/craft_pottery",
     acceptedTerms: true as const,
+    acceptedPrivacy: true as const,
   };
 
   it("validates a complete, correct artisan application", () => {
@@ -108,5 +109,34 @@ describe("artisanApplicationSchema", () => {
     expect(categoryOptions.length).toBeGreaterThan(0);
     const pottery = categoryOptions.find((c) => c.value === "pottery");
     expect(pottery?.label).toContain("Кераміка");
+  });
+
+  it("accepts a social handle and trims surrounding whitespace", () => {
+    const result = artisanApplicationSchema.safeParse({
+      ...validPayload,
+      name: "  Оксана Шевченко  ",
+      portfolioUrl: "  @craft_pottery  ",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.name).toBe("Оксана Шевченко");
+      expect(result.data.portfolioUrl).toBe("@craft_pottery");
+    }
+  });
+
+  it("rejects dangerous URI schemes in portfolioUrl", () => {
+    const result = artisanApplicationSchema.safeParse({
+      ...validPayload,
+      portfolioUrl: "javascript:alert(1)",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("fails when personal data privacy consent is not accepted", () => {
+    const result = artisanApplicationSchema.safeParse({
+      ...validPayload,
+      acceptedPrivacy: false,
+    });
+    expect(result.success).toBe(false);
   });
 });

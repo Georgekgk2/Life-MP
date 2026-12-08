@@ -1,9 +1,27 @@
 import { defineMiddlewares, authenticate } from "@medusajs/medusa";
 import { assertMarketplaceCoreLocalMode } from "../modules/marketplace/authorization.js";
+import {
+  applyPublicIntakeCors,
+  publicArtisanIntakeRateLimiter,
+} from "../modules/marketplace/public-intake-middleware.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
 
 export default defineMiddlewares({
   routes: [
+    {
+      matcher: "/public/artisan-applications",
+      middlewares: [
+        applyPublicIntakeCors,
+        publicArtisanIntakeRateLimiter.middleware,
+        (req, _res, next) => {
+          if (req.body && typeof req.body === "object") {
+            (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
+              sanitizeLogPayload(req.body as Record<string, unknown>);
+          }
+          next();
+        },
+      ],
+    },
     {
       matcher: "/vendor/marketplace/*",
       middlewares: [
@@ -93,9 +111,12 @@ export default defineMiddlewares({
             req.method === "GET" &&
             /^\/store\/catalog\/products\/[^/]+\/reviews$/.test(targetPath);
 
+          if (isArtisanApplicationPost) {
+            return publicArtisanIntakeRateLimiter.middleware(req, res, next);
+          }
+
           if (
             isCatalogGet ||
-            isArtisanApplicationPost ||
             isCustomerOrderOrReviewRoute ||
             isPublicProductReviewsGet
           ) {

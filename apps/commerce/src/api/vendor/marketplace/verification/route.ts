@@ -24,7 +24,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!parseResult.success) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      `Invalid verification payload: ${JSON.stringify(parseResult.error.errors)}`,
+      `Invalid verification payload: ${JSON.stringify(parseResult.error.issues)}`,
     );
   }
 

@@ -2,6 +2,10 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError } from "@medusajs/framework/utils";
 import { z } from "zod";
 import { MARKETPLACE_MODULE } from "./constants.js";
+import type {
+  ArtisanApplicationWithConsentInput,
+  ArtisanApplicationWithConsentResult,
+} from "../../types/service-types.js";
 
 export const ARTISAN_PRIVACY_NOTICE_VERSION = "2026-12-08-v1";
 
@@ -65,15 +69,6 @@ export type CreateArtisanApplicationPayload = z.infer<
   typeof CreateArtisanApplicationInput
 >;
 
-type CreatedArtisanApplicationRecord = {
-  id: string;
-  name: string;
-  workshop_name: string;
-  category: string;
-  status: string;
-  created_at?: string | Date;
-};
-
 export async function handleCreateArtisanApplication(
   req: MedusaRequest,
   res: MedusaResponse,
@@ -98,49 +93,32 @@ export async function handleCreateArtisanApplication(
   } = parseResult.data;
 
   const marketplaceService = req.scope.resolve(MARKETPLACE_MODULE) as {
-    createArtisanApplications: (
-      data: Record<string, unknown>,
-    ) => Promise<CreatedArtisanApplicationRecord>;
-    createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
+    createArtisanApplicationWithConsent: (
+      input: ArtisanApplicationWithConsentInput,
+    ) => Promise<ArtisanApplicationWithConsentResult>;
   };
 
-  const created = await marketplaceService.createArtisanApplications({
-    name,
-    workshop_name,
-    category,
-    description,
-    email,
-    phone,
-    portfolio_url: portfolio_url || null,
-    status: "pending",
-  });
-
-  const consentAcceptedAt = new Date().toISOString();
-  await marketplaceService.createAuditEvents({
-    actor_id: created.id,
-    actor_type: "artisan_applicant",
-    action: "artisan_application.privacy_consent_accepted",
-    tenant_id: null,
-    listing_id: null,
-    correlation_id: created.id,
-    payload: {
-      application_id: created.id,
-      accepted_terms: true,
-      accepted_privacy_policy: true,
-      privacy_policy_version: ARTISAN_PRIVACY_NOTICE_VERSION,
-      accepted_at: consentAcceptedAt,
-    },
-  });
+  const { application, privacyPolicyVersion, consentAcceptedAt } =
+    await marketplaceService.createArtisanApplicationWithConsent({
+      name,
+      workshopName: workshop_name,
+      category,
+      description,
+      email,
+      phone,
+      portfolioUrl: portfolio_url || null,
+      privacyPolicyVersion: ARTISAN_PRIVACY_NOTICE_VERSION,
+    });
 
   res.status(201).json({
     artisan_application: {
-      id: created.id,
-      name: created.name,
-      workshop_name: created.workshop_name,
-      category: created.category,
-      status: created.status,
-      created_at: created.created_at,
-      privacy_policy_version: ARTISAN_PRIVACY_NOTICE_VERSION,
+      id: application.id,
+      name: application.name,
+      workshop_name: application.workshop_name,
+      category: application.category,
+      status: application.status,
+      created_at: application.created_at,
+      privacy_policy_version: privacyPolicyVersion,
       privacy_consent_accepted_at: consentAcceptedAt,
     },
     message: "Заявку успішно прийнято на розгляд спільноти Life-MP.",

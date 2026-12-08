@@ -404,6 +404,53 @@ medusaIntegrationTestRunner({
         );
         expect(response.data.artisan_application.reviewed_at).toBeDefined();
       });
+
+      it("8. rolls back artisan application atomically when consent audit insert fails", async () => {
+        publicArtisanIntakeRateLimiter.reset();
+        const marketplaceService = getContainer().resolve(
+          MARKETPLACE_MODULE,
+        ) as {
+          createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
+          listArtisanApplications: (
+            filters: Record<string, unknown>,
+          ) => Promise<Array<{ id: string; email: string }>>;
+        };
+
+        const auditSpy = jest
+          .spyOn(marketplaceService, "createAuditEvents")
+          .mockRejectedValueOnce(new Error("Simulated audit insert failure"));
+
+        const rollbackEmail = "rollback_atomic@opishnia.ua";
+        try {
+          let caughtError: ErrorWithResponse | undefined;
+          try {
+            await api.post("/public/artisan-applications", {
+              name: "Марія Тестова",
+              workshop_name: "Атомарна Майстерня",
+              category: "pottery",
+              description:
+                "Перевірка атомарного відкату заявки майстра при збої запису аудиту згоди.",
+              email: rollbackEmail,
+              phone: "+380 50 999 88 77",
+              portfolio_url: "https://example.ua/atomic",
+              accepted_terms: true,
+              accepted_privacy_policy: true,
+            });
+          } catch (error) {
+            caughtError = error as ErrorWithResponse;
+          }
+
+          expect(caughtError).toBeDefined();
+          expect(caughtError?.response.status).toBeGreaterThanOrEqual(500);
+
+          const orphaned = await marketplaceService.listArtisanApplications({
+            email: rollbackEmail,
+          });
+          expect(orphaned).toHaveLength(0);
+        } finally {
+          auditSpy.mockRestore();
+        }
+      });
     });
   },
 });

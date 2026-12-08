@@ -7,6 +7,8 @@ import {
 import type { Context } from "@medusajs/framework/types";
 import type { EntityManager } from "@medusajs/framework/mikro-orm/knex";
 import type {
+  ArtisanApplicationWithConsentInput,
+  ArtisanApplicationWithConsentResult,
   ProductReviewModerationInput,
   ProductReviewModerationResult,
 } from "../../types/service-types.js";
@@ -177,6 +179,76 @@ class MarketplaceModuleService extends MedusaService({
         reviewed_at: new Date(),
       },
       decision,
+    };
+  }
+
+  @InjectManager()
+  async createArtisanApplicationWithConsent(
+    input: ArtisanApplicationWithConsentInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<ArtisanApplicationWithConsentResult> {
+    return await this.createArtisanApplicationWithConsent_(
+      input,
+      sharedContext,
+    );
+  }
+
+  @InjectTransactionManager()
+  protected async createArtisanApplicationWithConsent_(
+    input: ArtisanApplicationWithConsentInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<ArtisanApplicationWithConsentResult> {
+    if (!sharedContext?.transactionManager) {
+      throw new Error(
+        "Створення заявки майстра потребує транзакційного менеджера сутностей.",
+      );
+    }
+
+    const created = await this.createArtisanApplications(
+      {
+        name: input.name,
+        workshop_name: input.workshopName,
+        category: input.category,
+        description: input.description,
+        email: input.email,
+        phone: input.phone,
+        portfolio_url: input.portfolioUrl,
+        status: "pending",
+      },
+      sharedContext,
+    );
+
+    const consentAcceptedAt = new Date().toISOString();
+    await this.createAuditEvents(
+      {
+        actor_id: created.id,
+        actor_type: "artisan_applicant",
+        action: "artisan_application.privacy_consent_accepted",
+        tenant_id: null,
+        listing_id: null,
+        correlation_id: created.id,
+        payload: {
+          application_id: created.id,
+          accepted_terms: true,
+          accepted_privacy_policy: true,
+          privacy_policy_version: input.privacyPolicyVersion,
+          accepted_at: consentAcceptedAt,
+        },
+      },
+      sharedContext,
+    );
+
+    return {
+      application: {
+        id: created.id,
+        name: created.name,
+        workshop_name: created.workshop_name,
+        category: created.category,
+        status: created.status,
+        created_at: created.created_at,
+      },
+      privacyPolicyVersion: input.privacyPolicyVersion,
+      consentAcceptedAt,
     };
   }
 }

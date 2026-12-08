@@ -27,6 +27,30 @@ export type ProductReviewModerationResult =
       decision: Record<string, unknown>;
     };
 
+export type ArtisanApplicationWithConsentInput = {
+  name: string;
+  workshopName: string;
+  category: string;
+  description: string;
+  email: string;
+  phone: string;
+  portfolioUrl: string | null;
+  privacyPolicyVersion: string;
+};
+
+export type ArtisanApplicationWithConsentResult = {
+  application: {
+    id: string;
+    name: string;
+    workshop_name: string;
+    category: string;
+    status: string;
+    created_at?: string | Date;
+  };
+  privacyPolicyVersion: string;
+  consentAcceptedAt: string;
+};
+
 export type MarketplaceServiceType = {
   moderateProductReview: (
     input: ProductReviewModerationInput,
@@ -36,6 +60,10 @@ export type MarketplaceServiceType = {
     input: SyntheticOrderCreateInput,
     sharedContext?: unknown,
   ) => Promise<SyntheticOrderCreateResult>;
+  createArtisanApplicationWithConsent: (
+    input: ArtisanApplicationWithConsentInput,
+    sharedContext?: unknown,
+  ) => Promise<ArtisanApplicationWithConsentResult>;
   listParentOrders: (
     query: Record<string, unknown>,
   ) => Promise<Record<string, unknown>[]>;

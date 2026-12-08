@@ -34,7 +34,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!parseResult.success) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      `Invalid compliance document payload: ${JSON.stringify(parseResult.error.errors)}`,
+      `Invalid compliance document payload: ${JSON.stringify(parseResult.error.issues)}`,
     );
   }
 

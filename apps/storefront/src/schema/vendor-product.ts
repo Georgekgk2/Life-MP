@@ -21,7 +21,7 @@ export const vendorProductSchema = z.object({
   categorySlug: z.enum(
     ["odiah", "dim", "knyhy", "kanzeliariia", "podarunky", "maisteria"],
     {
-      errorMap: () => ({ message: "Оберіть категорію каталогу" }),
+      error: "Оберіть категорію каталогу",
     },
   ),
   description: z
@@ -29,7 +29,7 @@ export const vendorProductSchema = z.object({
     .min(20, "Опишіть виріб, техніку та матеріали (не менше 20 символів)")
     .max(1000, "Опис занадто довгий (максимум 1000 символів)"),
   priceUah: z
-    .number({ invalid_type_error: "Вкажіть коректну ціну у гривнях" })
+    .number({ error: "Вкажіть коректну ціну у гривнях" })
     .int("Ціна повинна бути цілим числом")
     .min(1, "Ціна повинна бути не менше 1 ₴")
     .max(100000, "Максимальна ціна — 100 000 ₴"),
@@ -37,9 +37,7 @@ export const vendorProductSchema = z.object({
   isCertified: z.boolean().default(false),
   isVerifiedCraft: z.boolean().default(true),
   acceptedRules: z.literal(true, {
-    errorMap: () => ({
-      message: "Необхідно підтвердити відповідність стандартам спільноти",
-    }),
+    error: "Необхідно підтвердити відповідність стандартам спільноти",
   }),
 });
 

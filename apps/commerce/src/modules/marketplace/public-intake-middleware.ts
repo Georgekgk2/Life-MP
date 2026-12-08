@@ -79,7 +79,10 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
 function extractClientIp(req: MedusaRequest, trustProxy: boolean): string {
   const socketIp = normalizeIp(req.socket?.remoteAddress);
 
-  if (trustProxy) {
+  // Only inspect X-Forwarded-For when proxy trust is explicitly enabled AND
+  // the direct TCP peer is a private/loopback reverse proxy (e.g. Caddy).
+  // Direct public peers cannot spoof X-Forwarded-For.
+  if (trustProxy && socketIp && isPrivateOrLoopbackIp(socketIp)) {
     const forwarded = req.headers["x-forwarded-for"];
     const rawHeader =
       typeof forwarded === "string"
@@ -94,8 +97,6 @@ function extractClientIp(req: MedusaRequest, trustProxy: boolean): string {
         .map((part) => normalizeIp(part))
         .filter((part): part is string => Boolean(part));
 
-      // Walk right-to-left so caller-prepended X-Forwarded-For values are
-      // ignored; the trusted edge appends the true peer at the right end.
       for (let i = hops.length - 1; i >= 0; i--) {
         const candidate = hops[i];
         if (candidate && !isPrivateOrLoopbackIp(candidate)) {

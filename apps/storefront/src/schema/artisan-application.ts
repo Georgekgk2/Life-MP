@@ -25,7 +25,22 @@ export const categoryOptions: readonly {
   { value: "other", label: "Інше локальне ремесло" },
 ];
 
-const UNSAFE_URL_SCHEME_RE = /^\s*(javascript|data|vbscript):/i;
+const SOCIAL_HANDLE_RE = /^@[A-Za-z0-9._-]{2,64}$/;
+
+function isAllowedPortfolioValue(value: string): boolean {
+  if (value === "" || SOCIAL_HANDLE_RE.test(value)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
 
 export const artisanApplicationSchema = z.object({
   name: z
@@ -65,8 +80,8 @@ export const artisanApplicationSchema = z.object({
     .trim()
     .max(200, "Посилання занадто довге (максимум 200 символів)")
     .refine(
-      (value) => value === "" || !UNSAFE_URL_SCHEME_RE.test(value),
-      "Введіть коректне посилання або нікнейм соцмережі",
+      (value) => isAllowedPortfolioValue(value),
+      "Введіть коректне посилання (https://...) або нікнейм соцмережі (@handle)",
     )
     .optional()
     .or(z.literal("")),

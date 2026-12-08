@@ -124,12 +124,19 @@ describe("artisanApplicationSchema", () => {
     }
   });
 
-  it("rejects dangerous URI schemes in portfolioUrl", () => {
-    const result = artisanApplicationSchema.safeParse({
-      ...validPayload,
-      portfolioUrl: "javascript:alert(1)",
-    });
-    expect(result.success).toBe(false);
+  it("rejects non-allowlisted URI schemes in portfolioUrl", () => {
+    for (const invalidUrl of [
+      "javascript:alert(1)",
+      "ftp://example.com/files",
+      "file:///etc/passwd",
+      "mailto:test@example.com",
+    ]) {
+      const result = artisanApplicationSchema.safeParse({
+        ...validPayload,
+        portfolioUrl: invalidUrl,
+      });
+      expect(result.success).toBe(false);
+    }
   });
 
   it("fails when personal data privacy consent is not accepted", () => {

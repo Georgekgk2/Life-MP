@@ -3,7 +3,24 @@ import { MedusaError } from "@medusajs/framework/utils";
 import { z } from "zod";
 import { MARKETPLACE_MODULE } from "./constants.js";
 
-const UNSAFE_URL_SCHEME_RE = /^\s*(javascript|data|vbscript):/i;
+export const ARTISAN_PRIVACY_NOTICE_VERSION = "2026-12-08-v1";
+
+const SOCIAL_HANDLE_RE = /^@[A-Za-z0-9._-]{2,64}$/;
+
+function isAllowedPortfolioValue(value: string): boolean {
+  if (value === "" || SOCIAL_HANDLE_RE.test(value)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
 
 export const CreateArtisanApplicationInput = z
   .object({
@@ -30,8 +47,8 @@ export const CreateArtisanApplicationInput = z
       .trim()
       .max(200)
       .refine(
-        (value) => value === "" || !UNSAFE_URL_SCHEME_RE.test(value),
-        "Неприпустимий формат посилання на портфоліо",
+        (value) => isAllowedPortfolioValue(value),
+        "Вкажіть коректне посилання (https://...) або нікнейм соцмережі (@handle)",
       )
       .optional()
       .nullable(),
@@ -84,6 +101,7 @@ export async function handleCreateArtisanApplication(
     createArtisanApplications: (
       data: Record<string, unknown>,
     ) => Promise<CreatedArtisanApplicationRecord>;
+    createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
   };
 
   const created = await marketplaceService.createArtisanApplications({
@@ -97,6 +115,23 @@ export async function handleCreateArtisanApplication(
     status: "pending",
   });
 
+  const consentAcceptedAt = new Date().toISOString();
+  await marketplaceService.createAuditEvents({
+    actor_id: created.id,
+    actor_type: "artisan_applicant",
+    action: "artisan_application.privacy_consent_accepted",
+    tenant_id: null,
+    listing_id: null,
+    correlation_id: created.id,
+    payload: {
+      application_id: created.id,
+      accepted_terms: true,
+      accepted_privacy_policy: true,
+      privacy_policy_version: ARTISAN_PRIVACY_NOTICE_VERSION,
+      accepted_at: consentAcceptedAt,
+    },
+  });
+
   res.status(201).json({
     artisan_application: {
       id: created.id,
@@ -105,6 +140,8 @@ export async function handleCreateArtisanApplication(
       category: created.category,
       status: created.status,
       created_at: created.created_at,
+      privacy_policy_version: ARTISAN_PRIVACY_NOTICE_VERSION,
+      privacy_consent_accepted_at: consentAcceptedAt,
     },
     message: "Заявку успішно прийнято на розгляд спільноти Life-MP.",
   });

@@ -110,6 +110,9 @@ medusaIntegrationTestRunner({
           "Карпатський Льон",
         );
         expect(response.data.artisan_application.status).toBe("pending");
+        expect(
+          response.data.artisan_application.privacy_consent_accepted_at,
+        ).toBeTruthy();
 
         const adminList = await api.get(
           "/admin/marketplace/artisan-applications",
@@ -128,23 +131,28 @@ medusaIntegrationTestRunner({
         expect(persisted.email).toBe("olena@karpaty-linen.ua");
       });
 
-      it("0b. rejects unsafe portfolio_url scheme on POST /public/artisan-applications", async () => {
-        const response = await api
-          .post("/public/artisan-applications", {
-            name: "Олена Ткач",
-            workshop_name: "Карпатський Льон",
-            category: "textile",
-            description:
-              "Ручне ткацтво натурального лляного текстилю та вишивки за давніми візерунками.",
-            email: "olena@karpaty-linen.ua",
-            phone: "+380 67 222 33 44",
-            portfolio_url: "javascript:alert(1)",
-            accepted_terms: true,
-            accepted_privacy_policy: true,
-          })
-          .catch((err: unknown) => (err as ErrorWithResponse).response);
+      it("0b. rejects non-allowlisted portfolio_url schemes on POST /public/artisan-applications", async () => {
+        for (const badUrl of [
+          "javascript:alert(1)",
+          "ftp://example.com/catalog.zip",
+        ]) {
+          const response = await api
+            .post("/public/artisan-applications", {
+              name: "Олена Ткач",
+              workshop_name: "Карпатський Льон",
+              category: "textile",
+              description:
+                "Ручне ткацтво натурального лляного текстилю та вишивки за давніми візерунками.",
+              email: "olena@karpaty-linen.ua",
+              phone: "+380 67 222 33 44",
+              portfolio_url: badUrl,
+              accepted_terms: true,
+              accepted_privacy_policy: true,
+            })
+            .catch((err: unknown) => (err as ErrorWithResponse).response);
 
-        expect(response.status).toBe(400);
+          expect(response.status).toBe(400);
+        }
       });
 
       it("0c. rejects public artisan application without explicit privacy consent", async () => {

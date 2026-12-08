@@ -80,11 +80,27 @@ describe("CreateArtisanApplicationInput", () => {
     }
   });
 
-  it("rejects dangerous URI schemes in portfolio_url", () => {
+  it("allows http/https URLs and rejects non-allowlisted URI schemes in portfolio_url", () => {
+    for (const allowedUrl of [
+      "https://instagram.com/craft_pottery",
+      "http://craft.example.ua/works",
+      "@craft_pottery",
+      "",
+    ]) {
+      const parsed = CreateArtisanApplicationInput.safeParse({
+        ...validPayload,
+        portfolio_url: allowedUrl,
+      });
+      expect(parsed.success).toBe(true);
+    }
+
     for (const unsafeUrl of [
       "javascript:alert(1)",
       "DATA:text/html,<script>",
       "  vbscript:msgbox(1)",
+      "ftp://example.com/archive.zip",
+      "file:///etc/passwd",
+      "mailto:test@example.com",
     ]) {
       const parsed = CreateArtisanApplicationInput.safeParse({
         ...validPayload,
@@ -195,6 +211,30 @@ describe("createPublicIntakeRateLimiter", () => {
     const r2 = createMockReqRes({
       remoteAddress: "172.18.0.2",
       headers: { "x-forwarded-for": "198.51.100.2, 203.0.113.55, 10.0.0.5" },
+    });
+
+    limiter.middleware(r1.req, r1.res, next);
+    limiter.middleware(r2.req, r2.res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(r2.getStatus()).toBe(429);
+  });
+
+  it("ignores X-Forwarded-For from direct public socket peers even when trustProxy is enabled", () => {
+    const limiter = createPublicIntakeRateLimiter({
+      maxRequests: 1,
+      windowMs: 60_000,
+      trustProxy: true,
+    });
+    const next = vi.fn();
+
+    const r1 = createMockReqRes({
+      remoteAddress: "198.51.100.77",
+      headers: { "x-forwarded-for": "203.0.113.1" },
+    });
+    const r2 = createMockReqRes({
+      remoteAddress: "198.51.100.77",
+      headers: { "x-forwarded-for": "203.0.113.2" },
     });
 
     limiter.middleware(r1.req, r1.res, next);

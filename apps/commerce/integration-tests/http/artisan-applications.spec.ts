@@ -2,8 +2,8 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils";
 import { Modules } from "@medusajs/framework/utils";
 import seedCatalogProviderCore from "../../src/scripts/seed-catalog-provider-core";
 import { MARKETPLACE_MODULE } from "../../src/modules/marketplace/constants";
+import { publicArtisanIntakeRateLimiter } from "../../src/modules/marketplace/public-intake-middleware";
 import jwt from "jsonwebtoken";
-
 type ErrorWithResponse = {
   response: {
     status: number;
@@ -75,6 +75,127 @@ medusaIntegrationTestRunner({
     });
 
     describe("Artisan Applications Workflow & API Endpoints", () => {
+      beforeEach(() => {
+        publicArtisanIntakeRateLimiter.reset();
+      });
+
+      afterAll(() => {
+        publicArtisanIntakeRateLimiter.reset();
+      });
+
+      it("0. accepts and persists a valid public artisan application WITHOUT publishable API key (POST /public/artisan-applications)", async () => {
+        const payload = {
+          name: "Олена Ткач",
+          workshop_name: "Карпатський Льон",
+          category: "textile",
+          description:
+            "Ручне ткацтво натурального лляного текстилю та вишивки за давніми візерунками.",
+          email: "olena@karpaty-linen.ua",
+          phone: "+380 67 222 33 44",
+          portfolio_url: "https://instagram.com/karpaty_linen",
+          accepted_terms: true,
+          accepted_privacy_policy: true,
+        };
+
+        const response = await api.post(
+          "/public/artisan-applications",
+          payload,
+        );
+
+        expect(response.status).toBe(201);
+        expect(response.data.artisan_application).toBeDefined();
+        expect(response.data.artisan_application.id).toBeDefined();
+        expect(response.data.artisan_application.name).toBe("Олена Ткач");
+        expect(response.data.artisan_application.workshop_name).toBe(
+          "Карпатський Льон",
+        );
+        expect(response.data.artisan_application.status).toBe("pending");
+        expect(response.data.artisan_application.privacy_policy_version).toBe(
+          "2026-12-08-v1",
+        );
+        expect(
+          response.data.artisan_application.privacy_consent_accepted_at,
+        ).toBeTruthy();
+
+        const adminList = await api.get(
+          "/admin/marketplace/artisan-applications",
+          {
+            headers: {
+              Authorization: `Bearer ${adminToken}`,
+            },
+          },
+        );
+        expect(adminList.status).toBe(200);
+        const persisted = adminList.data.artisan_applications.find(
+          (app: { id: string }) =>
+            app.id === response.data.artisan_application.id,
+        );
+        expect(persisted).toBeDefined();
+        expect(persisted.email).toBe("olena@karpaty-linen.ua");
+
+        const marketplaceService = getContainer().resolve(
+          MARKETPLACE_MODULE,
+        ) as {
+          listAuditEvents: (
+            filters: Record<string, unknown>,
+          ) => Promise<
+            Array<{ action: string; payload: Record<string, unknown> }>
+          >;
+        };
+        const consentEvents = await marketplaceService.listAuditEvents({
+          action: "artisan_application.privacy_consent_accepted",
+          correlation_id: response.data.artisan_application.id,
+        });
+        expect(consentEvents).toHaveLength(1);
+        expect(consentEvents[0]?.payload).toMatchObject({
+          application_id: response.data.artisan_application.id,
+          accepted_terms: true,
+          accepted_privacy_policy: true,
+          privacy_policy_version: "2026-12-08-v1",
+        });
+      });
+
+      it("0b. rejects non-allowlisted portfolio_url schemes on POST /public/artisan-applications", async () => {
+        for (const badUrl of [
+          "javascript:alert(1)",
+          "ftp://example.com/catalog.zip",
+        ]) {
+          const response = await api
+            .post("/public/artisan-applications", {
+              name: "Олена Ткач",
+              workshop_name: "Карпатський Льон",
+              category: "textile",
+              description:
+                "Ручне ткацтво натурального лляного текстилю та вишивки за давніми візерунками.",
+              email: "olena@karpaty-linen.ua",
+              phone: "+380 67 222 33 44",
+              portfolio_url: badUrl,
+              accepted_terms: true,
+              accepted_privacy_policy: true,
+            })
+            .catch((err: unknown) => (err as ErrorWithResponse).response);
+
+          expect(response.status).toBe(400);
+        }
+      });
+
+      it("0c. rejects public artisan application without explicit privacy consent", async () => {
+        const response = await api
+          .post("/public/artisan-applications", {
+            name: "Олена Ткач",
+            workshop_name: "Карпатський Льон",
+            category: "textile",
+            description:
+              "Ручне ткацтво натурального лляного текстилю та вишивки за давніми візерунками.",
+            email: "olena@karpaty-linen.ua",
+            phone: "+380 67 222 33 44",
+            accepted_terms: true,
+          })
+          .catch((err: unknown) => (err as ErrorWithResponse).response);
+
+        expect(response.status).toBe(400);
+      });
+
       it("1. accepts and persists a valid public artisan application (POST /store/artisan-applications)", async () => {
         const payload = {
           name: "Іван Гончар",
@@ -86,6 +207,7 @@ medusaIntegrationTestRunner({
           phone: "+380 50 123 45 67",
           portfolio_url: "https://instagram.com/opishnia_craft",
           accepted_terms: true,
+          accepted_privacy_policy: true,
         };
 
         const response = await api.post(
@@ -117,6 +239,7 @@ medusaIntegrationTestRunner({
           email: "ivan@opishnia-craft.ua",
           phone: "+380 50 123 45 67",
           accepted_terms: true,
+          accepted_privacy_policy: true,
         };
 
         const response = await api
@@ -140,6 +263,7 @@ medusaIntegrationTestRunner({
           email: "ivan@opishnia-craft.ua",
           phone: "+380 50 123 45 67",
           accepted_terms: false,
+          accepted_privacy_policy: true,
         };
 
         const response = await api
@@ -279,6 +403,53 @@ medusaIntegrationTestRunner({
           "Схвалено до розміщення",
         );
         expect(response.data.artisan_application.reviewed_at).toBeDefined();
+      });
+
+      it("8. rolls back artisan application atomically when consent audit insert fails", async () => {
+        publicArtisanIntakeRateLimiter.reset();
+        const marketplaceService = getContainer().resolve(
+          MARKETPLACE_MODULE,
+        ) as {
+          createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
+          listArtisanApplications: (
+            filters: Record<string, unknown>,
+          ) => Promise<Array<{ id: string; email: string }>>;
+        };
+
+        const auditSpy = jest
+          .spyOn(marketplaceService, "createAuditEvents")
+          .mockRejectedValueOnce(new Error("Simulated audit insert failure"));
+
+        const rollbackEmail = "rollback_atomic@opishnia.ua";
+        try {
+          let caughtError: ErrorWithResponse | undefined;
+          try {
+            await api.post("/public/artisan-applications", {
+              name: "Марія Тестова",
+              workshop_name: "Атомарна Майстерня",
+              category: "pottery",
+              description:
+                "Перевірка атомарного відкату заявки майстра при збої запису аудиту згоди.",
+              email: rollbackEmail,
+              phone: "+380 50 999 88 77",
+              portfolio_url: "https://example.ua/atomic",
+              accepted_terms: true,
+              accepted_privacy_policy: true,
+            });
+          } catch (error) {
+            caughtError = error as ErrorWithResponse;
+          }
+
+          expect(caughtError).toBeDefined();
+          expect(caughtError?.response.status).toBeGreaterThanOrEqual(500);
+
+          const orphaned = await marketplaceService.listArtisanApplications({
+            email: rollbackEmail,
+          });
+          expect(orphaned).toHaveLength(0);
+        } finally {
+          auditSpy.mockRestore();
+        }
       });
     });
   },

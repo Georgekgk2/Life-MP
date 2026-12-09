@@ -21,6 +21,7 @@ export function ArtisanForm() {
     phone: string;
     portfolioUrl: string;
     acceptedTerms: boolean;
+    acceptedPrivacy: boolean;
   }>({
     name: "",
     workshopName: "",
@@ -30,11 +31,14 @@ export function ArtisanForm() {
     phone: "",
     portfolioUrl: "",
     acceptedTerms: false,
+    acceptedPrivacy: false,
   });
 
   const [errors, setErrors] = useState<FormErrors>({});
-  const [submittedData, setSubmittedData] =
-    useState<ArtisanApplicationInput | null>(null);
+  const [submittedState, setSubmittedState] = useState<{
+    data: ArtisanApplicationInput;
+    applicationId: string | null;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const handleChange = (
@@ -73,8 +77,9 @@ export function ArtisanForm() {
     setIsSubmitting(true);
 
     try {
-      const medusaUrl =
-        process.env["NEXT_PUBLIC_MEDUSA_API_URL"] || "http://127.0.0.1:9000";
+      const medusaUrl = (
+        process.env["NEXT_PUBLIC_MEDUSA_API_URL"] || "/api"
+      ).replace(/\/+$/, "");
       const payload = {
         name: result.data.name,
         workshop_name: result.data.workshopName,
@@ -84,28 +89,41 @@ export function ArtisanForm() {
         phone: result.data.phone,
         portfolio_url: result.data.portfolioUrl || null,
         accepted_terms: true,
+        accepted_privacy_policy: true,
       };
 
-      const res = await fetch(`${medusaUrl}/store/artisan-applications`, {
+      const res = await fetch(`${medusaUrl}/public/artisan-applications`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(500),
-      }).catch(() => null);
+        signal: AbortSignal.timeout(10_000),
+      });
 
-      if (res && res.status === 201) {
-        setSubmittedData(result.data);
-      } else if (res && res.status === 400) {
-        const errData = await res.json().catch(() => null);
+      if (res.status === 201) {
+        const responseData = (await res.json().catch(() => null)) as {
+          artisan_application?: { id?: string };
+        } | null;
+        setSubmittedState({
+          data: result.data,
+          applicationId: responseData?.artisan_application?.id ?? null,
+        });
+      } else if (res.status === 400) {
         setSubmitError(
-          errData?.message || "Перевірте правильність заповнення полів анкети.",
+          "Перевірте правильність заповнення полів анкети та спробуйте ще раз.",
+        );
+      } else if (res.status === 429) {
+        setSubmitError(
+          "Забагато спроб надсилання. Будь ласка, зачекайте кілька хвилин і спробуйте знову.",
         );
       } else {
-        // Graceful fallback for offline demo/fixtures mode
-        setSubmittedData(result.data);
+        setSubmitError(
+          "Не вдалося надіслати заявку через тимчасову помилку сервера. Будь ласка, спробуйте ще раз за хвилину.",
+        );
       }
     } catch {
-      setSubmittedData(result.data);
+      setSubmitError(
+        "Не вдалося з'єднатися із сервером для збереження заявки. Перевірте інтернет-з'єднання та спробуйте ще раз.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -120,16 +138,18 @@ export function ArtisanForm() {
       phone: "",
       portfolioUrl: "",
       acceptedTerms: false,
+      acceptedPrivacy: false,
     });
     setErrors({});
-    setSubmittedData(null);
+    setSubmitError(null);
+    setSubmittedState(null);
   };
 
-  if (submittedData) {
+  if (submittedState) {
+    const { data: submittedData, applicationId } = submittedState;
     const selectedCategoryLabel =
       categoryOptions.find((c) => c.value === submittedData.category)?.label ??
       submittedData.category;
-
     return (
       <div className="artisan-form-success card" style={{ padding: "2rem" }}>
         <div style={{ textAlign: "center", marginBottom: "1.5rem" }}>
@@ -178,6 +198,12 @@ export function ArtisanForm() {
             Підсумок вашої заявки:
           </h3>
           <dl className="data-list">
+            {applicationId && (
+              <div className="data-list__item">
+                <dt className="data-list__label">Номер заявки</dt>
+                <dd className="data-list__value">{applicationId}</dd>
+              </div>
+            )}
             <div className="data-list__item">
               <dt className="data-list__label">Майстер</dt>
               <dd className="data-list__value">{submittedData.name}</dd>
@@ -210,14 +236,14 @@ export function ArtisanForm() {
         </div>
 
         <aside className="notice" style={{ marginBottom: "1.5rem" }}>
-          <h4 className="notice__title">Демонстраційний прототип</h4>
+          <h4 className="notice__title">Заявку передано на модерацію</h4>
           <p>
-            Ця заявка оброблена в локальному сеансі браузера. Жодні персональні
-            дані не передаються на неперевірені зовнішні сервери згідно з
-            політикою ізоляції Phase P0 Containment.
+            Заявку зареєстровано в черзі перевірки команди Life-MP зі статусом
+            «Очікує розгляду». Контактні дані використовуються виключно для
+            зв&apos;язку щодо модерації; жодні вироби не публікуються в каталозі
+            автоматично до завершення ручної перевірки.
           </p>
         </aside>
-
         <div
           style={{
             display: "flex",
@@ -596,12 +622,79 @@ export function ArtisanForm() {
         )}
       </div>
 
+      {/* Personal Data Notice & Privacy Consent */}
+      <aside
+        className="notice"
+        aria-label="Повідомлення про обробку персональних даних"
+        style={{ margin: 0 }}
+      >
+        <h3 className="notice__title" style={{ fontSize: "0.95rem" }}>
+          Обробка персональних даних
+        </h3>
+        <p style={{ fontSize: "0.88rem", margin: 0 }}>
+          Зазначені у формі контактні дані (ім&apos;я та прізвище, email, номер
+          телефону, опис майстерні та посилання на портфоліо) разом із фактом і
+          часом надання згоди зберігаються на сервері Life-MP у черзі модерації
+          виключно для розгляду заявки та зворотного зв&apos;язку щодо
+          онбордингу. Дані не публікуються у відкритому каталозі автоматично.
+        </p>
+      </aside>
+
+      <div className="form-group">
+        <label
+          htmlFor="artisan-privacy"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "0.6rem",
+            cursor: "pointer",
+            fontSize: "0.9rem",
+            color: "var(--color-ink)",
+          }}
+        >
+          <input
+            id="artisan-privacy"
+            type="checkbox"
+            checked={formData.acceptedPrivacy}
+            onChange={(e) => handleChange("acceptedPrivacy", e.target.checked)}
+            style={{ marginTop: "0.2rem" }}
+            aria-invalid={Boolean(errors.acceptedPrivacy)}
+            aria-describedby={
+              errors.acceptedPrivacy ? "privacy-error" : undefined
+            }
+          />
+          <span>
+            Я надаю явну згоду на обробку зазначених персональних даних
+            (ім&apos;я, email, телефон) для розгляду моєї заявки майстра
+            командою Life-MP відповідно до Закону України «Про захист
+            персональних даних».{" "}
+            <span style={{ color: "var(--color-critical, #b3261e)" }}>*</span>
+          </span>
+        </label>
+        {errors.acceptedPrivacy && (
+          <p
+            id="privacy-error"
+            style={{
+              color: "var(--color-critical, #b3261e)",
+              fontSize: "0.85rem",
+              marginTop: "0.25rem",
+              marginLeft: "1.6rem",
+            }}
+          >
+            {errors.acceptedPrivacy}
+          </p>
+        )}
+      </div>
+
       {submitError && (
-        <aside className="notice notice--warning" style={{ margin: 0 }}>
+        <aside
+          role="alert"
+          className="notice notice--warning"
+          style={{ margin: 0 }}
+        >
           <p>{submitError}</p>
         </aside>
       )}
-
       {/* Submit Button */}
       <div style={{ marginTop: "0.75rem" }}>
         <button

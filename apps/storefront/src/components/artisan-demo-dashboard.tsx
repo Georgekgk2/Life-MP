@@ -11,21 +11,28 @@ import {
 import {
   artisanDemoDraftSchema,
   artisanDemoListings,
+  artisanDemoListingTypeLabels,
   artisanDemoProfile,
+  artisanDemoServiceFormatLabels,
   artisanDemoStatusLabels,
   isArtisanDemoCategorySlug,
   type ArtisanDemoCategorySlug,
   type ArtisanDemoListing,
   type ArtisanDemoListingStatus,
+  type ArtisanDemoListingType,
+  type ArtisanDemoServiceFormat,
 } from "@/demo/artisan-workspace";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
 
 type ArtisanDemoFilter = "all" | ArtisanDemoListingStatus;
 type ArtisanDemoFormState = {
+  type: ArtisanDemoListingType;
   name: string;
   categorySlug: ArtisanDemoCategorySlug | "";
   description: string;
   priceUah: string;
+  serviceFormat: ArtisanDemoServiceFormat | "";
+  duration: string;
 };
 type ArtisanDemoFormErrors = Partial<
   Record<keyof ArtisanDemoFormState, string>
@@ -34,14 +41,17 @@ type ArtisanDemoEditor =
   { kind: "create" } | { kind: "edit"; listingId: string } | null;
 
 const EMPTY_FORM: ArtisanDemoFormState = {
+  type: "product",
   name: "",
   categorySlug: "",
   description: "",
   priceUah: "",
+  serviceFormat: "",
+  duration: "",
 };
 
 const FILTERS: { value: ArtisanDemoFilter; label: string }[] = [
-  { value: "all", label: "Усі вироби" },
+  { value: "all", label: "Усі позиції" },
   { value: "draft", label: "Чернетки" },
   { value: "in_review", label: "На перевірці" },
   { value: "changes_requested", label: "Потрібні зміни" },
@@ -52,6 +62,7 @@ const STATUS_CLASS_NAMES: Record<ArtisanDemoListingStatus, string> = {
   in_review: "review",
   changes_requested: "changes",
 };
+
 function formatPriceUah(priceUah: number): string {
   const groupedPrice = String(priceUah).replace(
     /\B(?=(\d{3})+(?!\d))/g,
@@ -94,6 +105,7 @@ export function ArtisanDemoDashboard() {
     editorTriggerRef.current = null;
     trigger?.focus();
   }, [editor]);
+
   const visibleListings =
     filter === "all"
       ? listings
@@ -129,10 +141,13 @@ export function ArtisanDemoDashboard() {
 
     setEditor({ kind: "edit", listingId: listing.id });
     setForm({
+      type: listing.type ?? "product",
       name: listing.name,
       categorySlug: listing.categorySlug,
       description: listing.description,
       priceUah: String(listing.priceUah),
+      serviceFormat: listing.serviceFormat ?? "",
+      duration: listing.duration ?? "",
     });
     setErrors({});
     setStatusMessage("");
@@ -150,10 +165,13 @@ export function ArtisanDemoDashboard() {
     setStatusMessage("");
 
     const parsed = artisanDemoDraftSchema.safeParse({
+      type: form.type,
       name: form.name.trim(),
       categorySlug: form.categorySlug,
       description: form.description.trim(),
       priceUah: Number(form.priceUah),
+      serviceFormat: form.serviceFormat || undefined,
+      duration: form.duration.trim() || undefined,
     });
 
     if (!parsed.success) {
@@ -161,6 +179,7 @@ export function ArtisanDemoDashboard() {
 
       for (const issue of parsed.error.issues) {
         const field = issue.path[0];
+        if (field === "type") nextErrors.type ??= issue.message;
         if (field === "name") nextErrors.name ??= issue.message;
         if (field === "categorySlug") {
           nextErrors.categorySlug ??= issue.message;
@@ -169,6 +188,10 @@ export function ArtisanDemoDashboard() {
           nextErrors.description ??= issue.message;
         }
         if (field === "priceUah") nextErrors.priceUah ??= issue.message;
+        if (field === "serviceFormat") {
+          nextErrors.serviceFormat ??= issue.message;
+        }
+        if (field === "duration") nextErrors.duration ??= issue.message;
       }
 
       setErrors(nextErrors);
@@ -213,7 +236,7 @@ export function ArtisanDemoDashboard() {
           <h1>Кабінет майстра</h1>
           <p className="artisan-demo__lead">
             Робочий простір для локальних чернеток і перегляду демонстраційних
-            станів виробів.
+            станів виробів та послуг.
           </p>
         </header>
 
@@ -223,7 +246,7 @@ export function ArtisanDemoDashboard() {
         >
           <p className="artisan-demo__notice-title">Демонстраційні дані</p>
           <p>
-            Усі профілі, вироби та їхні стани синтетичні. Створення й
+            Усі профілі, вироби, послуги та їхні стани синтетичні. Створення й
             редагування залишаються лише в цій вкладці та зникнуть після її
             перезавантаження. Зміни не надсилаються на сервер. Продажі,
             замовлення й виплати тут не відображаються.
@@ -258,7 +281,9 @@ export function ArtisanDemoDashboard() {
           <div className="artisan-demo__workspace-heading">
             <div>
               <p className="artisan-demo__eyebrow">Каталог майстерні</p>
-              <h2 id="artisan-demo-listings-title">Вироби та чернетки</h2>
+              <h2 id="artisan-demo-listings-title">
+                Вироби, послуги та чернетки
+              </h2>
             </div>
             <button
               className="button button--primary"
@@ -272,7 +297,7 @@ export function ArtisanDemoDashboard() {
           <div
             className="artisan-demo__filters"
             role="group"
-            aria-label="Фільтр виробів за статусом"
+            aria-label="Фільтр позицій за статусом"
           >
             {FILTERS.map((option) => {
               const count =
@@ -300,7 +325,7 @@ export function ArtisanDemoDashboard() {
           {visibleListings.length > 0 ? (
             <ul
               className="artisan-demo__list"
-              aria-label="Демонстраційні вироби"
+              aria-label="Демонстраційні позиції"
             >
               {visibleListings.map((listing) => (
                 <li className="artisan-demo__list-item" key={listing.id}>
@@ -309,13 +334,32 @@ export function ArtisanDemoDashboard() {
                       <div className="artisan-demo__listing-heading">
                         <h3>{listing.name}</h3>
                         <span
+                          className={`artisan-demo__type-badge artisan-demo__type-badge--${listing.type}`}
+                        >
+                          {artisanDemoListingTypeLabels[listing.type]}
+                        </span>
+                        <span
                           className={`artisan-demo__status artisan-demo__status--${STATUS_CLASS_NAMES[listing.status]}`}
                         >
                           {artisanDemoStatusLabels[listing.status]}
                         </span>
                       </div>
                       <p className="artisan-demo__category">
-                        {getCategoryLabel(listing.categorySlug)}
+                        <span>{getCategoryLabel(listing.categorySlug)}</span>
+                        {listing.type === "service" && listing.serviceFormat ? (
+                          <span>
+                            {" "}
+                            •{" "}
+                            {
+                              artisanDemoServiceFormatLabels[
+                                listing.serviceFormat
+                              ]
+                            }
+                          </span>
+                        ) : null}
+                        {listing.type === "service" && listing.duration ? (
+                          <span> • {listing.duration}</span>
+                        ) : null}
                       </p>
                       <p className="artisan-demo__description">
                         {listing.description}
@@ -346,7 +390,7 @@ export function ArtisanDemoDashboard() {
             </ul>
           ) : (
             <p className="artisan-demo__empty">
-              У цьому статусі поки немає виробів. Створіть нову чернетку, щоб
+              У цьому статусі поки немає позицій. Створіть нову чернетку, щоб
               побачити локальну зміну.
             </p>
           )}
@@ -376,8 +420,44 @@ export function ArtisanDemoDashboard() {
               onSubmit={handleSubmit}
             >
               <div className="artisan-demo__fields">
+                <div className="form-group artisan-demo__type-field">
+                  <span className="artisan-demo__field-label">
+                    Тип чернетки
+                  </span>
+                  <div
+                    className="artisan-demo__type-options"
+                    role="radiogroup"
+                    aria-label="Тип чернетки"
+                  >
+                    <label className="artisan-demo__type-option">
+                      <input
+                        type="radio"
+                        name="artisan-demo-type"
+                        value="product"
+                        checked={form.type === "product"}
+                        onChange={() => updateField("type", "product")}
+                      />
+                      <span>Виріб (фізичний товар)</span>
+                    </label>
+                    <label className="artisan-demo__type-option">
+                      <input
+                        type="radio"
+                        name="artisan-demo-type"
+                        value="service"
+                        checked={form.type === "service"}
+                        onChange={() => updateField("type", "service")}
+                      />
+                      <span>Послуга / майстер-клас</span>
+                    </label>
+                  </div>
+                </div>
+
                 <div className="form-group">
-                  <label htmlFor="artisan-demo-name">Назва виробу</label>
+                  <label htmlFor="artisan-demo-name">
+                    {form.type === "service"
+                      ? "Назва послуги або майстер-класу"
+                      : "Назва виробу"}
+                  </label>
                   <input
                     id="artisan-demo-name"
                     ref={nameInputRef}
@@ -441,8 +521,89 @@ export function ArtisanDemoDashboard() {
                   ) : null}
                 </div>
 
+                {form.type === "service" ? (
+                  <>
+                    <div className="form-group">
+                      <label htmlFor="artisan-demo-format">
+                        Формат проведення
+                      </label>
+                      <select
+                        id="artisan-demo-format"
+                        required
+                        className="artisan-demo__field-control"
+                        value={form.serviceFormat}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          if (
+                            val === "offline_studio" ||
+                            val === "online" ||
+                            val === "on_site" ||
+                            val === ""
+                          ) {
+                            updateField("serviceFormat", val);
+                          }
+                        }}
+                        aria-invalid={errors.serviceFormat ? "true" : undefined}
+                        aria-describedby={
+                          errors.serviceFormat
+                            ? "artisan-demo-format-error"
+                            : undefined
+                        }
+                      >
+                        <option value="">Оберіть формат</option>
+                        <option value="offline_studio">
+                          Офлайн у майстерні
+                        </option>
+                        <option value="online">Онлайн</option>
+                        <option value="on_site">Виїзна послуга</option>
+                      </select>
+                      {errors.serviceFormat ? (
+                        <p
+                          className="artisan-demo__field-error"
+                          id="artisan-demo-format-error"
+                        >
+                          {errors.serviceFormat}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="artisan-demo-duration">Тривалість</label>
+                      <input
+                        id="artisan-demo-duration"
+                        required
+                        className="artisan-demo__field-control"
+                        placeholder="наприклад, 2 години"
+                        maxLength={50}
+                        value={form.duration}
+                        onChange={(event) =>
+                          updateField("duration", event.target.value)
+                        }
+                        aria-invalid={errors.duration ? "true" : undefined}
+                        aria-describedby={
+                          errors.duration
+                            ? "artisan-demo-duration-error"
+                            : undefined
+                        }
+                      />
+                      {errors.duration ? (
+                        <p
+                          className="artisan-demo__field-error"
+                          id="artisan-demo-duration-error"
+                        >
+                          {errors.duration}
+                        </p>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
+
                 <div className="form-group artisan-demo__description-field">
-                  <label htmlFor="artisan-demo-description">Опис виробу</label>
+                  <label htmlFor="artisan-demo-description">
+                    {form.type === "service"
+                      ? "Опис послуги або програми"
+                      : "Опис виробу"}
+                  </label>
                   <textarea
                     id="artisan-demo-description"
                     required
@@ -470,7 +631,11 @@ export function ArtisanDemoDashboard() {
                 </div>
 
                 <div className="form-group artisan-demo__price-field">
-                  <label htmlFor="artisan-demo-price">Ціна, гривні</label>
+                  <label htmlFor="artisan-demo-price">
+                    {form.type === "service"
+                      ? "Вартість послуги, гривні"
+                      : "Ціна, гривні"}
+                  </label>
                   <input
                     id="artisan-demo-price"
                     required

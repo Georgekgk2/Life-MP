@@ -111,7 +111,7 @@ test.describe("Isolated artisan demo workspace", () => {
     await expect(
       main.getByRole("heading", { name: "Набір свічок «Теплий вечір»" }),
     ).toBeVisible();
-    const draftFilter = main.getByRole("button", { name: /Чернетки 2/ });
+    const draftFilter = main.getByRole("button", { name: /Чернетки 3/ });
     await draftFilter.click();
     await expect(draftFilter).toHaveAttribute("aria-pressed", "true");
     await expect(
@@ -152,5 +152,62 @@ test.describe("Isolated artisan demo workspace", () => {
     await expect(
       main.getByRole("heading", { name: "x", exact: true }),
     ).toHaveCount(0);
+  });
+
+  test("creates a service draft with format and duration without server writes", async ({
+    page,
+  }) => {
+    const mutationRequests: string[] = [];
+    page.on("request", (request) => {
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) {
+        mutationRequests.push(`${request.method()} ${request.url()}`);
+      }
+    });
+
+    await page.goto("/demo/artisan");
+    const main = page.locator("#main-content");
+
+    await main.getByRole("button", { name: "Створити чернетку" }).click();
+    await main.getByLabel("Послуга / майстер-клас").check();
+
+    await expect(
+      main.getByLabel("Назва послуги або майстер-класу"),
+    ).toBeVisible();
+    await main
+      .getByLabel("Назва послуги або майстер-класу")
+      .fill("Майстер-клас із мозаїки");
+    await main.getByLabel("Категорія").selectOption("maisteria");
+    await main.getByLabel("Формат проведення").selectOption("offline_studio");
+    await main.getByLabel("Тривалість").fill("3 години");
+    await main
+      .getByLabel("Опис послуги або програми")
+      .fill(
+        "Практичний авторський майстер-клас зі створення мозаїчного панно з натурального каменю.",
+      );
+    await main.getByLabel("Вартість послуги, гривні").fill("950");
+    await main.getByRole("button", { name: "Зберегти демо-чернетку" }).click();
+
+    await expect(main.getByRole("status")).toContainText("лише в цій вкладці");
+    await expect(
+      main.getByRole("heading", { name: "Майстер-клас із мозаїки" }),
+    ).toBeVisible();
+    await expect(
+      main
+        .locator(".artisan-demo__listing")
+        .filter({ hasText: "Майстер-клас із мозаїки" })
+        .locator(".artisan-demo__type-badge--service"),
+    ).toHaveText("Послуга");
+    await expect(
+      main
+        .locator(".artisan-demo__listing")
+        .filter({ hasText: "Майстер-клас із мозаїки" }),
+    ).toContainText("Офлайн у майстерні");
+    await expect(
+      main
+        .locator(".artisan-demo__listing")
+        .filter({ hasText: "Майстер-клас із мозаїки" }),
+    ).toContainText("3 години");
+
+    expect(mutationRequests).toEqual([]);
   });
 });

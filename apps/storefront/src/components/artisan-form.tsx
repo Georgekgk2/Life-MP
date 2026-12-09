@@ -384,7 +384,7 @@ export function ArtisanForm() {
             fontSize: "0.9rem",
           }}
         >
-          Основна категорія виробів{" "}
+          Основна категорія виробів або послуг{" "}
           <span style={{ color: "var(--color-critical, #b3261e)" }}>*</span>
         </label>
         <select
@@ -429,14 +429,14 @@ export function ArtisanForm() {
             fontSize: "0.9rem",
           }}
         >
-          Опис виробів, техніки та матеріалів{" "}
+          Опис виробів, послуг, техніки та матеріалів{" "}
           <span style={{ color: "var(--color-critical, #b3261e)" }}>*</span>
         </label>
         <textarea
           id="artisan-desc"
           value={formData.description}
           onChange={(e) => handleChange("description", e.target.value)}
-          placeholder="Створюємо авторську гончарну кераміку з карпатської глини з використанням молочіння та натуральних ангобів..."
+          placeholder="Створюємо авторську кераміку з карпатської глини або проводимо практичні майстер-класи з гончарства..."
           rows={4}
           className="artisan-form__input"
           style={{ resize: "vertical", fontFamily: "inherit" }}

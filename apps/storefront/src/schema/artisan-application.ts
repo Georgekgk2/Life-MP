@@ -7,6 +7,7 @@ export const artisanCategoryValues = [
   "home",
   "gastronomy",
   "art",
+  "services",
   "other",
 ] as const;
 
@@ -22,6 +23,7 @@ export const categoryOptions: readonly {
   { value: "home", label: "Дім, декор, свічки та затишок" },
   { value: "gastronomy", label: "Крафтова гастрономія та мед" },
   { value: "art", label: "Мистецтво, графіка та сувеніри" },
+  { value: "services", label: "Крафтові послуги, майстер-класи та навчання" },
   { value: "other", label: "Інше локальне ремесло" },
 ];
 
@@ -86,12 +88,15 @@ export const artisanApplicationSchema = z.object({
     .min(2, "Вкажіть назву вашої майстерні чи бренду (не менше 2 символів)")
     .max(100, "Назва майстерні занадто довга (максимум 100 символів)"),
   category: z.enum(artisanCategoryValues, {
-    error: "Оберіть категорію виробів",
+    error: "Оберіть категорію виробів чи послуг",
   }),
   description: z
     .string()
     .trim()
-    .min(20, "Опишіть ваші вироби та матеріали (не менше 20 символів)")
+    .min(
+      20,
+      "Опишіть ваші вироби чи послуги та матеріали (не менше 20 символів)",
+    )
     .max(1000, "Опис занадто довгий (максимум 1000 символів)"),
   email: z
     .string()

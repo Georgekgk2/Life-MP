@@ -1,53 +1,12 @@
 # =============================================================================
 # Life-MP Trivy Ignore Rules (Phase P2 Supply-Chain Security Governance)
 # =============================================================================
-# Scope: Build tool native binary (@esbuild linux-arm64/linux-x64 @ 0.25.0)
-# Exposure: Zero. esbuild is a build-time bundler tool, not exposed to user traffic or production runtime.
-# Risk Acceptance: Accepted for build-time execution only; esbuild binary is not invoked during production HTTP handling.
-# Review Trigger: Any bump to esbuild or tsx dependencies in pnpm-workspace.yaml
+# Policy: Keep this file empty of active CVE suppressions whenever possible.
+# All prior esbuild@0.25.0 Go stdlib suppressions were remediated by upgrading
+# esbuild to 0.28.x (verified clean on both commerce and storefront images).
+#
+# Any future temporary suppression MUST use the mandatory metadata comment
+# immediately above the CVE line (verified fail-closed by containment checks):
+#   # reason: <justification> | owner: <team> | expires: YYYY-MM-DD
+#   CVE-YYYY-NNNNN
 # =============================================================================
-
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2025-68121
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2025-61726
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2025-61729
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-25679
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-27145
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-32280
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-32281
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-32283
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-33811
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-33814
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-33818
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-39820
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-39821
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-39822
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-39836
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-42499
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-42504
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-56853
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-56858
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-56859
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-56860
-# reason: Upstream Go stdlib in build-only esbuild binary | owner: security | expires: 2026-11-19
-CVE-2026-56862

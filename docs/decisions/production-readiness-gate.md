@@ -298,3 +298,89 @@ Public infrastructure accessibility не є application, legal, financial або
 - **Post-promotion discovery (2026-10-02):** commerce, storefront, PostgreSQL, Redis healthy; app refs matched the approved digests. Host snapshot: 21 GiB disk available (79% used), 11 GiB memory available.
 - **Backup boundary:** the promotion flow created and validated database backup in `/var/backups/life-mp/demo-7226ce7` (`CHECKSUMS.sha256`); `pg_restore -l` passed; no production DB restore was performed.
 - **Remote shell warning:** discovery still emits `/etc/bash.bashrc: line 7: PS1: unbound variable`; the canonical operation completed. Host shell configuration was not inspected or changed.
+- **Повторне застосування старих digests (2026-10-03, за наданим виводом):** старий `IMAGE_DIGESTS.json` підтвердив і повторно застосував ті самі образи, що належать `DEMO-UPDATE-7226ce7`; обидва сервіси стали `Healthy`. Вивід повідомив `Continuing the captured pre-cutover attempt; existing backup evidence retained`. Це не оновило pins до нових digests `DEMO-UPDATE-3b2c22e` і не є доказом їх промоції.
+
+### EXC-20261003-SINGLE-OWNER-PR-125-BRACES
+
+- **Дата авторизації:** 2026-10-03.
+- **Власник авторизації:** Georgekgk2 (репозиторний та технічний власник; користувач прямо дозволив одноразовий виняток для PR #125 у цій сесії).
+- **Статус:** `APPROVED / SINGLE-OWNER REVIEW EXCEPTION / PR #125 ONLY`.
+- **Підстава:** GitHub API повернув лише `Georgekgk2` серед доступних collaborators; незалежного рецензента для цього PR немає. Виняток стосується лише вимоги незалежного formal review; відсутність GitHub review не приховується.
+- **Точний scope:** тільки PR #125 (`fix/braces-depth-limit`), початковий head `5f2aabd437d6e176f6057684ab4e39f527300a14`. Виняток не поширюється на наступний promotion PR, інші commits, release digests чи операції на хості.
+- **Компенсуючі контроли:**
+  1. На початковому head усі 9 required GitHub checks завершилися успішно: `Verify`, `Storefront E2E`, `Catalog Provider Migrations`, `Catalog Provider Integration`, `CodeQL Analysis`, обидва `Container Scan`, `Dependency Audit` і `Secret Detection`.
+  2. Оскільки запис винятку змінює head PR, усі required checks мають повторно пройти на фінальному head до merge; жоден status check не обходиться.
+  3. Merge дозволено лише через PR. Після merge release pipeline мусить успішно побудувати, просканувати й атестувати образи; public-demo promotion вимагатиме окремого grant із точними digests.
+- **Залишковий ризик:** для PR #125 немає незалежного людського review; CI не є його заміною.
+- **Незмінні межі:** виняток не змінює глобальні deployment gates, не дозволяє прямий SSH/deploy, не авторизує комерційний production і не дозволяє повторно використати `DEMO-UPDATE-7226ce7`.
+
+### EXC-20261003-SINGLE-OWNER-PR-126-DEMO-PROMOTION
+
+- **Дата авторизації:** 2026-10-03.
+- **Власник авторизації:** користувач прямо дозволив одноразовий виняток для PR #126 у цій сесії, після завершення required checks.
+- **Статус:** `APPROVED / SINGLE-OWNER REVIEW EXCEPTION / PR #126 ONLY`.
+- **Підстава:** на авторизованому head PR #126 немає незалежного review або review request; користувач явно дозволив виняток лише для цієї promotion-зміни. Виняток знімає тільки вимогу незалежного peer review, не приховує відсутність review і не обходить жодних required checks.
+- **Точний scope:** тільки PR #126 (`fix/public-demo-braces`), авторизований head `3f29d2baf3e3a4c752b9ad33623bc88b26b18ae3`. Охоплює один merge через PR; не поширюється на інші PR, нові grants/digests, прямий SSH/deploy чи commercial production.
+- **Компенсуючі контроли:**
+  1. На авторизованому head усі 9 required checks завершилися успішно: `Verify`, `Storefront E2E`, `Catalog Provider Migrations`, `Catalog Provider Integration`, `CodeQL Analysis`, обидва `Container Scan`, `Dependency Audit` і `Secret Detection`.
+  2. Запис цього винятку змінює head PR; усі required checks мають повторно пройти на фінальному head до merge. Жоден status check не обходиться.
+  3. Merge дозволено лише через PR. Після merge public-demo update виконується тільки canonical runner з exact grant та immutable digests; без інших host-side змін.
+- **Залишковий ризик:** для PR #126 немає незалежного людського review; CI не є його заміною.
+- **Незмінні межі:** виняток обмежений PR #126 і fixture-only `https://life-mp.pp.ua/`; exception для PR #125 окремий і не є підставою цього merge. Комерційна промоція та live integrations не дозволені.
+
+### EXC-20261003-SINGLE-OWNER-PR-127-RUNNER-FIX
+
+- **Дата авторизації:** 2026-10-03.
+- **Власник авторизації:** користувач прямо дозволив одноразовий no-peer-review виняток для PR #127 у цій сесії.
+- **Статус:** `APPROVED / SINGLE-OWNER REVIEW EXCEPTION / PR #127 ONLY`.
+- **Підстава:** PR #127 не має незалежного review або review request. Виняток знімає лише вимогу незалежного людського review; відсутність review не приховується, жоден required check не обходиться.
+- **Точний scope:** тільки PR #127 (`fix/demo-3b2c22e-runner-scope`), авторизований head `fd416c73f1c5497e7990a8a326ce0d405505012d`. Охоплює один merge через PR; не дозволяє прямий SSH/deploy і не змінює межі `DEMO-UPDATE-3b2c22e`.
+- **Компенсуючі контроли:**
+  1. На авторизованому head усі 9 required checks завершилися успішно: `Verify`, `Storefront E2E`, `Catalog Provider Migrations`, `Catalog Provider Integration`, `CodeQL Analysis`, обидва `Container Scan`, `Dependency Audit` і `Secret Detection`.
+  2. Цей запис змінює head PR; усі required checks мають повторно пройти на фінальному head до merge. Жоден status check не обходиться.
+  3. Merge дозволено лише через PR. Після merge повторна промоція виконується тільки canonical runner з уже затвердженими artifact/digests; інші host-side зміни не дозволені.
+- **Залишковий ризик:** для PR #127 немає незалежного людського review; CI не є його заміною.
+- **Незмінні межі:** виняток лише для PR #127 і не поширюється на PR #126, PR #125, наступні PR або комерційну промоцію.
+
+### EXC-20261003-SINGLE-OWNER-PR-128-DOCS-CLOSEOUT
+
+- **Дата авторизації:** 2026-10-03.
+- **Власник авторизації:** користувач прямо обрав одноразовий виняток лише для PR #128 у цій сесії.
+- **Статус:** `APPROVED / SINGLE-OWNER REVIEW EXCEPTION / PR #128 ONLY`.
+- **Підстава:** на PR #128 немає незалежного review. Виняток знімає лише вимогу незалежного людського review; його відсутність не приховується, required checks залишаються обов’язковими.
+- **Точний scope:** лише PR #128 (`docs/demo-update-3b2c22e-verification`), авторизований head `25e1e1b41368c756d67c191909e2a8db9890884d`. Дозволено тільки один merge через PR для docs-only closeout; application code, новий deployment і host-side дії поза scope.
+- **Компенсуючі контроли:**
+  1. На авторизованому head усі 9 required checks пройшли: `Verify`, `Storefront E2E`, `Catalog Provider Migrations`, `Catalog Provider Integration`, `CodeQL Analysis`, обидва `Container Scan`, `Dependency Audit` і `Secret Detection`.
+  2. Цей запис змінює head PR; усі required checks мають повторно пройти на фінальному head до merge. Жоден status check не обходиться.
+  3. Merge дозволено лише через PR. Документаційна зміна не змінює вже перевірений runtime та не дозволяє нові image digests чи host operations.
+- **Залишковий ризик:** для PR #128 немає незалежного людського review; CI не є його заміною.
+- **Незмінні межі:** виняток тільки для PR #128 і не поширюється на інші PR, application changes, нові digests, deployments або комерційну промоцію.
+
+
+### DEMO-UPDATE-3b2c22e — backport `braces` для ознайомлення замовника
+
+- **Дата запису:** 2026-10-03.
+- **Статус:** `PROMOTED AND RUNTIME-VERIFIED / PUBLIC-DEMO ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** лише fixture-only `https://life-mp.pp.ua/` для ознайомлення замовника; live payments, shipping і fiscalization залишаються вимкненими.
+- **Незмінний release candidate:** source commit `3b2c22ed85fad30252d549b14eaed5d3a9391406`, [Release Container Images run 37135384955](https://github.com/Georgekgk2/Life-MP/actions/runs/37135384955), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `1465b4145b883132c128ec72d39963f59036daa9ed0a4b2d0887e25d771ec602`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:a39f61738f6f0eeb7a11582fe4b3ef603f779e49fa494ad2894830cbda1c429e`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:66923372c46a122a499a83a8b20290f950a28dad89feec787add2ed3963ae581`.
+- **Scan та provenance:** release run успішний; обидва fail-closed Trivy archive scans, checksum invariant і Cosign attest/verify завершилися успішно.
+- **Grant:** `DEMO-UPDATE-3b2c22e` exact source/run/digests увійшов у `main` через PR #126; stale remote payload виправлено PR #127. Окремі PR-only review exceptions задокументовані; усі required checks пройшли, глобальні gates лишилися locked.
+- **Промоційні спроби:** перший запуск після PR #126 завершився `ssh failed (1)`; remote script ще містив pins/path попереднього grant, а canonical `verify` підтвердив старі digests. Після PR #127 headless повтор зупинився на GHCR `unauthorized` після pre-cutover backup, до `CUTOVER_STARTED`; canonical `discovery` підтвердив старі healthy services.
+- **Успішна промоція 2026-10-03:** оператор запустив canonical runner інтерактивно з `read:packages` credential та artifact з run `37135384955` (manifest SHA-256 `1465b4145b883132c128ec72d39963f59036daa9ed0a4b2d0887e25d771ec602`). Попередня headless спроба до cutover створила й перевірила backup `/var/backups/life-mp/demo-3b2c22e`; інтерактивний запуск перевірив Cosign attestations, завантажив обидва exact digests і повідомив `Promotion passed`; обидва app containers були `Healthy`.
+- **Promotion scope:** лише `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound canonical runner; Compose зберігає fixture-only flags. DB migrations/restore, DNS/TLS, live integrations, host cleanup і customer notifications поза scope.
+- **Review boundary:** no-peer-review виняток `EXC-20261003-SINGLE-OWNER-PR-127-RUNNER-FIX` покриває тільки runner-fix PR #127; усі required checks мають пройти на фінальному head. Exception не змінює точні images/source/run grant та не дозволяє інші host-side дії.
+- **Післяпромоційна перевірка:** canonical `verify` підтвердив commerce `sha256:a39f61738f6f0eeb7a11582fe4b3ef603f779e49fa494ad2894830cbda1c429e`, storefront `sha256:66923372c46a122a499a83a8b20290f950a28dad89feec787add2ed3963ae581` та успішні HTTP checks. Browser smoke відобразив `/` demo banner, `/catalog` fixture catalog і `/checkout` synthetic demo flow; реальні персональні дані, оплата та доставка не використовувалися.
+
+### DEMO-UPDATE-a1b3096 — public artisan intake та P0 security remediation для public-demo
+
+- **Дата запису:** 2026-12-08.
+- **Статус:** `SCOPED GRANT PINNED / PROMOTION PENDING / PUBLIC-DEMO ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** лише fixture-only `https://life-mp.pp.ua/` для демонстрації оновленої форми `/join-as-artisan` (`POST /public/artisan-applications` з атомарним записом згоди в `audit_event`, rate limiting і allowlist) та P0 remediation залежностей/образів; live payments, shipping і fiscalization залишаються вимкненими.
+- **Незмінний release candidate:** merged source commit `a1b3096b9bbd275645bfd2073cce20f928ba851f` (PR #139), [Release Container Images run 48167994807](https://github.com/Georgekgk2/Life-MP/actions/runs/48167994807), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `4256e77ca171f51395034ba7c602894298e2abc9f4b76b2a3f127ddaf7f7820c`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:b10845948cdce66c83dc3a2e2b5a0ca849a36593d76e68ef5fbeacc1b0c08a52`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:b68862dfe726de9acb9afad9b30530a9292ac952fde1f03c95245d225fae6c78`.
+- **Scan та provenance:** release run `48167994807` успішний; обидва fail-closed Trivy archive scans (без `.trivyignore`), checksum invariant і Cosign attest/verify завершилися успішно.
+- **Promotion scope:** лише `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound canonical runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh`; Compose зберігає fixture-only flags та вмикає `PUBLIC_INTAKE_TRUST_PROXY=true` для rate limiting за Caddy. DB migrations/restore, DNS/TLS, live integrations, host cleanup і customer notifications поза scope.
+- **Післяпромоційний стан:** поки не виконано canonical `promote`, `verify` і browser smoke на `https://life-mp.pp.ua`, цей запис не є доказом оновлення хоста.

@@ -85,9 +85,32 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
     });
   });
 
-  test("artisan flow: navigates to /join-as-artisan, validates form fields, and submits successfully", async ({
+  test("artisan flow: navigates to /join-as-artisan, validates form fields, and submits via public intake API", async ({
     page,
   }, testInfo) => {
+    let capturedRequestBody: Record<string, unknown> | null = null;
+    let hadPublishableKeyHeader = false;
+
+    await page.route("**/public/artisan-applications", async (route) => {
+      const req = route.request();
+      hadPublishableKeyHeader = Boolean(req.headers()["x-publishable-api-key"]);
+      capturedRequestBody = req.postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          artisan_application: {
+            id: "artapp_e2e_01",
+            name: capturedRequestBody.name,
+            workshop_name: capturedRequestBody.workshop_name,
+            category: capturedRequestBody.category,
+            status: "pending",
+          },
+          message: "Заявку успішно прийнято на розгляд спільноти Life-MP.",
+        }),
+      });
+    });
+
     // 1. Visit /join-as-artisan
     await page.goto("/join-as-artisan");
     await expect(page.locator("h1")).toContainText(
@@ -111,10 +134,14 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
     });
     await submitBtn.click({ force: true });
 
-    // 3. Verify validation error messages
+    // 3. Verify validation error messages & privacy notice visibility
+    await expect(page.getByText(/Обробка персональних даних/i)).toBeVisible();
     await expect(page.getByText(/не менше 2 символів/i).first()).toBeVisible();
     await expect(page.getByText(/Оберіть категорію виробів/i)).toBeVisible();
     await expect(page.getByText(/правилами спільноти/i)).toBeVisible();
+    await expect(
+      page.getByText(/Потрібно надати згоду на обробку персональних даних/i),
+    ).toBeVisible();
 
     // 4. Fill form with valid details
     await page.fill("#artisan-name", "Ярослав Дерев'янко");
@@ -131,17 +158,29 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
       "https://instagram.com/polissia_craft",
     );
     await page.check("#artisan-terms", { force: true });
+    await page.check("#artisan-privacy", { force: true });
 
     // 5. Submit valid form
     await submitBtn.click({ force: true });
 
-    // 6. Verify success summary screen
+    // 6. Verify success summary screen backed by server response
     await expect(
       page.getByText("Заявку успішно прийнято на модерацію!"),
     ).toBeVisible();
+    await expect(page.getByText("artapp_e2e_01")).toBeVisible();
     await expect(page.getByText("Ярослав Дерев'янко")).toBeVisible();
     await expect(page.getByText("Крафтова Різьба Полісся")).toBeVisible();
     await expect(page.getByText("yaroslav@polissia-craft.ua")).toBeVisible();
+    await expect(page.getByText(/локальному сеансі браузера/i)).toHaveCount(0);
+
+    expect(hadPublishableKeyHeader).toBe(false);
+    expect(capturedRequestBody).toMatchObject({
+      name: "Ярослав Дерев'янко",
+      workshop_name: "Крафтова Різьба Полісся",
+      category: "home",
+      accepted_terms: true,
+      accepted_privacy_policy: true,
+    });
 
     // Capture screenshot of success screen
     await page.screenshot({
@@ -152,5 +191,46 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
       ),
       fullPage: true,
     });
+  });
+
+  test("artisan flow: shows localized error instead of fake success when server rejects submission", async ({
+    page,
+  }) => {
+    await page.route("**/public/artisan-applications", async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({
+          message: "Internal server error details should never be shown",
+        }),
+      });
+    });
+
+    await page.goto("/join-as-artisan");
+    await page.fill("#artisan-name", "Ярослав Дерев'янко");
+    await page.fill("#artisan-workshop", "Крафтова Різьба Полісся");
+    await page.selectOption("#artisan-category", "home");
+    await page.fill(
+      "#artisan-desc",
+      "Виготовляємо екологічний дерев'яний декор, авторські свічники та посуд із сухостійного поліського дуба та ясеня.",
+    );
+    await page.fill("#artisan-email", "yaroslav@polissia-craft.ua");
+    await page.fill("#artisan-phone", "+380 50 987 65 43");
+    await page.check("#artisan-terms", { force: true });
+    await page.check("#artisan-privacy", { force: true });
+
+    await page
+      .getByRole("button", { name: /Подати заявку на модерацію/i })
+      .click({ force: true });
+
+    const alert = page
+      .getByRole("form", { name: "Форма реєстрації майстерні" })
+      .getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText(/тимчасову помилку сервера/i);
+    await expect(alert).not.toContainText(/Internal server error/i);
+    await expect(
+      page.getByText("Заявку успішно прийнято на модерацію!"),
+    ).toHaveCount(0);
   });
 });

@@ -95,7 +95,7 @@ export const MonobankWebhookPayloadSchema = z
     failureReason: z.string().nullable().optional(),
     errCode: z.string().nullable().optional(),
     cancelList: z.array(z.unknown()).nullable().optional(),
-    walletData: z.record(z.unknown()).nullable().optional(),
+    walletData: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .strict();
 
@@ -155,10 +155,10 @@ export const MonobankInvoiceStatusResponseSchema = z
     modifiedDate: webhookDateSchema.nullable().optional(),
     reference: z.string().nullable().optional(),
     destination: z.string().nullable().optional(),
-    paymentInfo: z.record(z.unknown()).nullable().optional(),
+    paymentInfo: z.record(z.string(), z.unknown()).nullable().optional(),
     cancelList: z.array(z.unknown()).nullable().optional(),
-    tipsInfo: z.record(z.unknown()).nullable().optional(),
-    walletData: z.record(z.unknown()).nullable().optional(),
+    tipsInfo: z.record(z.string(), z.unknown()).nullable().optional(),
+    walletData: z.record(z.string(), z.unknown()).nullable().optional(),
     failureReason: z.string().nullable().optional(),
     errCode: z.string().nullable().optional(),
   })

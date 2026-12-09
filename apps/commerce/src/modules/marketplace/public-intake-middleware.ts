@@ -221,8 +221,8 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
 }
 
 export const publicArtisanIntakeRateLimiter = createPublicIntakeRateLimiter({
-  maxRequests: 10,
-  globalMaxRequests: 60,
+  maxRequests: 50,
+  globalMaxRequests: 100,
   windowMs: 15 * 60 * 1000,
 });
 

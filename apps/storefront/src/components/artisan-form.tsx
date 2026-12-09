@@ -317,7 +317,7 @@ export function ArtisanForm() {
           value={formData.name}
           onChange={(e) => handleChange("name", e.target.value)}
           placeholder="Олена Ковальчук"
-          className="catalog-search-input"
+          className="artisan-form__input"
           aria-invalid={Boolean(errors.name)}
           aria-describedby={errors.name ? "name-error" : undefined}
         />
@@ -355,7 +355,7 @@ export function ArtisanForm() {
           value={formData.workshopName}
           onChange={(e) => handleChange("workshopName", e.target.value)}
           placeholder="Майстерня «Глина та Світло»"
-          className="catalog-search-input"
+          className="artisan-form__input"
           aria-invalid={Boolean(errors.workshopName)}
           aria-describedby={errors.workshopName ? "workshop-error" : undefined}
         />
@@ -393,7 +393,7 @@ export function ArtisanForm() {
           onChange={(e) =>
             handleChange("category", e.target.value as ArtisanCategory)
           }
-          className="catalog-search-input"
+          className="artisan-form__input"
           aria-invalid={Boolean(errors.category)}
           aria-describedby={errors.category ? "category-error" : undefined}
         >
@@ -438,7 +438,7 @@ export function ArtisanForm() {
           onChange={(e) => handleChange("description", e.target.value)}
           placeholder="Створюємо авторську гончарну кераміку з карпатської глини з використанням молочіння та натуральних ангобів..."
           rows={4}
-          className="catalog-search-input"
+          className="artisan-form__input"
           style={{ resize: "vertical", fontFamily: "inherit" }}
           aria-invalid={Boolean(errors.description)}
           aria-describedby={errors.description ? "desc-error" : undefined}
@@ -485,7 +485,7 @@ export function ArtisanForm() {
             value={formData.email}
             onChange={(e) => handleChange("email", e.target.value)}
             placeholder="master@example.ua"
-            className="catalog-search-input"
+            className="artisan-form__input"
             aria-invalid={Boolean(errors.email)}
             aria-describedby={errors.email ? "email-error" : undefined}
           />
@@ -523,7 +523,7 @@ export function ArtisanForm() {
             value={formData.phone}
             onChange={(e) => handleChange("phone", e.target.value)}
             placeholder="+380 67 123 45 67"
-            className="catalog-search-input"
+            className="artisan-form__input"
             aria-invalid={Boolean(errors.phone)}
             aria-describedby={errors.phone ? "phone-error" : undefined}
           />
@@ -560,8 +560,8 @@ export function ArtisanForm() {
           type="text"
           value={formData.portfolioUrl}
           onChange={(e) => handleChange("portfolioUrl", e.target.value)}
-          placeholder="instagram.com/craft_workshop або власне портфоліо"
-          className="catalog-search-input"
+          placeholder="https://instagram.com/craft_workshop або @craft_workshop"
+          className="artisan-form__input"
           aria-invalid={Boolean(errors.portfolioUrl)}
           aria-describedby={errors.portfolioUrl ? "portfolio-error" : undefined}
         />

@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
-import { CreateArtisanApplicationInput } from "../src/modules/marketplace/artisan-application-intake.js";
+import {
+  CreateArtisanApplicationInput,
+  normalizePortfolioValue,
+} from "../src/modules/marketplace/artisan-application-intake.js";
 import {
   applyPublicIntakeCors,
   createPublicIntakeRateLimiter,
+  publicArtisanIntakeRateLimiter,
 } from "../src/modules/marketplace/public-intake-middleware.js";
 
 function createMockReqRes(overrides?: {
@@ -101,6 +105,9 @@ describe("CreateArtisanApplicationInput", () => {
       "ftp://example.com/archive.zip",
       "file:///etc/passwd",
       "mailto:test@example.com",
+      "//evil.com/path",
+      "not-a-domain",
+      "has spaces.com/work",
     ]) {
       const parsed = CreateArtisanApplicationInput.safeParse({
         ...validPayload,
@@ -108,6 +115,31 @@ describe("CreateArtisanApplicationInput", () => {
       });
       expect(parsed.success).toBe(false);
     }
+  });
+
+  it("normalizes bare domain portfolio links to https:// and rejects overly long normalized values", () => {
+    const bareInstagram = CreateArtisanApplicationInput.safeParse({
+      ...validPayload,
+      portfolio_url: "instagram.com/craft_workshop",
+    });
+    expect(bareInstagram.success).toBe(true);
+    if (bareInstagram.success) {
+      expect(bareInstagram.data.portfolio_url).toBe(
+        "https://instagram.com/craft_workshop",
+      );
+    }
+
+    const bareWww = CreateArtisanApplicationInput.safeParse({
+      ...validPayload,
+      portfolio_url: "www.example.ua/shop",
+    });
+    expect(bareWww.success).toBe(true);
+    if (bareWww.success) {
+      expect(bareWww.data.portfolio_url).toBe("https://www.example.ua/shop");
+    }
+
+    const longBare = `instagram.com/${"a".repeat(185)}`;
+    expect(normalizePortfolioValue(longBare)).toBeNull();
   });
 
   it("rejects unaccepted terms with Ukrainian validation message", () => {
@@ -274,6 +306,28 @@ describe("createPublicIntakeRateLimiter", () => {
     limiter.middleware(reqRes.req, reqRes.res, next);
     limiter.middleware(reqRes.req, reqRes.res, next);
     expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  it("configures publicArtisanIntakeRateLimiter for 50 requests per IP window", () => {
+    publicArtisanIntakeRateLimiter.reset();
+    try {
+      const next = vi.fn();
+      for (let i = 0; i < 50; i += 1) {
+        const ctx = createMockReqRes({ remoteAddress: "172.19.0.6" });
+        publicArtisanIntakeRateLimiter.middleware(ctx.req, ctx.res, next);
+      }
+      expect(next).toHaveBeenCalledTimes(50);
+
+      const fiftyFirst = createMockReqRes({ remoteAddress: "172.19.0.6" });
+      publicArtisanIntakeRateLimiter.middleware(
+        fiftyFirst.req,
+        fiftyFirst.res,
+        next,
+      );
+      expect(fiftyFirst.getStatus()).toBe(429);
+    } finally {
+      publicArtisanIntakeRateLimiter.reset();
+    }
   });
 });
 

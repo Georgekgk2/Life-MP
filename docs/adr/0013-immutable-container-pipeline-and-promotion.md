@@ -63,13 +63,13 @@
    - локальний SHA-256 хеш tar-архіву;
    - локальний Image ID / config digest;
    - фінальний registry manifest digest.
-   Для кожного опублікованого образу виконується криптографічна атестація походження через Cosign Keyless OIDC (`cosign attest` та `cosign verify-attestation`) із перевіркою емітента (`https://token.actions.githubusercontent.com`) та ідентичності workflow.
-   Лише після успішної верифікації формується звіт `IMAGE_DIGESTS.json`, що зберігається як завантажуваний артефакт workflow.
+     Для кожного опублікованого образу виконується криптографічна атестація походження через Cosign Keyless OIDC (`cosign attest` та `cosign verify-attestation`) із перевіркою емітента (`https://token.actions.githubusercontent.com`) та ідентичності workflow.
+     Лише після успішної верифікації формується звіт `IMAGE_DIGESTS.json`, що зберігається як завантажуваний артефакт workflow.
 8. **Статус тегів та дайджестів:**
    Інформаційний тег `sha-<github_sha>` призначений виключно для зручності аудиту та пошуку в інтерфейсі GHCR і не є криптографічно незмінним (теги в реєстрах можуть перезаписуватися). Єдиним авторитетним, юридично та технічно незмінним ідентифікатором є **канонічний registry manifest digest (`@sha256:...`)**, що повертається реєстром під час публікації. Усі подальші кроки (compose, promotion, перевірки) використовують **виключно дайджест**.
 9. **Вимога атестації та інваріант непридатності (Attestation Failure Invariant):**
    Оскільки публікація образу в реєстр (`docker push`) передує підписанню атестації Cosign (`cosign attest`), у разі помилки кроку атестації або верифікації частково завантажений або осиротілий (orphaned) образ може технічно опинитися в GHCR. Будь-який образ у GHCR вважається **суворо неавторитетним, некваліфікованим та непридатним для промоції (`STRICT NO-GO`)**, якщо процес атестації зазнав збою або якщо відсутній верифікований workflow-артефакт `IMAGE_DIGESTS.json`. Промоція у фазі P2b дозволяється **виключно за наявності пари: канонічний manifest digest + підтверджена криптографічна атестація походження Cosign**.
-   *Privacy Trade-off Note:* Використання публічного Sigstore/Rekor фіксує в сертифікаті Fulcio та журналі прозорості назву репозиторію та шлях workflow (`Georgekgk2/Life-MP/.github/workflows/release-images.yml@refs/heads/main`). Цей компроміс явно прийнято для збереження приватності самого коду без необхідності робити репозиторій публічним.
+   _Privacy Trade-off Note:_ Використання публічного Sigstore/Rekor фіксує в сертифікаті Fulcio та журналі прозорості назву репозиторію та шлях workflow (`Georgekgk2/Life-MP/.github/workflows/release-images.yml@refs/heads/main`). Цей компроміс явно прийнято для збереження приватності самого коду без необхідності робити репозиторій публічним.
 
 ### 2. Модель тригерів, дозволів та повний граф перевірок у CI
 
@@ -141,17 +141,18 @@
 
 ## Статус
 
-| Етап                                          | Опис                                                                      | Статус                                               |
-| --------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- |
-| **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                            | **Accepted**                                         |
-| **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера) | **Completed & Runtime-Verified** (Run 34562907779)   |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                   | **Current candidate pins (DEMO-UPDATE-4858c17)**     |
-| **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                    | **Closed / Runtime-Verified (2026-10-02)**           |
-| **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                        | **Closed / Runtime-Verified (2026-10-02)**           |
-| **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                          | **Closed / Runtime-Verified (2026-10-03)**           |
-| **Scoped Demo Update (DEMO-UPDATE-a1b3096)**  | Public artisan intake + P0 security remediation для public-demo           | **Closed / Runtime-Verified (2026-12-09)**           |
-| **Scoped Demo Update (DEMO-UPDATE-4858c17)**  | P1 UI/UX fixes + P0 intake rate limit & export runbook для public-demo    | **Closed / Runtime-Verified (2026-12-09)**           |
-| **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск      | **STRICT NO-GO**                                     |
+| Етап                                          | Опис                                                                       | Статус                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
+| **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                             | **Accepted**                                       |
+| **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)  | **Completed & Runtime-Verified** (Run 34562907779) |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                    | **Current candidate pins (DEMO-UPDATE-b9d9cdc)**   |
+| **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                     | **Closed / Runtime-Verified (2026-10-02)**         |
+| **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                         | **Closed / Runtime-Verified (2026-10-02)**         |
+| **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                           | **Closed / Runtime-Verified (2026-10-03)**         |
+| **Scoped Demo Update (DEMO-UPDATE-a1b3096)**  | Public artisan intake + P0 security remediation для public-demo            | **Closed / Runtime-Verified (2026-12-09)**         |
+| **Scoped Demo Update (DEMO-UPDATE-4858c17)**  | P1 UI/UX fixes + P0 intake rate limit & export runbook для public-demo     | **Closed / Runtime-Verified (2026-12-09)**         |
+| **Scoped Demo Update (DEMO-UPDATE-b9d9cdc)**  | Catalog search parity + isolated `/demo/artisan` workspace для public-demo | **Authorized Candidate / Pending Promotion**       |
+| **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск       | **STRICT NO-GO**                                   |
 
 ## Приймання
 

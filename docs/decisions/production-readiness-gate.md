@@ -356,7 +356,6 @@ Public infrastructure accessibility не є application, legal, financial або
 - **Залишковий ризик:** для PR #128 немає незалежного людського review; CI не є його заміною.
 - **Незмінні межі:** виняток тільки для PR #128 і не поширюється на інші PR, application changes, нові digests, deployments або комерційну промоцію.
 
-
 ### DEMO-UPDATE-3b2c22e — backport `braces` для ознайомлення замовника
 
 - **Дата запису:** 2026-10-03.
@@ -399,3 +398,14 @@ Public infrastructure accessibility не є application, legal, financial або
 - **Grant та промоція (2026-12-09):** `DEMO-UPDATE-4858c17` увійшов у `main` через PR #144 (`847b9c1f9987ffbd4b0e402e7277a42d57b8ebec`, 9/9 required checks). Canonical `promote` (через збережену на хості GHCR-авторизацію, без змін Compose-топології) перевірив Cosign attestations, завантажив обидва exact digests, зберіг pre-cutover backup у `/var/backups/life-mp/demo-4858c17`, перезапустив сервіси до стану `Healthy` і повідомив `Promotion passed`.
 - **Promotion scope:** лише `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound canonical runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`efcbfd6b8f2c283301e325d762388b3e1e54fad94697b41dc22b055529299bbe`); Compose зберігає байтову паритетність топології без змін env-змінних, pre-cutover backup у `/var/backups/life-mp/demo-4858c17`. DB migrations/restore, DNS/TLS, live integrations, host cleanup і customer notifications поза scope.
 - **Післяпромоційна перевірка (2026-12-09):** canonical `verify` підтвердив commerce `sha256:21d2cdcf7b665179665537628741714f0ab39787bb07659ef3a966f2e85f1edf`, storefront `sha256:3395bd1fec7ebf82d2b47bafd5ebe2b038fc0cc83aa496b3220d9a9415a5ca25` та успішні HTTP checks. Playwright-перевірка на `https://life-mp.pp.ua` (desktop 1440×900 та mobile 390×844) підтвердила: `.skip-link` прихований поза фокусом (`bottom: -36`) і з’являється при `Tab` (`top: 12`), поля `/join-as-artisan` використовують `.artisan-form__input` (`padding-left: 14px`), FAQ-віджет показує оновлений disclaimer і текст про `/join-as-artisan`, а реальна відправка синтетичної заявки з bare-domain `instagram.com/live_p1_verify_test` повернула `201 Created`, нормалізувала `portfolio_url` до `https://instagram.com/live_p1_verify_test` і зберегла `audit_event` (`2026-12-08-v1`), після чого синтетичні тестові записи було видалено з БД (`remaining_applications = 0`).
+
+### DEMO-UPDATE-b9d9cdc — catalog search parity та ізольований `/demo/artisan` для public-demo
+
+- **Дата запису:** 2026-12-09.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** лише fixture-only `https://life-mp.pp.ua/` для розгортання узгоджених фільтрів пошуку каталогу (PR #123), ізольованого UI-демо кабінету майстра `/demo/artisan` без API-запису чи persistence (PR #124; `/vendor/**` лишається `404`) та оновленої документації (PR #146); live payments, shipping і fiscalization залишаються вимкненими.
+- **Незмінний release candidate:** merged source commit `b9d9cdc580e6ba7d12455c10fac3b1409c3e7ea9` (PR #123 + PR #124 + PR #146), [Release Container Images run 48302348712](https://github.com/Georgekgk2/Life-MP/actions/runs/48302348712), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `6e0b3c2f46480c5d4eb3e97baf841191975d2d65f55f5357ca1a232ee517ffab`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:e293f9f15661bc71a32309065e533ebffb479274f410cf1966c5b7981352be70`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:30952618ca141a25a79283600887116ca98aead82f3dc9a8084ef21b2e8f5de4`.
+- **Scan та provenance:** release run `48302348712` успішний; обидва fail-closed Trivy archive scans (без `.trivyignore`), checksum invariant і Cosign attest/verify завершилися успішно.
+- **Promotion scope:** лише `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound canonical runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`e12f3edd1430c1bbc4419f847a65789786d1e01ba416dfeb3299bcea6b6de5b4`); Compose зберігає байтову паритетність топології без змін env-змінних, pre-cutover backup у `/var/backups/life-mp/demo-b9d9cdc`. DB migrations/restore, DNS/TLS, live integrations, host cleanup і customer notifications поза scope.

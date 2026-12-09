@@ -16,7 +16,8 @@ services:
   postgres:
     image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
     container_name: life-mp-postgres
-    command: ["postgres", "-c", "max_connections=150", "-c", "shared_buffers=128MB"]
+    command:
+      ["postgres", "-c", "max_connections=150", "-c", "shared_buffers=128MB"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-life_production}
       POSTGRES_USER: ${POSTGRES_USER:-life_prod}
@@ -26,7 +27,11 @@ services:
     networks:
       - life-mp-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-life_prod} -d ${POSTGRES_DB:-life_production}"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-life_prod} -d ${POSTGRES_DB:-life_production}",
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -87,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:21d2cdcf7b665179665537628741714f0ab39787bb07659ef3a966f2e85f1edf
+    image: ghcr.io/georgekgk2/life-commerce@sha256:e293f9f15661bc71a32309065e533ebffb479274f410cf1966c5b7981352be70
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -139,7 +144,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:3395bd1fec7ebf82d2b47bafd5ebe2b038fc0cc83aa496b3220d9a9415a5ca25
+    image: ghcr.io/georgekgk2/life-storefront@sha256:30952618ca141a25a79283600887116ca98aead82f3dc9a8084ef21b2e8f5de4
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

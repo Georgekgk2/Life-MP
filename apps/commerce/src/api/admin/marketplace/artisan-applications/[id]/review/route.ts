@@ -24,7 +24,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!parseResult.success) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      `Invalid review payload: ${JSON.stringify(parseResult.error.errors)}`,
+      `Invalid review payload: ${JSON.stringify(parseResult.error.issues)}`,
     );
   }
 

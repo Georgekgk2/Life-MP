@@ -10,19 +10,51 @@ import type {
 export const ARTISAN_PRIVACY_NOTICE_VERSION = "2026-12-08-v1";
 
 const SOCIAL_HANDLE_RE = /^@[A-Za-z0-9._-]{2,64}$/;
+const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const ASCII_HOSTNAME_RE = /^[a-zA-Z0-9.-]+$/;
 
-function isAllowedPortfolioValue(value: string): boolean {
+export function normalizePortfolioValue(raw: string): string | null {
+  const value = raw.trim();
   if (value === "" || SOCIAL_HANDLE_RE.test(value)) {
-    return true;
+    return value;
+  }
+  if (/\s/.test(value) || value.startsWith("//")) {
+    return null;
+  }
+  if (URI_SCHEME_RE.test(value)) {
+    if (value.length > 200) {
+      return null;
+    }
+    try {
+      const parsed = new URL(value);
+      return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.hostname.length > 0
+        ? value
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const candidate = `https://${value}`;
+  if (candidate.length > 200) {
+    return null;
   }
   try {
-    const parsed = new URL(value);
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      parsed.hostname.length > 0
-    );
+    const parsed = new URL(candidate);
+    if (
+      parsed.protocol === "https:" &&
+      parsed.hostname.includes(".") &&
+      !parsed.hostname.startsWith(".") &&
+      !parsed.hostname.endsWith(".") &&
+      !parsed.hostname.includes("..") &&
+      ASCII_HOSTNAME_RE.test(parsed.hostname)
+    ) {
+      return candidate;
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -50,10 +82,18 @@ export const CreateArtisanApplicationInput = z
       .string()
       .trim()
       .max(200)
-      .refine(
-        (value) => isAllowedPortfolioValue(value),
-        "Вкажіть коректне посилання (https://...) або нікнейм соцмережі (@handle)",
-      )
+      .transform((value, ctx) => {
+        const normalized = normalizePortfolioValue(value);
+        if (normalized === null) {
+          ctx.addIssue({
+            code: "custom",
+            message:
+              "Вкажіть коректне посилання (https://...) або нікнейм соцмережі (@handle)",
+          });
+          return z.NEVER;
+        }
+        return normalized;
+      })
       .optional()
       .nullable(),
     accepted_terms: z.literal(true, {

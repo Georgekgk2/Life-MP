@@ -118,6 +118,18 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
     );
     await expect(page.getByText("100% Локальність та склад")).toBeVisible();
 
+    // Regression check: .skip-link must stay off-screen until focused
+    const skipLink = page.locator("a.skip-link");
+    const skipBoxIdle = await skipLink.boundingBox();
+    expect(skipBoxIdle).not.toBeNull();
+    expect(
+      (skipBoxIdle?.y ?? 0) + (skipBoxIdle?.height ?? 0),
+    ).toBeLessThanOrEqual(0);
+    await skipLink.focus();
+    const skipBoxFocused = await skipLink.boundingBox();
+    expect(skipBoxFocused?.y ?? -1).toBeGreaterThanOrEqual(0);
+    await page.locator("h1").click({ force: true });
+
     // Capture screenshot of join page
     await page.screenshot({
       caret: "initial",
@@ -153,10 +165,7 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
     );
     await page.fill("#artisan-email", "yaroslav@polissia-craft.ua");
     await page.fill("#artisan-phone", "+380 50 987 65 43");
-    await page.fill(
-      "#artisan-portfolio",
-      "https://instagram.com/polissia_craft",
-    );
+    await page.fill("#artisan-portfolio", "instagram.com/polissia_craft");
     await page.check("#artisan-terms", { force: true });
     await page.check("#artisan-privacy", { force: true });
 
@@ -178,6 +187,7 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
       name: "Ярослав Дерев'янко",
       workshop_name: "Крафтова Різьба Полісся",
       category: "home",
+      portfolio_url: "https://instagram.com/polissia_craft",
       accepted_terms: true,
       accepted_privacy_policy: true,
     });

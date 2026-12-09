@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   artisanApplicationSchema,
   categoryOptions,
+  normalizePortfolioValue,
 } from "../src/schema/artisan-application";
 
 describe("artisanApplicationSchema", () => {
@@ -124,12 +125,15 @@ describe("artisanApplicationSchema", () => {
     }
   });
 
-  it("rejects non-allowlisted URI schemes in portfolioUrl", () => {
+  it("rejects non-allowlisted URI schemes and invalid strings in portfolioUrl", () => {
     for (const invalidUrl of [
       "javascript:alert(1)",
       "ftp://example.com/files",
       "file:///etc/passwd",
       "mailto:test@example.com",
+      "//evil.com/path",
+      "not-a-domain",
+      "has spaces.com/work",
     ]) {
       const result = artisanApplicationSchema.safeParse({
         ...validPayload,
@@ -137,6 +141,31 @@ describe("artisanApplicationSchema", () => {
       });
       expect(result.success).toBe(false);
     }
+  });
+
+  it("normalizes bare domain links in portfolioUrl to https://", () => {
+    const bareInstagram = artisanApplicationSchema.safeParse({
+      ...validPayload,
+      portfolioUrl: "instagram.com/craft_workshop",
+    });
+    expect(bareInstagram.success).toBe(true);
+    if (bareInstagram.success) {
+      expect(bareInstagram.data.portfolioUrl).toBe(
+        "https://instagram.com/craft_workshop",
+      );
+    }
+
+    const bareWww = artisanApplicationSchema.safeParse({
+      ...validPayload,
+      portfolioUrl: "www.craft.ua/portfolio",
+    });
+    expect(bareWww.success).toBe(true);
+    if (bareWww.success) {
+      expect(bareWww.data.portfolioUrl).toBe("https://www.craft.ua/portfolio");
+    }
+
+    const tooLongBare = `instagram.com/${"a".repeat(185)}`;
+    expect(normalizePortfolioValue(tooLongBare)).toBeNull();
   });
 
   it("fails when personal data privacy consent is not accepted", () => {

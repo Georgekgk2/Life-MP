@@ -99,7 +99,6 @@ services:
       STORE_CORS: ${STORE_CORS:-https://life-mp.pp.ua}
       ADMIN_CORS: ${ADMIN_CORS:-https://life-mp.pp.ua}
       AUTH_CORS: ${AUTH_CORS:-https://life-mp.pp.ua}
-      PUBLIC_INTAKE_TRUST_PROXY: "true"
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
     ports:

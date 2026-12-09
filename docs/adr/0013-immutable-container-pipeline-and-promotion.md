@@ -150,7 +150,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                        | **Closed / Runtime-Verified (2026-10-02)**           |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                          | **Closed / Runtime-Verified (2026-10-03)**           |
 | **Scoped Demo Update (DEMO-UPDATE-a1b3096)**  | Public artisan intake + P0 security remediation для public-demo           | **Closed / Runtime-Verified (2026-12-09)**           |
-| **Scoped Demo Update (DEMO-UPDATE-4858c17)**  | P1 UI/UX fixes + P0 intake rate limit & export runbook для public-demo    | **Authorized Candidate / Pending Promotion**         |
+| **Scoped Demo Update (DEMO-UPDATE-4858c17)**  | P1 UI/UX fixes + P0 intake rate limit & export runbook для public-demo    | **Closed / Runtime-Verified (2026-12-09)**           |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск      | **STRICT NO-GO**                                     |
 
 ## Приймання

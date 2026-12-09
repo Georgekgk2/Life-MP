@@ -247,7 +247,7 @@ export function ChatBotWidget() {
               🔄 Очистити діалог
             </button>
             <span className="chatbot-panel__disclaimer">
-              Без збору PII • Локальні дані
+              Демо-довідка • Без збору ПД у чаті
             </span>
           </footer>
         </div>

@@ -25,25 +25,50 @@ export const categoryOptions: readonly {
   { value: "other", label: "Інше локальне ремесло" },
 ];
 
+const SOCIAL_HANDLE_RE = /^@[A-Za-z0-9._-]{2,64}$/;
+
+function isAllowedPortfolioValue(value: string): boolean {
+  if (value === "" || SOCIAL_HANDLE_RE.test(value)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const artisanApplicationSchema = z.object({
   name: z
     .string()
+    .trim()
     .min(2, "Вкажіть ваше ім'я та прізвище (не менше 2 символів)")
     .max(100, "Ім'я занадто довге (максимум 100 символів)"),
   workshopName: z
     .string()
+    .trim()
     .min(2, "Вкажіть назву вашої майстерні чи бренду (не менше 2 символів)")
     .max(100, "Назва майстерні занадто довга (максимум 100 символів)"),
   category: z.enum(artisanCategoryValues, {
-    errorMap: () => ({ message: "Оберіть категорію виробів" }),
+    error: "Оберіть категорію виробів",
   }),
   description: z
     .string()
+    .trim()
     .min(20, "Опишіть ваші вироби та матеріали (не менше 20 символів)")
     .max(1000, "Опис занадто довгий (максимум 1000 символів)"),
-  email: z.string().email("Введіть коректну адресу електронної пошти"),
+  email: z
+    .string()
+    .trim()
+    .email("Введіть коректну адресу електронної пошти")
+    .max(254, "Електронна пошта занадто довга"),
   phone: z
     .string()
+    .trim()
     .min(10, "Введіть номер телефону (не менше 10 символів)")
     .max(20, "Номер телефону занадто довгий")
     .regex(
@@ -52,13 +77,19 @@ export const artisanApplicationSchema = z.object({
     ),
   portfolioUrl: z
     .string()
+    .trim()
     .max(200, "Посилання занадто довге (максимум 200 символів)")
+    .refine(
+      (value) => isAllowedPortfolioValue(value),
+      "Введіть коректне посилання (https://...) або нікнейм соцмережі (@handle)",
+    )
     .optional()
     .or(z.literal("")),
   acceptedTerms: z.literal(true, {
-    errorMap: () => ({
-      message: "Необхідно підтвердити згоду з правилами спільноти",
-    }),
+    error: "Необхідно підтвердити згоду з правилами спільноти",
+  }),
+  acceptedPrivacy: z.literal(true, {
+    error: "Потрібно надати згоду на обробку персональних даних",
   }),
 });
 

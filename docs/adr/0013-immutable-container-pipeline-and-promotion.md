@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                             | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)  | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                    | **Current candidate pins (DEMO-UPDATE-eae37cd)**   |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                    | **Current candidate pins (DEMO-UPDATE-a53bf93)**   |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                     | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                         | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                           | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -153,6 +153,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-4858c17)**  | P1 UI/UX fixes + P0 intake rate limit & export runbook для public-demo     | **Closed / Runtime-Verified (2026-12-09)**         |
 | **Scoped Demo Update (DEMO-UPDATE-b9d9cdc)**  | Catalog search parity + isolated `/demo/artisan` workspace для public-demo | **Closed / Runtime-Verified (2026-12-09)**         |
 | **Scoped Demo Update (DEMO-UPDATE-eae37cd)**  | Підтримка послуг і майстер-класів у `/join-as-artisan` та `/demo/artisan`  | **Closed / Runtime-Verified (2026-12-09)**         |
+| **Scoped Demo Update (DEMO-UPDATE-a53bf93)**  | Закрита бета реального кабінету майстра (invite-only + BFF + міграція)     | **Authorized Candidate / Pending Promotion**       |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск       | **STRICT NO-GO**                                   |
 
 ## Приймання

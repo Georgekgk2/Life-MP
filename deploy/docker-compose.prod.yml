@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:414a5f2d7a0e492f0bd514b1e58309353dfaeb088f1f0b59cd3a62664d1dda77
+    image: ghcr.io/georgekgk2/life-commerce@sha256:33f633ba475081f48bf58e0e1bf7141a57a27a840f89b2b58ca2909306f4156e
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -104,6 +104,9 @@ services:
       STORE_CORS: ${STORE_CORS:-https://life-mp.pp.ua}
       ADMIN_CORS: ${ADMIN_CORS:-https://life-mp.pp.ua}
       AUTH_CORS: ${AUTH_CORS:-https://life-mp.pp.ua}
+      ARTISAN_CABINET_MODE: ${ARTISAN_CABINET_MODE:-}
+      ARTISAN_BETA_INVITE_CODE: ${ARTISAN_BETA_INVITE_CODE:-}
+      PUBLIC_INTAKE_TRUST_PROXY: ${PUBLIC_INTAKE_TRUST_PROXY:-true}
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
     ports:
@@ -144,7 +147,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:6912e93c2ed6c29fe8d4290afeab1cdb41936e2f3f654848f9fb128636a80dd8
+    image: ghcr.io/georgekgk2/life-storefront@sha256:86b67b3e5ad3ad4f355669175fdc4a832a3e5f16cdb28bd9ad6e41690cde198b
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type {
   MedusaNextFunction,
   MedusaRequest,
@@ -76,13 +77,27 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
   return false;
 }
 
-function extractClientIp(req: MedusaRequest, trustProxy: boolean): string {
+export function extractClientIp(
+  req: MedusaRequest,
+  trustProxy: boolean,
+): string {
   const socketIp = normalizeIp(req.socket?.remoteAddress);
 
-  // Only inspect X-Forwarded-For when proxy trust is explicitly enabled AND
-  // the direct TCP peer is a private/loopback reverse proxy (e.g. Caddy).
-  // Direct public peers cannot spoof X-Forwarded-For.
+  // Only inspect proxy forwarding headers when proxy trust is explicitly
+  // enabled AND the direct TCP peer is a private/loopback reverse proxy
+  // (e.g. Caddy). Direct public peers cannot spoof forwarding headers.
   if (trustProxy && socketIp && isPrivateOrLoopbackIp(socketIp)) {
+    const cfConnectingIp = req.headers["cf-connecting-ip"];
+    const rawCfIp =
+      typeof cfConnectingIp === "string"
+        ? normalizeIp(cfConnectingIp)
+        : Array.isArray(cfConnectingIp)
+          ? normalizeIp(cfConnectingIp[0])
+          : null;
+    if (rawCfIp && isIP(rawCfIp) !== 0 && !isPrivateOrLoopbackIp(rawCfIp)) {
+      return rawCfIp;
+    }
+
     const forwarded = req.headers["x-forwarded-for"];
     const rawHeader =
       typeof forwarded === "string"

@@ -25,6 +25,7 @@ function setupMockArtisanBackend(page: Page) {
   let isAuthenticated = false;
   let listingCounter = 1;
   const capturedCreatePayloads: Record<string, unknown>[] = [];
+  const capturedRegisterPayloads: Record<string, unknown>[] = [];
   let profileState = {
     vendor: {
       id: "vnd_e2e_01",
@@ -47,16 +48,35 @@ function setupMockArtisanBackend(page: Page) {
   let listings: MockListing[] = [];
 
   const registerRoutes = async () => {
-    await page.route("**/api/auth/vendor/emailpass/register", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ token: "mock-reg-token" }),
-      });
-    });
-
-    await page.route("**/api/vendor/marketplace/register", async (route) => {
+    await page.route("**/artisan/api/register", async (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
+      capturedRegisterPayloads.push(body);
+
+      if (body.invite_code === "INVALID-INVITE") {
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "invalid_invite_code",
+            message: "Invalid invite code.",
+          }),
+        });
+        return;
+      }
+
+      if (body.handle === "taken-handle") {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "conflict",
+            message: "Workshop handle or profile already exists.",
+          }),
+        });
+        return;
+      }
+
+      isAuthenticated = true;
       profileState = {
         ...profileState,
         vendor: {
@@ -80,43 +100,33 @@ function setupMockArtisanBackend(page: Page) {
       });
     });
 
-    await page.route("**/api/auth/vendor/emailpass", async (route) => {
+    await page.route("**/artisan/api/login", async (route) => {
+      isAuthenticated = true;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ token: "mock-auth-token" }),
+        body: JSON.stringify(profileState),
       });
     });
 
-    await page.route("**/api/auth/session", async (route) => {
-      const method = route.request().method();
-      if (method === "POST") {
-        isAuthenticated = true;
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ user: { id: "vnd_e2e_01" } }),
-        });
-        return;
-      }
-      if (method === "DELETE") {
-        isAuthenticated = false;
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ success: true }),
-        });
-        return;
-      }
-      await route.fallback();
+    await page.route("**/artisan/api/logout", async (route) => {
+      isAuthenticated = false;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      });
     });
 
-    await page.route("**/api/vendor/marketplace/profile", async (route) => {
+    await page.route("**/artisan/api/profile", async (route) => {
       if (!isAuthenticated) {
         await route.fulfill({
           status: 401,
           contentType: "application/json",
-          body: JSON.stringify({ message: "Unauthorized" }),
+          body: JSON.stringify({
+            code: "unauthorized",
+            message: "Unauthorized",
+          }),
         });
         return;
       }
@@ -143,31 +153,28 @@ function setupMockArtisanBackend(page: Page) {
       });
     });
 
-    await page.route(
-      "**/api/vendor/marketplace/listings/*/submit",
-      async (route) => {
-        if (!isAuthenticated) {
-          await route.fulfill({ status: 401, body: "{}" });
-          return;
-        }
-        const url = route.request().url();
-        const match = url.match(/\/listings\/([^/]+)\/submit/);
-        const id = match?.[1];
-        const target = listings.find((item) => item.id === id);
-        if (!target) {
-          await route.fulfill({ status: 404, body: "{}" });
-          return;
-        }
-        target.state = "submitted";
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ listing: target }),
-        });
-      },
-    );
+    await page.route("**/artisan/api/listings/*/submit", async (route) => {
+      if (!isAuthenticated) {
+        await route.fulfill({ status: 401, body: "{}" });
+        return;
+      }
+      const url = route.request().url();
+      const match = url.match(/\/listings\/([^/]+)\/submit/);
+      const id = match?.[1];
+      const target = listings.find((item) => item.id === id);
+      if (!target) {
+        await route.fulfill({ status: 404, body: "{}" });
+        return;
+      }
+      target.state = "submitted";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ listing: target }),
+      });
+    });
 
-    await page.route("**/api/vendor/marketplace/listings/*", async (route) => {
+    await page.route("**/artisan/api/listings/*", async (route) => {
       if (!isAuthenticated) {
         await route.fulfill({ status: 401, body: "{}" });
         return;
@@ -205,12 +212,15 @@ function setupMockArtisanBackend(page: Page) {
       await route.fallback();
     });
 
-    await page.route("**/api/vendor/marketplace/listings", async (route) => {
+    await page.route("**/artisan/api/listings", async (route) => {
       if (!isAuthenticated) {
         await route.fulfill({
           status: 401,
           contentType: "application/json",
-          body: JSON.stringify({ message: "Unauthorized" }),
+          body: JSON.stringify({
+            code: "unauthorized",
+            message: "Unauthorized",
+          }),
         });
         return;
       }
@@ -261,6 +271,7 @@ function setupMockArtisanBackend(page: Page) {
   return {
     registerRoutes,
     getCreatePayloads: () => capturedCreatePayloads,
+    getRegisterPayloads: () => capturedRegisterPayloads,
   };
 }
 
@@ -304,17 +315,22 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(page.locator(".chatbot-root")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
 
-    // 2. Registration validation errors
+    // 2. Registration validation errors (including invite code)
     await page
       .getByRole("button", { name: "Зареєструвати кабінет майстра" })
       .click();
+    await expect(page.locator("#artisan-register-invite-code")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     await expect(page.getByLabel(/Електронна пошта/)).toHaveAttribute(
       "aria-invalid",
       "true",
     );
     await expect(page.getByText(/Потрібно надати згоду/)).toBeVisible();
 
-    // 3. Complete 3-step registration
+    // 3. Complete closed-beta registration via BFF
+    await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
     await page.getByLabel(/Електронна пошта/).fill("olena@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
     await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
@@ -341,6 +357,9 @@ test.describe("Real Artisan Cabinet E2E", () => {
       page.getByText("Додайте перший виріб або послугу"),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
+    expect(backend.getRegisterPayloads()[0]?.invite_code).toBe(
+      "LIFE-BETA-2026",
+    );
 
     // Verify zero auth tokens persisted in browser storage
     const storageSnapshot = await page.evaluate(() => ({
@@ -350,10 +369,10 @@ test.describe("Real Artisan Cabinet E2E", () => {
       sessionValues: Object.values(window.sessionStorage),
     }));
     const serializedStorage = JSON.stringify(storageSnapshot);
-    expect(serializedStorage).not.toContain("mock-reg-token");
-    expect(serializedStorage).not.toContain("mock-auth-token");
+    expect(serializedStorage).not.toContain("life_artisan_session");
+    expect(serializedStorage).not.toContain("life_artisan_reg_token");
 
-    // 4. Edit profile via PATCH /profile
+    // 4. Edit profile via PATCH /artisan/api/profile
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
     await page.getByLabel(/Місто або регіон/).fill("Івано-Франківськ");
     await page.getByRole("button", { name: "Зберегти профіль" }).click();
@@ -456,38 +475,57 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect(hydrationErrors).toEqual([]);
   });
 
-  test("recovers cleanly from a 409 handle collision on Step 2 without repeating Step 1", async ({
+  test("shows invalid invite code (403) error and retries with use_pending_registration", async ({
     page,
   }) => {
     const backend = setupMockArtisanBackend(page);
     await backend.registerRoutes();
 
-    let step1Calls = 0;
-    await page.route("**/api/auth/vendor/emailpass/register", async (route) => {
-      step1Calls += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ token: "mock-reg-token-retry" }),
-      });
-    });
+    await page.goto("/artisan/register");
+    await page.locator("#artisan-register-invite-code").fill("INVALID-INVITE");
+    await page.getByLabel(/Електронна пошта/).fill("invite@craft.ua");
+    await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
+    await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
+    await page
+      .getByLabel(/Назва майстерні або бренду/)
+      .fill("Майстерня «Світло»");
+    await page.getByLabel(/Ім’я майстра/).fill("Марія Шевченко");
+    await page.locator("#artisan-reg-terms").check({ force: true });
+    await page.locator("#artisan-reg-privacy").check({ force: true });
+    await page
+      .getByRole("button", { name: "Зареєструвати кабінет майстра" })
+      .click();
 
-    let step2Attempts = 0;
-    await page.route("**/api/vendor/marketplace/register", async (route) => {
-      step2Attempts += 1;
-      const body = route.request().postDataJSON() as Record<string, unknown>;
-      if (body.handle === "taken-handle") {
-        await route.fulfill({
-          status: 409,
-          contentType: "application/json",
-          body: JSON.stringify({ message: "Handle already exists" }),
-        });
-        return;
-      }
-      await route.fallback();
-    });
+    await expect(
+      page
+        .getByRole("form", { name: "Форма реєстрації кабінету майстра" })
+        .getByRole("alert"),
+    ).toContainText(
+      "Неправильний код запрошення. Якщо у вас ще немає коду — подайте заявку на сторінці «Стати майстром».",
+    );
+
+    const firstPayload = backend.getRegisterPayloads()[0];
+    expect(firstPayload?.use_pending_registration).toBeUndefined();
+
+    await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
+    await page
+      .getByRole("button", { name: "Зареєструвати кабінет майстра" })
+      .click();
+
+    await expect(page).toHaveURL("/artisan/cabinet");
+    const retryPayload = backend.getRegisterPayloads()[1];
+    expect(retryPayload?.use_pending_registration).toBe(true);
+    expect(retryPayload?.invite_code).toBe("LIFE-BETA-2026");
+  });
+
+  test("recovers cleanly from a 409 handle collision using use_pending_registration", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page);
+    await backend.registerRoutes();
 
     await page.goto("/artisan/register");
+    await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
     await page.getByLabel(/Електронна пошта/).fill("retry@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
     await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
@@ -509,8 +547,10 @@ test.describe("Real Artisan Cabinet E2E", () => {
     ).toContainText(
       "Така коротка адреса майстерні або профіль уже зайняті. Оберіть іншу адресу та спробуйте ще раз.",
     );
-    expect(step1Calls).toBe(1);
-    expect(step2Attempts).toBe(1);
+    expect(backend.getRegisterPayloads()).toHaveLength(1);
+    expect(
+      backend.getRegisterPayloads()[0]?.use_pending_registration,
+    ).toBeUndefined();
 
     await page.getByLabel(/Коротка адреса майстерні/).fill("tepla-hlyna");
     await page
@@ -521,15 +561,9 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(
       page.getByRole("heading", { name: "Майстерня «Тепла Глина»" }),
     ).toBeVisible();
-    expect(step1Calls).toBe(1);
-    expect(step2Attempts).toBe(2);
-
-    const storageSnapshot = await page.evaluate(() => ({
-      localValues: Object.values(window.localStorage),
-      sessionValues: Object.values(window.sessionStorage),
-    }));
-    expect(JSON.stringify(storageSnapshot)).not.toContain(
-      "mock-reg-token-retry",
+    expect(backend.getRegisterPayloads()).toHaveLength(2);
+    expect(backend.getRegisterPayloads()[1]?.use_pending_registration).toBe(
+      true,
     );
   });
 });

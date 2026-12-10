@@ -9,10 +9,12 @@ import type {
 } from "@/schema/artisan-cabinet";
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const ARTISAN_API_BASE = "/artisan/api";
 
 export type ArtisanApiErrorCode =
   | "unauthorized"
   | "forbidden"
+  | "invalid_invite_code"
   | "conflict"
   | "validation"
   | "rate_limited"
@@ -22,19 +24,12 @@ export type ArtisanApiErrorCode =
 export class ArtisanApiError extends Error {
   readonly status: number;
   readonly code: ArtisanApiErrorCode;
-  readonly registrationToken?: string | undefined;
 
-  constructor(
-    status: number,
-    code: ArtisanApiErrorCode,
-    message: string,
-    options?: { registrationToken?: string | undefined },
-  ) {
+  constructor(status: number, code: ArtisanApiErrorCode, message: string) {
     super(message);
     this.name = "ArtisanApiError";
     this.status = status;
     this.code = code;
-    this.registrationToken = options?.registrationToken;
   }
 }
 
@@ -82,10 +77,7 @@ export type VendorListing = {
 };
 
 export function getArtisanApiBase(): string {
-  return (process.env["NEXT_PUBLIC_MEDUSA_API_URL"] || "/api").replace(
-    /\/+$/,
-    "",
-  );
+  return ARTISAN_API_BASE;
 }
 
 async function fetchWithTimeout(
@@ -95,6 +87,7 @@ async function fetchWithTimeout(
   try {
     return await fetch(url, {
       ...init,
+      credentials: "include",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
@@ -106,11 +99,22 @@ async function fetchWithTimeout(
   }
 }
 
-function mapStatusToError(
-  status: number,
-  context:
-    "register-auth" | "register-vendor" | "login" | "session" | "cabinet",
-): ArtisanApiError {
+async function safeJson<T>(response: Response): Promise<T | null> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function mapResponseToError(
+  response: Response,
+  context: "register" | "login" | "session" | "cabinet",
+): Promise<ArtisanApiError> {
+  const status = response.status;
+  const body = await safeJson<{ code?: unknown }>(response);
+  const serverCode = typeof body?.code === "string" ? body.code : undefined;
+
   if (status === 429) {
     return new ArtisanApiError(
       429,
@@ -119,28 +123,48 @@ function mapStatusToError(
     );
   }
 
-  if (context === "register-auth" && (status === 401 || status === 409)) {
-    return new ArtisanApiError(
-      status,
-      "conflict",
-      "Обліковий запис із цією електронною поштою вже існує. Спробуйте увійти в кабінет.",
-    );
+  if (context === "register") {
+    if (status === 403 || serverCode === "invalid_invite_code") {
+      return new ArtisanApiError(
+        403,
+        "invalid_invite_code",
+        "Неправильний код запрошення. Якщо у вас ще немає коду — подайте заявку на сторінці «Стати майстром».",
+      );
+    }
+
+    if (serverCode === "email_exists" || status === 401) {
+      return new ArtisanApiError(
+        status,
+        "conflict",
+        "Обліковий запис із цією електронною поштою вже існує. Спробуйте увійти в кабінет.",
+      );
+    }
+
+    if (status === 409 || status === 422) {
+      return new ArtisanApiError(
+        status,
+        "conflict",
+        "Така коротка адреса майстерні або профіль уже зайняті. Оберіть іншу адресу та спробуйте ще раз.",
+      );
+    }
   }
 
-  if (context === "register-vendor" && (status === 409 || status === 422)) {
-    return new ArtisanApiError(
-      status,
-      "conflict",
-      "Така коротка адреса майстерні або профіль уже зайняті. Оберіть іншу адресу та спробуйте ще раз.",
-    );
-  }
+  if (context === "login") {
+    if (serverCode === "inactive_membership") {
+      return new ArtisanApiError(
+        403,
+        "forbidden",
+        "Обліковий запис майстра наразі не активний. Зверніться до команди Life-MP.",
+      );
+    }
 
-  if (context === "login" && (status === 401 || status === 403)) {
-    return new ArtisanApiError(
-      status,
-      "unauthorized",
-      "Неправильна електронна пошта або пароль. Перевірте дані та спробуйте ще раз.",
-    );
+    if (status === 401 || status === 403) {
+      return new ArtisanApiError(
+        status,
+        "unauthorized",
+        "Неправильна електронна пошта або пароль. Перевірте дані та спробуйте ще раз.",
+      );
+    }
   }
 
   if (status === 401) {
@@ -174,49 +198,8 @@ function mapStatusToError(
   );
 }
 
-async function safeJson<T>(response: Response): Promise<T | null> {
-  try {
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function establishVendorSession(
-  apiBase: string,
-  email: string,
-  password: string,
-): Promise<void> {
-  const authRes = await fetchWithTimeout(`${apiBase}/auth/vendor/emailpass`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-
-  if (!authRes.ok) {
-    throw mapStatusToError(authRes.status, "login");
-  }
-
-  const authData = await safeJson<{ token?: string }>(authRes);
-  if (!authData?.token) {
-    throw mapStatusToError(500, "session");
-  }
-
-  const sessionRes = await fetchWithTimeout(`${apiBase}/auth/session`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      Authorization: `Bearer ${authData.token}`,
-    },
-  });
-
-  if (!sessionRes.ok) {
-    throw mapStatusToError(sessionRes.status, "session");
-  }
-}
-
 export type RegisterArtisanOptions = {
-  existingRegistrationToken?: string | undefined;
+  usePendingRegistration?: boolean | undefined;
 };
 
 export async function registerArtisan(
@@ -225,38 +208,12 @@ export async function registerArtisan(
 ): Promise<ArtisanProfileResponse> {
   const apiBase = getArtisanApiBase();
 
-  let registrationToken = options?.existingRegistrationToken;
-
-  // Step 1: Register email/password identity (skipped on Step-2 retry)
-  if (!registrationToken) {
-    const regAuthRes = await fetchWithTimeout(
-      `${apiBase}/auth/vendor/emailpass/register`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: input.email,
-          password: input.password,
-        }),
-      },
-    );
-
-    if (!regAuthRes.ok) {
-      throw mapStatusToError(regAuthRes.status, "register-auth");
-    }
-
-    const regAuthData = await safeJson<{ token?: string }>(regAuthRes);
-    if (!regAuthData?.token) {
-      throw mapStatusToError(500, "register-auth");
-    }
-
-    registrationToken = regAuthData.token;
-  }
-
-  // Step 2: Create vendor, profile, and membership
   const registerPayload: Record<string, unknown> = {
+    email: input.email,
+    password: input.password,
     workshop_name: input.workshopName,
     display_name: input.displayName,
+    invite_code: input.inviteCode,
     accepted_terms: true,
     accepted_privacy_policy: true,
   };
@@ -269,36 +226,28 @@ export async function registerArtisan(
   if (input.summary) {
     registerPayload["summary"] = input.summary;
   }
-
-  const vendorRes = await fetchWithTimeout(
-    `${apiBase}/vendor/marketplace/register`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${registrationToken}`,
-      },
-      body: JSON.stringify(registerPayload),
-    },
-  );
-
-  if (!vendorRes.ok) {
-    const error = mapStatusToError(vendorRes.status, "register-vendor");
-    if (vendorRes.status === 409 || vendorRes.status === 422) {
-      throw new ArtisanApiError(error.status, error.code, error.message, {
-        registrationToken,
-      });
-    }
-    throw error;
+  if (options?.usePendingRegistration) {
+    registerPayload["use_pending_registration"] = true;
   }
 
-  const created = await safeJson<ArtisanProfileResponse>(vendorRes);
+  const res = await fetchWithTimeout(`${apiBase}/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(registerPayload),
+  });
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "register");
+  }
+
+  const created = await safeJson<ArtisanProfileResponse>(res);
   if (!created?.vendor || !created?.profile || !created?.membership) {
-    throw mapStatusToError(500, "register-vendor");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
-
-  // Step 3: Establish HttpOnly cookie session
-  await establishVendorSession(apiBase, input.email, input.password);
 
   return created;
 }
@@ -308,10 +257,29 @@ export async function loginArtisan(
 ): Promise<ArtisanProfileResponse> {
   const apiBase = getArtisanApiBase();
 
-  await establishVendorSession(apiBase, input.email, input.password);
+  const res = await fetchWithTimeout(`${apiBase}/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: input.email,
+      password: input.password,
+    }),
+  });
 
-  const profile = await getArtisanProfile();
-  if (!profile.membership?.active) {
+  if (!res.ok) {
+    throw await mapResponseToError(res, "login");
+  }
+
+  const profile = await safeJson<ArtisanProfileResponse>(res);
+  if (!profile?.vendor || !profile?.profile || !profile?.membership) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
+  }
+
+  if (!profile.membership.active) {
     throw new ArtisanApiError(
       403,
       "forbidden",
@@ -324,30 +292,32 @@ export async function loginArtisan(
 
 export async function logoutArtisan(): Promise<void> {
   const apiBase = getArtisanApiBase();
-  const res = await fetchWithTimeout(`${apiBase}/auth/session`, {
-    method: "DELETE",
-    credentials: "include",
+  const res = await fetchWithTimeout(`${apiBase}/logout`, {
+    method: "POST",
   });
 
   if (!res.ok && res.status !== 401) {
-    throw mapStatusToError(res.status, "session");
+    throw await mapResponseToError(res, "session");
   }
 }
 
 export async function getArtisanProfile(): Promise<ArtisanProfileResponse> {
   const apiBase = getArtisanApiBase();
-  const res = await fetchWithTimeout(`${apiBase}/vendor/marketplace/profile`, {
+  const res = await fetchWithTimeout(`${apiBase}/profile`, {
     method: "GET",
-    credentials: "include",
   });
 
   if (!res.ok) {
-    throw mapStatusToError(res.status, "cabinet");
+    throw await mapResponseToError(res, "cabinet");
   }
 
   const data = await safeJson<ArtisanProfileResponse>(res);
   if (!data?.vendor || !data?.profile || !data?.membership) {
-    throw mapStatusToError(500, "cabinet");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
 
   return data;
@@ -357,9 +327,8 @@ export async function updateArtisanProfile(
   input: ArtisanProfileUpdateInput,
 ): Promise<ArtisanProfileResponse> {
   const apiBase = getArtisanApiBase();
-  const res = await fetchWithTimeout(`${apiBase}/vendor/marketplace/profile`, {
+  const res = await fetchWithTimeout(`${apiBase}/profile`, {
     method: "PATCH",
-    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       display_name: input.displayName,
@@ -369,12 +338,16 @@ export async function updateArtisanProfile(
   });
 
   if (!res.ok) {
-    throw mapStatusToError(res.status, "cabinet");
+    throw await mapResponseToError(res, "cabinet");
   }
 
   const data = await safeJson<ArtisanProfileResponse>(res);
   if (!data?.vendor || !data?.profile || !data?.membership) {
-    throw mapStatusToError(500, "cabinet");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
 
   return data;
@@ -382,18 +355,21 @@ export async function updateArtisanProfile(
 
 export async function getArtisanListings(): Promise<VendorListing[]> {
   const apiBase = getArtisanApiBase();
-  const res = await fetchWithTimeout(`${apiBase}/vendor/marketplace/listings`, {
+  const res = await fetchWithTimeout(`${apiBase}/listings`, {
     method: "GET",
-    credentials: "include",
   });
 
   if (!res.ok) {
-    throw mapStatusToError(res.status, "cabinet");
+    throw await mapResponseToError(res, "cabinet");
   }
 
   const data = await safeJson<{ listings?: VendorListing[] }>(res);
   if (!data || !Array.isArray(data.listings)) {
-    throw mapStatusToError(500, "cabinet");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
 
   return data.listings;
@@ -422,20 +398,23 @@ export async function createArtisanListing(
   input: ArtisanListingInput,
 ): Promise<VendorListing> {
   const apiBase = getArtisanApiBase();
-  const res = await fetchWithTimeout(`${apiBase}/vendor/marketplace/listings`, {
+  const res = await fetchWithTimeout(`${apiBase}/listings`, {
     method: "POST",
-    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(buildListingPayload(input)),
   });
 
   if (!res.ok) {
-    throw mapStatusToError(res.status, "cabinet");
+    throw await mapResponseToError(res, "cabinet");
   }
 
   const data = await safeJson<{ listing?: VendorListing }>(res);
   if (!data?.listing) {
-    throw mapStatusToError(500, "cabinet");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
 
   return data.listing;
@@ -447,22 +426,25 @@ export async function updateArtisanListing(
 ): Promise<VendorListing> {
   const apiBase = getArtisanApiBase();
   const res = await fetchWithTimeout(
-    `${apiBase}/vendor/marketplace/listings/${encodeURIComponent(id)}`,
+    `${apiBase}/listings/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
-      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(buildListingPayload(input)),
     },
   );
 
   if (!res.ok) {
-    throw mapStatusToError(res.status, "cabinet");
+    throw await mapResponseToError(res, "cabinet");
   }
 
   const data = await safeJson<{ listing?: VendorListing }>(res);
   if (!data?.listing) {
-    throw mapStatusToError(500, "cabinet");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
 
   return data.listing;
@@ -471,22 +453,25 @@ export async function updateArtisanListing(
 export async function submitArtisanListing(id: string): Promise<VendorListing> {
   const apiBase = getArtisanApiBase();
   const res = await fetchWithTimeout(
-    `${apiBase}/vendor/marketplace/listings/${encodeURIComponent(id)}/submit`,
+    `${apiBase}/listings/${encodeURIComponent(id)}/submit`,
     {
       method: "POST",
-      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     },
   );
 
   if (!res.ok) {
-    throw mapStatusToError(res.status, "cabinet");
+    throw await mapResponseToError(res, "cabinet");
   }
 
   const data = await safeJson<{ listing?: VendorListing }>(res);
   if (!data?.listing) {
-    throw mapStatusToError(500, "cabinet");
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
   }
 
   return data.listing;

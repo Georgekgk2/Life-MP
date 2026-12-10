@@ -1,12 +1,68 @@
+import crypto from "node:crypto";
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
-import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
+import {
+  isArtisanCabinetClosedBetaMode,
+  resolveVendorMembershipFromAuthContext,
+} from "../../../../modules/marketplace/authorization";
 import { VendorMarketplaceRegistrationInput } from "../../../../modules/marketplace/vendor-account";
 import type {
   AuthenticatedReq,
   MarketplaceServiceType,
 } from "../../../../types/service-types";
+
+export type BetaInviteValidationResult =
+  | { ok: true }
+  | { ok: false; status: 403 | 503; code: string; message: string };
+
+export function validateBetaInviteCode(
+  provided: string | undefined,
+): BetaInviteValidationResult {
+  const configuredCode = (process.env["ARTISAN_BETA_INVITE_CODE"] || "").trim();
+  const closedBeta = isArtisanCabinetClosedBetaMode();
+
+  if (closedBeta && !configuredCode) {
+    return {
+      ok: false,
+      status: 503,
+      code: "invite_not_configured",
+      message: "Реєстрація в закритій беті тимчасово недоступна.",
+    };
+  }
+
+  const required = closedBeta || configuredCode.length > 0;
+  if (!required) {
+    return { ok: true };
+  }
+
+  const candidate = (provided || "").trim();
+  if (!candidate) {
+    return {
+      ok: false,
+      status: 403,
+      code: "invalid_invite_code",
+      message: "Неправильний або відсутній код запрошення для закритої бети.",
+    };
+  }
+
+  const expectedDigest = crypto
+    .createHash("sha256")
+    .update(configuredCode)
+    .digest();
+  const providedDigest = crypto.createHash("sha256").update(candidate).digest();
+
+  if (!crypto.timingSafeEqual(expectedDigest, providedDigest)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "invalid_invite_code",
+      message: "Неправильний або відсутній код запрошення для закритої бети.",
+    };
+  }
+
+  return { ok: true };
+}
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const authContext = (req as unknown as AuthenticatedReq).auth_context;
@@ -29,6 +85,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       MedusaError.Types.INVALID_DATA,
       "Некоректні дані реєстрації майстерні.",
     );
+  }
+
+  const inviteCheck = validateBetaInviteCode(parsed.data.invite_code);
+  if (!inviteCheck.ok) {
+    res.status(inviteCheck.status).json({
+      type: inviteCheck.code,
+      message: inviteCheck.message,
+    });
+    return;
   }
 
   const marketplaceService = req.scope.resolve(

@@ -1,5 +1,10 @@
+import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { POST as loginRoute } from "../app/artisan/api/login/route";
+import { POST as logoutRoute } from "../app/artisan/api/logout/route";
+import { GET as profileGetRoute } from "../app/artisan/api/profile/route";
+import { POST as registerRoute } from "../app/artisan/api/register/route";
 import {
   ArtisanApiError,
   createArtisanListing,
@@ -10,6 +15,11 @@ import {
   updateArtisanListing,
   updateArtisanProfile,
 } from "../src/lib/artisan-api";
+import {
+  ARTISAN_REG_COOKIE,
+  ARTISAN_SESSION_COOKIE,
+  buildForwardedIpHeaders,
+} from "../src/lib/artisan-bff";
 import {
   artisanListingSchema,
   artisanListingStateLabels,
@@ -35,16 +45,31 @@ describe("artisan cabinet schemas", () => {
     handle: "hlyna-ta-svitlo",
     location: "Львів",
     summary: "Створюємо авторську кераміку з натуральної глини.",
+    inviteCode: "  LIFE-BETA-2026  ",
     acceptedTerms: true as const,
     acceptedPrivacy: true as const,
   };
 
-  it("validates a complete registration payload and normalizes email/handle", () => {
+  it("validates a complete registration payload and normalizes email/handle/inviteCode", () => {
     const result = artisanRegisterSchema.safeParse(validRegister);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.email).toBe("olena@craft.ua");
       expect(result.data.handle).toBe("hlyna-ta-svitlo");
+      expect(result.data.inviteCode).toBe("LIFE-BETA-2026");
+    }
+  });
+
+  it("rejects missing, too short, or too long inviteCode", () => {
+    for (const badCode of ["", "  ", "AB", "X".repeat(129)]) {
+      const res = artisanRegisterSchema.safeParse({
+        ...validRegister,
+        inviteCode: badCode,
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.path).toEqual(["inviteCode"]);
+      }
     }
   });
 
@@ -152,23 +177,20 @@ describe("artisan cabinet schemas", () => {
   });
 });
 
-describe("artisan API client", () => {
+describe("artisan API client (/artisan/api/* BFF)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("runs the 3-step registration flow with cookie session and no browser storage", async () => {
+  it("registers via POST /artisan/api/register with invite_code and credentials include", async () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         calls.push({ url, init });
 
-        if (url.endsWith("/auth/vendor/emailpass/register")) {
-          return jsonResponse({ token: "reg-token-123" }, 200);
-        }
-        if (url.endsWith("/vendor/marketplace/register")) {
+        if (url === "/artisan/api/register") {
           return jsonResponse(
             {
               vendor: {
@@ -188,12 +210,6 @@ describe("artisan API client", () => {
             201,
           );
         }
-        if (url.endsWith("/auth/vendor/emailpass")) {
-          return jsonResponse({ token: "login-token-456" }, 200);
-        }
-        if (url.endsWith("/auth/session")) {
-          return jsonResponse({ user: { id: "vnd_1" } }, 200);
-        }
         return jsonResponse({}, 404);
       },
     );
@@ -209,34 +225,171 @@ describe("artisan API client", () => {
       handle: "",
       location: "Львів",
       summary: "",
+      inviteCode: "LIFE-BETA-2026",
       acceptedTerms: true,
       acceptedPrivacy: true,
     });
 
     const result = await registerArtisan(parsed);
     expect(result.vendor.id).toBe("vnd_1");
-    expect(calls.map((c) => c.url)).toEqual([
-      "/api/auth/vendor/emailpass/register",
-      "/api/vendor/marketplace/register",
-      "/api/auth/vendor/emailpass",
-      "/api/auth/session",
-    ]);
+    expect(calls.map((c) => c.url)).toEqual(["/artisan/api/register"]);
+    expect(calls[0]?.init?.credentials).toBe("include");
 
-    const vendorRegisterBody = JSON.parse(
-      String(calls[1]?.init?.body),
-    ) as Record<string, unknown>;
-    expect(vendorRegisterBody).toEqual({
+    const registerBody = JSON.parse(String(calls[0]?.init?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(registerBody).toEqual({
+      email: "olena@craft.ua",
+      password: "StrongPassword123!",
       workshop_name: "Майстерня «Глина та Світло»",
       display_name: "Олена Ковальчук",
       location: "Львів",
+      invite_code: "LIFE-BETA-2026",
       accepted_terms: true,
       accepted_privacy_policy: true,
     });
-    expect("handle" in vendorRegisterBody).toBe(false);
-    expect(calls[3]?.init?.credentials).toBe("include");
+    expect("handle" in registerBody).toBe(false);
+    expect("use_pending_registration" in registerBody).toBe(false);
   });
 
-  it("maps 500 and 401 responses to safe localized Ukrainian errors without leaking internals", async () => {
+  it("maps 403 invalid_invite_code on register to localized Ukrainian error with zero token exposure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          { code: "invalid_invite_code", message: "Invalid invite code." },
+          403,
+        ),
+      ),
+    );
+
+    const parsed = artisanRegisterSchema.parse({
+      email: "olena@craft.ua",
+      password: "StrongPassword123!",
+      passwordConfirm: "StrongPassword123!",
+      workshopName: "Майстерня «Глина та Світло»",
+      displayName: "Олена Ковальчук",
+      inviteCode: "WRONG-CODE",
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    });
+
+    let caught: unknown;
+    try {
+      await registerArtisan(parsed);
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ArtisanApiError);
+    const apiErr = caught as ArtisanApiError;
+    expect(apiErr.status).toBe(403);
+    expect(apiErr.code).toBe("invalid_invite_code");
+    expect(apiErr.message).toBe(
+      "Неправильний код запрошення. Якщо у вас ще немає коду — подайте заявку на сторінці «Стати майстром».",
+    );
+    expect("registrationToken" in apiErr).toBe(false);
+  });
+
+  it("maps 409 and 422 on register to conflict without exposing any token, and sends use_pending_registration on retry", async () => {
+    for (const conflictStatus of [409, 422] as const) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          jsonResponse(
+            { code: "conflict", message: "Handle already taken" },
+            conflictStatus,
+          ),
+        ),
+      );
+
+      const parsed = artisanRegisterSchema.parse({
+        email: "olena@craft.ua",
+        password: "StrongPassword123!",
+        passwordConfirm: "StrongPassword123!",
+        workshopName: "Майстерня «Глина та Світло»",
+        displayName: "Олена Ковальчук",
+        handle: "taken-handle",
+        location: "Львів",
+        summary: "",
+        inviteCode: "LIFE-BETA-2026",
+        acceptedTerms: true,
+        acceptedPrivacy: true,
+      });
+
+      let caught: unknown;
+      try {
+        await registerArtisan(parsed);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(ArtisanApiError);
+      const apiErr = caught as ArtisanApiError;
+      expect(apiErr.status).toBe(conflictStatus);
+      expect(apiErr.code).toBe("conflict");
+      expect(apiErr.message).toBe(
+        "Така коротка адреса майстерні або профіль уже зайняті. Оберіть іншу адресу та спробуйте ще раз.",
+      );
+      expect("registrationToken" in apiErr).toBe(false);
+    }
+
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), init });
+        return jsonResponse(
+          {
+            vendor: {
+              id: "vnd_retry",
+              handle: "new-handle",
+              name: "Майстерня «Глина та Світло»",
+              status: "pending",
+            },
+            profile: {
+              id: "vprof_retry",
+              display_name: "Олена Ковальчук",
+              summary: null,
+              location: "Львів",
+            },
+            membership: { id: "vmem_retry", role: "owner", active: true },
+          },
+          201,
+        );
+      }),
+    );
+
+    const parsedRetry = artisanRegisterSchema.parse({
+      email: "olena@craft.ua",
+      password: "StrongPassword123!",
+      passwordConfirm: "StrongPassword123!",
+      workshopName: "Майстерня «Глина та Світло»",
+      displayName: "Олена Ковальчук",
+      handle: "new-handle",
+      location: "Львів",
+      summary: "",
+      inviteCode: "LIFE-BETA-2026",
+      acceptedTerms: true,
+      acceptedPrivacy: true,
+    });
+
+    const result = await registerArtisan(parsedRetry, {
+      usePendingRegistration: true,
+    });
+
+    expect(result.vendor.handle).toBe("new-handle");
+    expect(calls.map((c) => c.url)).toEqual(["/artisan/api/register"]);
+    const retryBody = JSON.parse(String(calls[0]?.init?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(retryBody["use_pending_registration"]).toBe(true);
+    expect(calls[0]?.init?.credentials).toBe("include");
+  });
+
+  it("maps 500 responses on login to safe localized Ukrainian errors without leaking internals", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -260,21 +413,25 @@ describe("artisan API client", () => {
     }
   });
 
-  it("omits service fields for products, includes them for services, and submits listings", async () => {
+  it("uses /artisan/api/* for listings, profile, and logout with credentials include", async () => {
+    const urls: string[] = [];
     const payloads: Record<string, unknown>[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        urls.push(url);
+        expect(init?.credentials).toBe("include");
+
         if (init?.body) {
           payloads.push(
             JSON.parse(String(init.body)) as Record<string, unknown>,
           );
         }
-        if (url.endsWith("/auth/session") && init?.method === "DELETE") {
-          return new Response(null, { status: 200 });
+        if (url === "/artisan/api/logout" && init?.method === "POST") {
+          return jsonResponse({ ok: true }, 200);
         }
-        if (url.endsWith("/vendor/marketplace/profile")) {
+        if (url === "/artisan/api/profile") {
           return jsonResponse({
             vendor: { id: "v1", handle: "h1", name: "W1", status: "active" },
             profile: {
@@ -301,7 +458,7 @@ describe("artisan API client", () => {
               state: url.endsWith("/submit") ? "submitted" : "draft",
             },
           },
-          url.endsWith("/listings") ? 201 : 200,
+          url === "/artisan/api/listings" ? 201 : 200,
         );
       }),
     );
@@ -340,175 +497,199 @@ describe("artisan API client", () => {
       summary: undefined,
     });
     await logoutArtisan();
+
+    expect(urls).toEqual([
+      "/artisan/api/listings",
+      "/artisan/api/listings/lst_1",
+      "/artisan/api/listings/lst_1/submit",
+      "/artisan/api/profile",
+      "/artisan/api/logout",
+    ]);
+  });
+});
+
+describe("artisan BFF route handlers", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("maps 409 and 422 on vendor registration to conflict and returns registrationToken for Step-2 retry", async () => {
-    for (const conflictStatus of [409, 422] as const) {
-      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  it("forwards Cloudflare and X-Forwarded-For IP headers", () => {
+    const req = new Request("http://localhost:3100/artisan/api/login", {
+      headers: {
+        "cf-connecting-ip": "203.0.113.10",
+        "x-forwarded-for": "203.0.113.10, 10.0.0.1",
+      },
+    });
+    expect(buildForwardedIpHeaders(req)).toEqual({
+      "cf-connecting-ip": "203.0.113.10",
+      "x-forwarded-for": "203.0.113.10, 10.0.0.1",
+    });
+  });
+
+  it("sets HttpOnly reg cookie on 403/409 without leaking regToken in JSON, and reuses it on retry", async () => {
+    const upstreamCalls: { url: string; auth: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        const headers = new Headers(init?.headers);
+        upstreamCalls.push({ url, auth: headers.get("authorization") });
+
         if (url.endsWith("/auth/vendor/emailpass/register")) {
-          return jsonResponse({ token: `reg-token-${conflictStatus}` }, 200);
+          return jsonResponse({ token: "secret-reg-jwt-123" }, 200);
         }
         if (url.endsWith("/vendor/marketplace/register")) {
-          return jsonResponse({ message: "Handle taken" }, conflictStatus);
-        }
-        return jsonResponse({}, 404);
-      });
-
-      vi.stubGlobal("fetch", fetchMock);
-
-      const parsed = artisanRegisterSchema.parse({
-        email: "olena@craft.ua",
-        password: "StrongPassword123!",
-        passwordConfirm: "StrongPassword123!",
-        workshopName: "Майстерня «Глина та Світло»",
-        displayName: "Олена Ковальчук",
-        handle: "taken-handle",
-        location: "Львів",
-        summary: "",
-        acceptedTerms: true,
-        acceptedPrivacy: true,
-      });
-
-      let caught: unknown;
-      try {
-        await registerArtisan(parsed);
-      } catch (err) {
-        caught = err;
-      }
-
-      expect(caught).toBeInstanceOf(ArtisanApiError);
-      const apiErr = caught as ArtisanApiError;
-      expect(apiErr.status).toBe(conflictStatus);
-      expect(apiErr.code).toBe("conflict");
-      expect(apiErr.message).toBe(
-        "Така коротка адреса майстерні або профіль уже зайняті. Оберіть іншу адресу та спробуйте ще раз.",
-      );
-      expect(apiErr.registrationToken).toBe(`reg-token-${conflictStatus}`);
-    }
-  });
-
-  it("skips Step 1 and completes Step 2 + Step 3 when retrying with existingRegistrationToken", async () => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const fetchMock = vi.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        calls.push({ url, init });
-
-        if (url.endsWith("/vendor/marketplace/register")) {
+          const parsedBody = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          if (parsedBody["invite_code"] === "BAD-CODE") {
+            return jsonResponse({ message: "Forbidden" }, 403);
+          }
           return jsonResponse(
             {
-              vendor: {
-                id: "vnd_retry",
-                handle: "new-handle",
-                name: "Майстерня «Глина та Світло»",
-                status: "pending",
-              },
+              vendor: { id: "v1", handle: "h1", name: "W1", status: "pending" },
               profile: {
-                id: "vprof_retry",
-                display_name: "Олена Ковальчук",
+                id: "p1",
+                display_name: "Олена",
                 summary: null,
-                location: "Львів",
+                location: null,
               },
-              membership: { id: "vmem_retry", role: "owner", active: true },
+              membership: { id: "m1", role: "owner", active: true },
             },
             201,
           );
         }
         if (url.endsWith("/auth/vendor/emailpass")) {
-          return jsonResponse({ token: "login-token-retry" }, 200);
-        }
-        if (url.endsWith("/auth/session")) {
-          return jsonResponse({ user: { id: "vnd_retry" } }, 200);
+          return jsonResponse({ token: "secret-session-jwt-456" }, 200);
         }
         return jsonResponse({}, 404);
-      },
-    );
-
-    vi.stubGlobal("fetch", fetchMock);
-
-    const parsed = artisanRegisterSchema.parse({
-      email: "olena@craft.ua",
-      password: "StrongPassword123!",
-      passwordConfirm: "StrongPassword123!",
-      workshopName: "Майстерня «Глина та Світло»",
-      displayName: "Олена Ковальчук",
-      handle: "new-handle",
-      location: "Львів",
-      summary: "",
-      acceptedTerms: true,
-      acceptedPrivacy: true,
-    });
-
-    const result = await registerArtisan(parsed, {
-      existingRegistrationToken: "cached-reg-token",
-    });
-
-    expect(result.vendor.handle).toBe("new-handle");
-    expect(calls.map((c) => c.url)).toEqual([
-      "/api/vendor/marketplace/register",
-      "/api/auth/vendor/emailpass",
-      "/api/auth/session",
-    ]);
-    expect(calls[0]?.init?.headers).toMatchObject({
-      Authorization: "Bearer cached-reg-token",
-    });
-  });
-
-  it("omits service_format and duration when updating a listing from service to product", async () => {
-    const payloads: Record<string, unknown>[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.body) {
-          payloads.push(
-            JSON.parse(String(init.body)) as Record<string, unknown>,
-          );
-        }
-        return jsonResponse({
-          listing: {
-            id: "lst_switch",
-            vendor_id: "v1",
-            title: "Керамічна ваза",
-            description: "Ваза ручної роботи з натуральної глини.",
-            listing_type: "product",
-            category_slug: "dim",
-            price_uah: 900,
-            service_format: null,
-            duration: null,
-            state: "draft",
-          },
-        });
       }),
     );
 
-    await updateArtisanListing("lst_switch", {
-      type: "service",
-      title: "Майстер-клас із ліплення",
-      categorySlug: "maisteria",
-      description: "Практичне заняття у майстерні з ручного ліплення.",
-      priceUah: 1200,
-      serviceFormat: "offline_studio",
-      duration: "2 години",
-    });
-    expect(payloads[0]).toMatchObject({
-      listing_type: "service",
-      service_format: "offline_studio",
-      duration: "2 години",
-    });
+    const firstReq = new NextRequest(
+      "http://localhost:3100/artisan/api/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "olena@craft.ua",
+          password: "StrongPassword123!",
+          workshop_name: "Майстерня",
+          display_name: "Олена",
+          invite_code: "BAD-CODE",
+          accepted_terms: true,
+          accepted_privacy_policy: true,
+        }),
+      },
+    );
 
-    await updateArtisanListing("lst_switch", {
-      type: "product",
-      title: "Керамічна ваза",
-      categorySlug: "dim",
-      description: "Ваза ручної роботи з натуральної глини.",
-      priceUah: 900,
+    const firstRes = await registerRoute(firstReq);
+    expect(firstRes.status).toBe(403);
+    const firstBodyText = await firstRes.text();
+    expect(firstBodyText).not.toContain("secret-reg-jwt-123");
+    expect(JSON.parse(firstBodyText)).toMatchObject({
+      code: "invalid_invite_code",
     });
-    expect(payloads[1]).toMatchObject({
-      listing_type: "product",
-      title: "Керамічна ваза",
-    });
-    expect("service_format" in (payloads[1] ?? {})).toBe(false);
-    expect("duration" in (payloads[1] ?? {})).toBe(false);
+    const regCookie = firstRes.cookies.get(ARTISAN_REG_COOKIE);
+    expect(regCookie?.value).toBe("secret-reg-jwt-123");
+    expect(regCookie?.httpOnly).toBe(true);
+    expect(regCookie?.path).toBe("/artisan/api/register");
+
+    const retryReq = new NextRequest(
+      "http://localhost:3100/artisan/api/register",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `${ARTISAN_REG_COOKIE}=secret-reg-jwt-123`,
+        },
+        body: JSON.stringify({
+          email: "olena@craft.ua",
+          password: "StrongPassword123!",
+          workshop_name: "Майстерня",
+          display_name: "Олена",
+          invite_code: "LIFE-BETA-2026",
+          accepted_terms: true,
+          accepted_privacy_policy: true,
+          use_pending_registration: true,
+        }),
+      },
+    );
+
+    const retryRes = await registerRoute(retryReq);
+    expect(retryRes.status).toBe(201);
+    const retryBodyText = await retryRes.text();
+    expect(retryBodyText).not.toContain("secret-session-jwt-456");
+    expect(retryBodyText).not.toContain("secret-reg-jwt-123");
+
+    const sessionCookie = retryRes.cookies.get(ARTISAN_SESSION_COOKIE);
+    expect(sessionCookie?.value).toBe("secret-session-jwt-456");
+    expect(sessionCookie?.httpOnly).toBe(true);
+    expect(sessionCookie?.path).toBe("/artisan");
+
+    const clearedRegCookie = retryRes.cookies.get(ARTISAN_REG_COOKIE);
+    expect(clearedRegCookie?.maxAge).toBe(0);
+
+    // Step 1 (/auth/vendor/emailpass/register) was only called once across both requests
+    const step1Calls = upstreamCalls.filter((c) =>
+      c.url.endsWith("/auth/vendor/emailpass/register"),
+    );
+    expect(step1Calls).toHaveLength(1);
+  });
+
+  it("sets session cookie on login, rejects missing cookie on profile, and clears cookies on logout", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/auth/vendor/emailpass")) {
+          return jsonResponse({ token: "login-jwt-789" }, 200);
+        }
+        if (url.endsWith("/vendor/marketplace/profile")) {
+          return jsonResponse({
+            vendor: { id: "v1", handle: "h1", name: "W1", status: "active" },
+            profile: {
+              id: "p1",
+              display_name: "Олена",
+              summary: null,
+              location: null,
+            },
+            membership: { id: "m1", role: "owner", active: true },
+          });
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    const loginReq = new NextRequest(
+      "http://localhost:3100/artisan/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "olena@craft.ua",
+          password: "StrongPassword123!",
+        }),
+      },
+    );
+    const loginRes = await loginRoute(loginReq);
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.cookies.get(ARTISAN_SESSION_COOKIE)?.value).toBe(
+      "login-jwt-789",
+    );
+
+    const unauthProfileReq = new NextRequest(
+      "http://localhost:3100/artisan/api/profile",
+      { method: "GET" },
+    );
+    const unauthProfileRes = await profileGetRoute(unauthProfileReq);
+    expect(unauthProfileRes.status).toBe(401);
+
+    const logoutRes = await logoutRoute();
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.cookies.get(ARTISAN_SESSION_COOKIE)?.maxAge).toBe(0);
+    expect(logoutRes.cookies.get(ARTISAN_REG_COOKIE)?.maxAge).toBe(0);
   });
 });

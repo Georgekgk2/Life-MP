@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertArtisanCabinetAccess,
   assertMarketplaceCoreLocalMode,
   assertReviewerMayDecide,
+  isArtisanCabinetClosedBetaMode,
   resolveAuthenticatedActorId,
   resolveVendorMembershipFromAuthContext,
 } from "../src/modules/marketplace/authorization";
@@ -109,6 +111,45 @@ describe("marketplace authorization identity namespaces", () => {
         delete process.env["NODE_ENV"];
       } else {
         process.env["NODE_ENV"] = previousNodeEnv;
+      }
+    }
+  });
+
+  it("allows assertArtisanCabinetAccess in production only when ARTISAN_CABINET_MODE=closed-beta while keeping assertMarketplaceCoreLocalMode blocked", () => {
+    const previousNodeEnv = process.env["NODE_ENV"];
+    const previousCabinetMode = process.env["ARTISAN_CABINET_MODE"];
+    try {
+      process.env["NODE_ENV"] = "production";
+      delete process.env["ARTISAN_CABINET_MODE"];
+
+      expect(isArtisanCabinetClosedBetaMode()).toBe(false);
+      expect(() => assertArtisanCabinetAccess()).toThrowError(
+        expect.objectContaining({ type: "not_allowed" }),
+      );
+      expect(() => assertMarketplaceCoreLocalMode()).toThrowError(
+        expect.objectContaining({ type: "not_allowed" }),
+      );
+
+      process.env["ARTISAN_CABINET_MODE"] = "closed-beta";
+      expect(isArtisanCabinetClosedBetaMode()).toBe(true);
+      expect(() => assertArtisanCabinetAccess()).not.toThrow();
+      expect(() => assertMarketplaceCoreLocalMode()).toThrowError(
+        expect.objectContaining({ type: "not_allowed" }),
+      );
+
+      process.env["NODE_ENV"] = "development";
+      delete process.env["ARTISAN_CABINET_MODE"];
+      expect(() => assertArtisanCabinetAccess()).not.toThrow();
+    } finally {
+      if (previousNodeEnv === undefined) {
+        delete process.env["NODE_ENV"];
+      } else {
+        process.env["NODE_ENV"] = previousNodeEnv;
+      }
+      if (previousCabinetMode === undefined) {
+        delete process.env["ARTISAN_CABINET_MODE"];
+      } else {
+        process.env["ARTISAN_CABINET_MODE"] = previousCabinetMode;
       }
     }
   });

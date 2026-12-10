@@ -11,6 +11,7 @@ import {
 } from "@/schema/artisan-cabinet";
 
 type RegisterFormState = {
+  inviteCode: string;
   email: string;
   password: string;
   passwordConfirm: string;
@@ -26,6 +27,7 @@ type RegisterFormState = {
 type RegisterFormErrors = Partial<Record<keyof RegisterFormState, string>>;
 
 const INITIAL_STATE: RegisterFormState = {
+  inviteCode: "",
   email: "",
   password: "",
   passwordConfirm: "",
@@ -46,7 +48,7 @@ export function ArtisanRegisterForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const pendingRegistrationRef = useRef<{
     email: string;
-    token: string;
+    hasPendingRegistration: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -92,21 +94,25 @@ export function ArtisanRegisterForm() {
     setIsSubmitting(true);
 
     const parsedInput = parsed.data as ArtisanRegisterInput;
-    const existingRegistrationToken =
-      pendingRegistrationRef.current?.email === parsedInput.email
-        ? pendingRegistrationRef.current.token
-        : undefined;
+    const usePendingRegistration =
+      pendingRegistrationRef.current?.email === parsedInput.email &&
+      pendingRegistrationRef.current.hasPendingRegistration;
 
     try {
-      await registerArtisan(parsedInput, { existingRegistrationToken });
+      await registerArtisan(parsedInput, { usePendingRegistration });
       pendingRegistrationRef.current = null;
       router.push("/artisan/cabinet");
     } catch (error) {
       if (error instanceof ArtisanApiError) {
-        if (error.registrationToken) {
+        const canRetryStep2 =
+          error.code === "invalid_invite_code" ||
+          (error.code === "conflict" &&
+            (error.status === 409 || error.status === 422));
+
+        if (canRetryStep2) {
           pendingRegistrationRef.current = {
             email: parsedInput.email,
-            token: error.registrationToken,
+            hasPendingRegistration: true,
           };
         } else {
           pendingRegistrationRef.current = null;
@@ -145,6 +151,52 @@ export function ArtisanRegisterForm() {
           <fieldset className="artisan-auth__fieldset">
             <legend className="artisan-auth__legend">Дані для входу</legend>
             <div className="artisan-auth__grid">
+              <div className="form-group artisan-auth__full">
+                <label
+                  htmlFor="artisan-register-invite-code"
+                  className="artisan-cabinet__label"
+                >
+                  Код запрошення (закрита бета){" "}
+                  <span className="artisan-cabinet__required">*</span>
+                </label>
+                <input
+                  id="artisan-register-invite-code"
+                  type="text"
+                  autoComplete="off"
+                  required
+                  maxLength={128}
+                  className="artisan-cabinet__control"
+                  placeholder="Наприклад, LIFE-BETA-2026"
+                  value={form.inviteCode}
+                  onChange={(e) => updateField("inviteCode", e.target.value)}
+                  aria-invalid={errors.inviteCode ? "true" : undefined}
+                  aria-describedby={
+                    errors.inviteCode
+                      ? "artisan-register-invite-code-error artisan-register-invite-code-hint"
+                      : "artisan-register-invite-code-hint"
+                  }
+                />
+                <p
+                  id="artisan-register-invite-code-hint"
+                  className="artisan-cabinet__hint"
+                >
+                  Реєстрація наразі відкрита за запрошеннями для майстрів першої
+                  хвилі. Якщо у вас ще немає коду — подайте заявку на сторінці{" "}
+                  <Link href="/join-as-artisan" className="text-link">
+                    «Стати майстром»
+                  </Link>
+                  .
+                </p>
+                {errors.inviteCode ? (
+                  <p
+                    id="artisan-register-invite-code-error"
+                    className="artisan-cabinet__field-error"
+                  >
+                    {errors.inviteCode}
+                  </p>
+                ) : null}
+              </div>
+
               <div className="form-group artisan-auth__full">
                 <label
                   htmlFor="artisan-reg-email"

@@ -1,5 +1,13 @@
+import type {
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+} from "@medusajs/framework/http";
 import { defineMiddlewares, authenticate } from "@medusajs/medusa";
-import { assertMarketplaceCoreLocalMode } from "../modules/marketplace/authorization.js";
+import {
+  assertArtisanCabinetAccess,
+  assertMarketplaceCoreLocalMode,
+} from "../modules/marketplace/authorization.js";
 import {
   applyPublicIntakeCors,
   publicArtisanIntakeRateLimiter,
@@ -35,13 +43,37 @@ export function isVendorAuthLoginRequest(req: {
   );
 }
 
-function assertLocalModeMiddleware(
+function assertArtisanCabinetAccessMiddleware(
   _req: Parameters<ReturnType<typeof authenticate>>[0],
   _res: Parameters<ReturnType<typeof authenticate>>[1],
   next: Parameters<ReturnType<typeof authenticate>>[2],
 ) {
-  assertMarketplaceCoreLocalMode();
+  assertArtisanCabinetAccess();
   return next();
+}
+
+export function enforceVendorRegistrationPasswordPolicy(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+): void {
+  const body =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)
+      : null;
+  const password = body?.["password"];
+  if (
+    typeof password !== "string" ||
+    password.length < 8 ||
+    password.length > 128
+  ) {
+    res.status(400).json({
+      type: "invalid_data",
+      message: "Пароль має містити від 8 до 128 символів.",
+    });
+    return;
+  }
+  next();
 }
 
 function rateLimitVendorAuthLogin(
@@ -72,7 +104,7 @@ function guardAndSanitizeVendorMarketplace(
   next: Parameters<ReturnType<typeof authenticate>>[2],
 ) {
   if (isVendorMarketplaceRegistrationRequest(req)) return next();
-  assertMarketplaceCoreLocalMode();
+  assertArtisanCabinetAccess();
   if (req.body && typeof req.body === "object") {
     (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
       sanitizeLogPayload(req.body as Record<string, unknown>);
@@ -85,7 +117,7 @@ function assertAndSanitizeRegistration(
   _res: Parameters<ReturnType<typeof authenticate>>[1],
   next: Parameters<ReturnType<typeof authenticate>>[2],
 ) {
-  assertMarketplaceCoreLocalMode();
+  assertArtisanCabinetAccess();
   if (req.body && typeof req.body === "object") {
     (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
       sanitizeLogPayload(req.body as Record<string, unknown>);
@@ -131,14 +163,18 @@ export default defineMiddlewares({
       matcher: "/auth/vendor/emailpass/register",
       methods: ["POST"],
       middlewares: [
-        assertLocalModeMiddleware,
+        assertArtisanCabinetAccessMiddleware,
         vendorAuthRegistrationRateLimiter.middleware,
+        enforceVendorRegistrationPasswordPolicy,
       ],
     },
     {
       matcher: "/auth/vendor/emailpass",
       methods: ["POST"],
-      middlewares: [assertLocalModeMiddleware, rateLimitVendorAuthLogin],
+      middlewares: [
+        assertArtisanCabinetAccessMiddleware,
+        rateLimitVendorAuthLogin,
+      ],
     },
     {
       matcher: "/admin/marketplace/*",

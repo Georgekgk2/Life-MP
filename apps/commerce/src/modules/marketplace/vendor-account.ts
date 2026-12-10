@@ -15,6 +15,7 @@ export const VendorMarketplaceRegistrationInput = z
       .optional(),
     location: z.string().trim().max(120).nullable().optional(),
     summary: z.string().trim().max(1000).nullable().optional(),
+    invite_code: z.string().trim().min(1).max(128).optional(),
     accepted_terms: z.literal(true),
     accepted_privacy_policy: z.literal(true),
   })

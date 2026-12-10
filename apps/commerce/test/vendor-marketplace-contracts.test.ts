@@ -21,18 +21,23 @@ import {
 } from "../src/modules/marketplace/constants";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import MarketplaceModuleService from "../src/modules/marketplace/service";
-import { POST as registerVendor } from "../src/api/vendor/marketplace/register/route";
+import {
+  POST as registerVendor,
+  validateBetaInviteCode,
+} from "../src/api/vendor/marketplace/register/route";
 import {
   GET as getVendorProfile,
   PATCH as patchVendorProfile,
 } from "../src/api/vendor/marketplace/profile/route";
 import {
+  enforceVendorRegistrationPasswordPolicy,
   isVendorAuthLoginRequest,
   isVendorMarketplaceRegistrationRequest,
   default as middlewares,
 } from "../src/api/middlewares";
 import {
   createPublicIntakeRateLimiter,
+  extractClientIp,
   vendorAuthLoginRateLimitOptions,
   vendorAuthRegistrationRateLimitOptions,
   vendorMarketplaceRegistrationRateLimitOptions,
@@ -844,16 +849,19 @@ describe("vendor middleware routing and rate limits", () => {
     expect(next).toHaveBeenCalledTimes(3);
   });
 
-  it("redacts password and token fields in sanitizeLogPayload", () => {
+  it("redacts password, token, and invite_code fields in sanitizeLogPayload", () => {
     const sanitized = sanitizeLogPayload({
       email: "artisan@example.ua",
       password: "super-secret-password",
       passwordConfirm: "super-secret-password",
       password_confirm: "super-secret-password",
       token: "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      invite_code: "beta-secret-2026",
+      inviteCode: "beta-secret-camel",
       nested: {
         access_token: "tok_nested",
         newPassword: "other-secret",
+        invite_code: "nested-beta-secret",
       },
     });
 
@@ -862,10 +870,135 @@ describe("vendor middleware routing and rate limits", () => {
     expect(sanitized.passwordConfirm).toBe("[REDACTED]");
     expect(sanitized.password_confirm).toBe("[REDACTED]");
     expect(sanitized.token).toBe("[REDACTED]");
+    expect(sanitized.invite_code).toBe("[REDACTED]");
+    expect(sanitized.inviteCode).toBe("[REDACTED]");
     expect(sanitized.nested).toEqual({
       access_token: "[REDACTED]",
       newPassword: "[REDACTED]",
+      invite_code: "[REDACTED]",
     });
+  });
+
+  it("validates closed-beta invite codes with fail-closed behavior", () => {
+    const previousMode = process.env["ARTISAN_CABINET_MODE"];
+    const previousInvite = process.env["ARTISAN_BETA_INVITE_CODE"];
+    try {
+      delete process.env["ARTISAN_CABINET_MODE"];
+      delete process.env["ARTISAN_BETA_INVITE_CODE"];
+      expect(validateBetaInviteCode(undefined)).toEqual({ ok: true });
+
+      process.env["ARTISAN_CABINET_MODE"] = "closed-beta";
+      expect(validateBetaInviteCode("anything")).toMatchObject({
+        ok: false,
+        status: 503,
+        code: "invite_not_configured",
+      });
+
+      process.env["ARTISAN_BETA_INVITE_CODE"] = "beta-secret-2026";
+      expect(validateBetaInviteCode(undefined)).toMatchObject({
+        ok: false,
+        status: 403,
+        code: "invalid_invite_code",
+      });
+      expect(validateBetaInviteCode("wrong-code")).toMatchObject({
+        ok: false,
+        status: 403,
+        code: "invalid_invite_code",
+      });
+      expect(validateBetaInviteCode("beta-secret-2026")).toEqual({ ok: true });
+      expect(validateBetaInviteCode("  beta-secret-2026  ")).toEqual({
+        ok: true,
+      });
+    } finally {
+      if (previousMode === undefined) {
+        delete process.env["ARTISAN_CABINET_MODE"];
+      } else {
+        process.env["ARTISAN_CABINET_MODE"] = previousMode;
+      }
+      if (previousInvite === undefined) {
+        delete process.env["ARTISAN_BETA_INVITE_CODE"];
+      } else {
+        process.env["ARTISAN_BETA_INVITE_CODE"] = previousInvite;
+      }
+    }
+  });
+
+  it("enforces server-side password length policy on vendor emailpass registration", () => {
+    const runPolicy = (password: unknown) => {
+      let statusCode = 200;
+      let body: unknown;
+      const next = vi.fn();
+      const res = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(payload: unknown) {
+          body = payload;
+          return this;
+        },
+      };
+      enforceVendorRegistrationPasswordPolicy(
+        { body: { email: "artisan@example.ua", password } } as never,
+        res as never,
+        next,
+      );
+      return { statusCode, body, next };
+    };
+
+    const tooShort = runPolicy("short7!");
+    expect(tooShort.statusCode).toBe(400);
+    expect(tooShort.body).toEqual({
+      type: "invalid_data",
+      message: "Пароль має містити від 8 до 128 символів.",
+    });
+    expect(tooShort.next).not.toHaveBeenCalled();
+
+    const tooLong = runPolicy("a".repeat(129));
+    expect(tooLong.statusCode).toBe(400);
+    expect(tooLong.next).not.toHaveBeenCalled();
+
+    const validMin = runPolicy("12345678");
+    expect(validMin.statusCode).toBe(200);
+    expect(validMin.next).toHaveBeenCalledTimes(1);
+
+    const validMax = runPolicy("a".repeat(128));
+    expect(validMax.statusCode).toBe(200);
+    expect(validMax.next).toHaveBeenCalledTimes(1);
+  });
+
+  it("prefers valid non-private cf-connecting-ip over x-forwarded-for when trustProxy is true", () => {
+    const reqWithCf = {
+      headers: {
+        "cf-connecting-ip": "203.0.113.42",
+        "x-forwarded-for": "198.51.100.5",
+      },
+      socket: { remoteAddress: "127.0.0.1" },
+    };
+    expect(extractClientIp(reqWithCf as never, true)).toBe("203.0.113.42");
+    expect(extractClientIp(reqWithCf as never, false)).toBe("127.0.0.1");
+
+    const reqWithPrivateCf = {
+      headers: {
+        "cf-connecting-ip": "10.0.0.5",
+        "x-forwarded-for": "198.51.100.77",
+      },
+      socket: { remoteAddress: "127.0.0.1" },
+    };
+    expect(extractClientIp(reqWithPrivateCf as never, true)).toBe(
+      "198.51.100.77",
+    );
+
+    const reqWithInvalidCf = {
+      headers: {
+        "cf-connecting-ip": "not-an-ip",
+        "x-forwarded-for": "198.51.100.88",
+      },
+      socket: { remoteAddress: "127.0.0.1" },
+    };
+    expect(extractClientIp(reqWithInvalidCf as never, true)).toBe(
+      "198.51.100.88",
+    );
   });
 
   it("recognizes the two relevant unique database constraints through wrapped errors", () => {

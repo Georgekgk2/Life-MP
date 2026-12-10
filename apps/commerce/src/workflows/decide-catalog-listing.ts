@@ -5,6 +5,7 @@ import {
   WorkflowResponse,
 } from "@medusajs/framework/workflows-sdk";
 import { MedusaError } from "@medusajs/framework/utils";
+import { isArtisanCabinetClosedBetaMode } from "../modules/marketplace/authorization.js";
 import { MARKETPLACE_MODULE } from "../modules/marketplace/constants.js";
 import type { ListingState } from "../modules/marketplace/constants.js";
 import type { MarketplaceServiceType } from "../types/service-types.js";
@@ -20,6 +21,13 @@ export type DecideCatalogListingInput = {
 export const decideCatalogListingStep = createStep(
   "decide-catalog-listing-step",
   async (input: DecideCatalogListingInput, { container }) => {
+    if (isArtisanCabinetClosedBetaMode() && input.targetState === "published") {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "У режимі закритої бети публікація у відкритий каталог вимкнена.",
+      );
+    }
+
     const marketplaceService = container.resolve(
       MARKETPLACE_MODULE,
     ) as MarketplaceServiceType;

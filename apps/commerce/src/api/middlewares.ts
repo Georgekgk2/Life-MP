@@ -16,6 +16,7 @@ import {
   vendorMarketplaceRegistrationRateLimiter,
 } from "../modules/marketplace/public-intake-middleware.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
+import { validateBetaInviteCode } from "./vendor/marketplace/register/route.js";
 
 export function isVendorMarketplaceRegistrationRequest(req: {
   method?: string;
@@ -49,6 +50,32 @@ function assertArtisanCabinetAccessMiddleware(
   next: Parameters<ReturnType<typeof authenticate>>[2],
 ) {
   assertArtisanCabinetAccess();
+  return next();
+}
+
+export function enforceVendorRegistrationInviteCode(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+): void {
+  const body =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)
+      : null;
+  const inviteCode =
+    body && typeof body["invite_code"] === "string"
+      ? body["invite_code"]
+      : undefined;
+
+  const check = validateBetaInviteCode(inviteCode);
+  if (!check.ok) {
+    res.status(check.status).json({
+      type: check.code,
+      message: check.message,
+    });
+    return;
+  }
+
   return next();
 }
 
@@ -165,8 +192,13 @@ export default defineMiddlewares({
       middlewares: [
         assertArtisanCabinetAccessMiddleware,
         vendorAuthRegistrationRateLimiter.middleware,
+        enforceVendorRegistrationInviteCode,
         enforceVendorRegistrationPasswordPolicy,
       ],
+    },
+    {
+      matcher: "/auth/vendor/emailpass/*",
+      middlewares: [assertArtisanCabinetAccessMiddleware],
     },
     {
       matcher: "/auth/vendor/emailpass",

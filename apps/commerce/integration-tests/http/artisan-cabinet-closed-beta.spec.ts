@@ -35,6 +35,7 @@ medusaIntegrationTestRunner({
           .post("/auth/vendor/emailpass/register", {
             email: `short-pass-${Date.now()}@example.ua`,
             password: "short7!",
+            invite_code: BETA_INVITE_CODE,
           })
           .catch((err: unknown) => (err as ErrorWithResponse).response);
 
@@ -45,13 +46,25 @@ medusaIntegrationTestRunner({
         });
       });
 
-      it("rejects missing or wrong invite code on /vendor/marketplace/register with 403", async () => {
+      it("rejects missing or wrong invite code on auth register and /vendor/marketplace/register with 403", async () => {
         const email = `invite-check-${Date.now()}@example.ua`;
         const password = "ValidPassword2026!";
+
+        const missingAuthInvite = await api
+          .post("/auth/vendor/emailpass/register", {
+            email,
+            password,
+          })
+          .catch((err: unknown) => (err as ErrorWithResponse).response);
+        expect(missingAuthInvite.status).toBe(403);
+        expect(missingAuthInvite.data).toMatchObject({
+          type: "invalid_invite_code",
+        });
 
         const authRegister = await api.post("/auth/vendor/emailpass/register", {
           email,
           password,
+          invite_code: BETA_INVITE_CODE,
         });
         expect(authRegister.status).toBe(200);
         const regToken = authRegister.data.token as string;
@@ -103,6 +116,7 @@ medusaIntegrationTestRunner({
         const authRegA = await api.post("/auth/vendor/emailpass/register", {
           email: emailA,
           password: passwordA,
+          invite_code: BETA_INVITE_CODE,
         });
         expect(authRegA.status).toBe(200);
         const regTokenA = authRegA.data.token as string;
@@ -216,6 +230,7 @@ medusaIntegrationTestRunner({
         const authRegB = await api.post("/auth/vendor/emailpass/register", {
           email: emailB,
           password: passwordB,
+          invite_code: BETA_INVITE_CODE,
         });
         expect(authRegB.status).toBe(200);
         const regTokenB = authRegB.data.token as string;

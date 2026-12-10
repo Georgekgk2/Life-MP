@@ -151,6 +151,8 @@ export function ChatBotWidget() {
     pathname?.startsWith("/moderation") ||
     pathname === "/demo/artisan" ||
     pathname?.startsWith("/demo/artisan/") ||
+    pathname === "/artisan" ||
+    pathname?.startsWith("/artisan/") ||
     pathname?.startsWith("/vendor")
   ) {
     return null;

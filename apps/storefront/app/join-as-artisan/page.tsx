@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ArtisanForm, SectionHeading } from "@/components";
 
 export const metadata: Metadata = {
@@ -106,6 +107,38 @@ export default function JoinAsArtisanPage() {
           </p>
         </div>
       </div>
+
+      <aside
+        className="notice artisan-join-callout"
+        aria-label="Особистий кабінет майстра"
+        style={{ marginBottom: "2rem" }}
+      >
+        <div>
+          <p className="notice__eyebrow">Кабінет майстра</p>
+          <h2 className="notice__title">
+            Готові одразу створити кабінет майстерні?
+          </h2>
+          <p>
+            Окрім анкети нижче, ви можете зареєструвати власний кабінет майстра,
+            щоб самостійно додавати чернетки виробів і послуг та надсилати їх на
+            перевірку.
+          </p>
+        </div>
+        <div className="artisan-join-callout__actions">
+          <Link
+            href="/artisan/register"
+            className="button button--primary button--sm"
+          >
+            Зареєструвати кабінет
+          </Link>
+          <Link
+            href="/artisan/login"
+            className="button button--secondary button--sm"
+          >
+            Увійти в кабінет
+          </Link>
+        </div>
+      </aside>
 
       <div
         style={{

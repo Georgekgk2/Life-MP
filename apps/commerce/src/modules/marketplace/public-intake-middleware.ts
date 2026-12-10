@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type {
   MedusaNextFunction,
   MedusaRequest,
@@ -76,13 +77,27 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
   return false;
 }
 
-function extractClientIp(req: MedusaRequest, trustProxy: boolean): string {
+export function extractClientIp(
+  req: MedusaRequest,
+  trustProxy: boolean,
+): string {
   const socketIp = normalizeIp(req.socket?.remoteAddress);
 
-  // Only inspect X-Forwarded-For when proxy trust is explicitly enabled AND
-  // the direct TCP peer is a private/loopback reverse proxy (e.g. Caddy).
-  // Direct public peers cannot spoof X-Forwarded-For.
+  // Only inspect proxy forwarding headers when proxy trust is explicitly
+  // enabled AND the direct TCP peer is a private/loopback reverse proxy
+  // (e.g. Caddy). Direct public peers cannot spoof forwarding headers.
   if (trustProxy && socketIp && isPrivateOrLoopbackIp(socketIp)) {
+    const cfConnectingIp = req.headers["cf-connecting-ip"];
+    const rawCfIp =
+      typeof cfConnectingIp === "string"
+        ? normalizeIp(cfConnectingIp)
+        : Array.isArray(cfConnectingIp)
+          ? normalizeIp(cfConnectingIp[0])
+          : null;
+    if (rawCfIp && isIP(rawCfIp) !== 0 && !isPrivateOrLoopbackIp(rawCfIp)) {
+      return rawCfIp;
+    }
+
     const forwarded = req.headers["x-forwarded-for"];
     const rawHeader =
       typeof forwarded === "string"
@@ -175,6 +190,16 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
     }
 
     const now = getNow();
+    const clientIp = extractClientIp(req, resolveTrustProxy());
+    const existing = buckets.get(clientIp);
+
+    if (existing && existing.resetAt > now && existing.count >= maxRequests) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((existing.resetAt - now) / 1000),
+      );
+      return rejectWith429(res, retryAfterSeconds);
+    }
 
     if (!globalBucket || globalBucket.resetAt <= now) {
       globalBucket = { count: 0, resetAt: now + windowMs };
@@ -187,27 +212,15 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
       return rejectWith429(res, retryAfterSeconds);
     }
 
-    const clientIp = extractClientIp(req, resolveTrustProxy());
-    const existing = buckets.get(clientIp);
-
     if (!existing || existing.resetAt <= now) {
       if (buckets.size >= maxTrackedKeys) {
         pruneExpired(now);
       }
       buckets.set(clientIp, { count: 1, resetAt: now + windowMs });
-      globalBucket.count += 1;
-      return next();
+    } else {
+      existing.count += 1;
     }
 
-    if (existing.count >= maxRequests) {
-      const retryAfterSeconds = Math.max(
-        1,
-        Math.ceil((existing.resetAt - now) / 1000),
-      );
-      return rejectWith429(res, retryAfterSeconds);
-    }
-
-    existing.count += 1;
     globalBucket.count += 1;
     return next();
   }
@@ -225,6 +238,31 @@ export const publicArtisanIntakeRateLimiter = createPublicIntakeRateLimiter({
   globalMaxRequests: 100,
   windowMs: 15 * 60 * 1000,
 });
+
+export const vendorMarketplaceRegistrationRateLimitOptions = {
+  maxRequests: 15,
+  globalMaxRequests: 200,
+  windowMs: 15 * 60 * 1000,
+} as const;
+export const vendorAuthRegistrationRateLimitOptions = {
+  maxRequests: 15,
+  globalMaxRequests: 300,
+  windowMs: 15 * 60 * 1000,
+} as const;
+export const vendorAuthLoginRateLimitOptions = {
+  maxRequests: 30,
+  globalMaxRequests: 600,
+  windowMs: 15 * 60 * 1000,
+} as const;
+
+export const vendorMarketplaceRegistrationRateLimiter =
+  createPublicIntakeRateLimiter(vendorMarketplaceRegistrationRateLimitOptions);
+export const vendorAuthRegistrationRateLimiter = createPublicIntakeRateLimiter(
+  vendorAuthRegistrationRateLimitOptions,
+);
+export const vendorAuthLoginRateLimiter = createPublicIntakeRateLimiter(
+  vendorAuthLoginRateLimitOptions,
+);
 
 function parseAllowedOrigins(rawCors: string | undefined): Set<string> {
   if (!rawCors) {

@@ -52,6 +52,9 @@ type ListingRecord = {
   id: string;
   vendor_id: string;
   state: string;
+  listing_type?: string;
+  service_format?: string | null;
+  duration?: string | null;
 };
 
 type StaffAssignmentRecord = {
@@ -59,6 +62,25 @@ type StaffAssignmentRecord = {
   user_id: string;
   role: "platform_admin" | "compliance_reviewer";
 };
+
+export function isArtisanCabinetClosedBetaMode(): boolean {
+  return process.env["ARTISAN_CABINET_MODE"] === "closed-beta";
+}
+
+export function assertArtisanCabinetAccess(): void {
+  const env = process.env["NODE_ENV"];
+  if (
+    env === "development" ||
+    env === "test" ||
+    isArtisanCabinetClosedBetaMode()
+  ) {
+    return;
+  }
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    "Кабінет майстра вимкнено в поточному режимі розгортання.",
+  );
+}
 
 export function assertMarketplaceCoreLocalMode(): void {
   const env = process.env["NODE_ENV"];

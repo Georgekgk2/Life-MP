@@ -11,6 +11,23 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: repositoryRoot,
   },
+  ...(process.env["MEDUSA_BACKEND_URL"] &&
+  process.env["NODE_ENV"] !== "production"
+    ? {
+        async rewrites() {
+          const backendBase = process.env["MEDUSA_BACKEND_URL"]!.replace(
+            /\/+$/,
+            "",
+          );
+          return [
+            {
+              source: "/api/:path*",
+              destination: `${backendBase}/:path*`,
+            },
+          ];
+        },
+      }
+    : {}),
   async headers() {
     return [
       {

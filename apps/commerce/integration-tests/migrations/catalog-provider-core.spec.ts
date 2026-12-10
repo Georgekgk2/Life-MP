@@ -18,6 +18,8 @@ const EXPECTED_TABLES = [
 const EXPECTED_CONSTRAINTS = [
   "CK_parent_order_mode",
   "CK_product_review_mode",
+  "CK_catalog_listing_type",
+  "CK_catalog_listing_service_format",
   "FK_order_line_child_order_id",
   "FK_order_line_parent_order_id",
   "FK_order_line_vendor_id",
@@ -88,11 +90,25 @@ describe("Migration contract (catalog-provider-core)", () => {
         FROM information_schema.columns
         WHERE table_schema = 'public'
           AND table_name = 'catalog_listing'
-          AND column_name = 'price_uah';
+          AND column_name = ANY($1::text[])
+        ORDER BY column_name;
       `,
+        [
+          [
+            "price_uah",
+            "listing_type",
+            "category_slug",
+            "service_format",
+            "duration",
+          ],
+        ],
       );
       expect(listingColumns.rows.map((row) => row.column_name)).toEqual([
+        "category_slug",
+        "duration",
+        "listing_type",
         "price_uah",
+        "service_format",
       ]);
 
       const constraints = await client.query<{ conname: string }>(

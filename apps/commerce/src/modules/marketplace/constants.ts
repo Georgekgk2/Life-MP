@@ -21,6 +21,17 @@ export type ListingState = (typeof listingStates)[number];
 export const listingVisibilities = ["internal", "local_demo"] as const;
 export type ListingVisibility = (typeof listingVisibilities)[number];
 
+export const listingTypes = ["product", "service"] as const;
+export const serviceFormats = ["offline_studio", "online", "on_site"] as const;
+export const catalogCategorySlugs = [
+  "odiah",
+  "dim",
+  "knyhy",
+  "kanzeliariia",
+  "podarunky",
+  "maisteria",
+] as const;
+
 export const artisanApplicationStatuses = [
   "pending",
   "under_review",

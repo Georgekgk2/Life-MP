@@ -2,6 +2,11 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import { z } from "zod";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
+import {
+  catalogCategorySlugs,
+  listingTypes,
+  serviceFormats,
+} from "../../../../modules/marketplace/constants";
 import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
 import type {
   AuthenticatedReq,
@@ -12,10 +17,41 @@ import type {
 
 export const VendorListingCreateInput = z
   .object({
-    title: z.string().min(1).max(160),
-    description: z.string().min(1).max(5000),
+    title: z.string().trim().min(1).max(160),
+    description: z.string().trim().min(1).max(5000),
+    listing_type: z.enum(listingTypes).default("product"),
+    category_slug: z.enum(catalogCategorySlugs).nullable().optional(),
+    price_uah: z.number().int().min(1).max(100000).nullable().optional(),
+    service_format: z.enum(serviceFormats).nullable().optional(),
+    duration: z.string().trim().min(2).max(50).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.listing_type === "product") {
+      if (value.service_format != null || value.duration != null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["service_format"],
+          message: "Product listings cannot include service details.",
+        });
+      }
+    } else {
+      if (value.service_format == null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["service_format"],
+          message: "Service listings require a service format.",
+        });
+      }
+      if (value.duration == null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["duration"],
+          message: "Service listings require a duration.",
+        });
+      }
+    }
+  });
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const reqWithAuth = req as unknown as AuthenticatedReq;
@@ -78,6 +114,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     state: "draft",
     visibility: "internal",
     synthetic: false,
+    listing_type: parseResult.data.listing_type,
+    category_slug: parseResult.data.category_slug ?? null,
+    price_uah: parseResult.data.price_uah ?? null,
+    service_format: parseResult.data.service_format ?? null,
+    duration: parseResult.data.duration ?? null,
   });
 
   if (remoteLink && typeof remoteLink.create === "function") {

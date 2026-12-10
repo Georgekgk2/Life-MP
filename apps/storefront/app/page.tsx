@@ -54,6 +54,12 @@ export default async function HomePage() {
               >
                 Познайомитися з майстрами
               </Link>
+              <Link
+                href="/artisan/register"
+                className="button button--secondary button--lg"
+              >
+                Зареєструвати кабінет майстра
+              </Link>
             </div>
           </div>
           <div className="hero-section__media">

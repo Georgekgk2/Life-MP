@@ -175,6 +175,16 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
     }
 
     const now = getNow();
+    const clientIp = extractClientIp(req, resolveTrustProxy());
+    const existing = buckets.get(clientIp);
+
+    if (existing && existing.resetAt > now && existing.count >= maxRequests) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((existing.resetAt - now) / 1000),
+      );
+      return rejectWith429(res, retryAfterSeconds);
+    }
 
     if (!globalBucket || globalBucket.resetAt <= now) {
       globalBucket = { count: 0, resetAt: now + windowMs };
@@ -187,27 +197,15 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
       return rejectWith429(res, retryAfterSeconds);
     }
 
-    const clientIp = extractClientIp(req, resolveTrustProxy());
-    const existing = buckets.get(clientIp);
-
     if (!existing || existing.resetAt <= now) {
       if (buckets.size >= maxTrackedKeys) {
         pruneExpired(now);
       }
       buckets.set(clientIp, { count: 1, resetAt: now + windowMs });
-      globalBucket.count += 1;
-      return next();
+    } else {
+      existing.count += 1;
     }
 
-    if (existing.count >= maxRequests) {
-      const retryAfterSeconds = Math.max(
-        1,
-        Math.ceil((existing.resetAt - now) / 1000),
-      );
-      return rejectWith429(res, retryAfterSeconds);
-    }
-
-    existing.count += 1;
     globalBucket.count += 1;
     return next();
   }
@@ -225,6 +223,31 @@ export const publicArtisanIntakeRateLimiter = createPublicIntakeRateLimiter({
   globalMaxRequests: 100,
   windowMs: 15 * 60 * 1000,
 });
+
+export const vendorMarketplaceRegistrationRateLimitOptions = {
+  maxRequests: 15,
+  globalMaxRequests: 200,
+  windowMs: 15 * 60 * 1000,
+} as const;
+export const vendorAuthRegistrationRateLimitOptions = {
+  maxRequests: 15,
+  globalMaxRequests: 300,
+  windowMs: 15 * 60 * 1000,
+} as const;
+export const vendorAuthLoginRateLimitOptions = {
+  maxRequests: 30,
+  globalMaxRequests: 600,
+  windowMs: 15 * 60 * 1000,
+} as const;
+
+export const vendorMarketplaceRegistrationRateLimiter =
+  createPublicIntakeRateLimiter(vendorMarketplaceRegistrationRateLimitOptions);
+export const vendorAuthRegistrationRateLimiter = createPublicIntakeRateLimiter(
+  vendorAuthRegistrationRateLimitOptions,
+);
+export const vendorAuthLoginRateLimiter = createPublicIntakeRateLimiter(
+  vendorAuthLoginRateLimitOptions,
+);
 
 function parseAllowedOrigins(rawCors: string | undefined): Set<string> {
   if (!rawCors) {

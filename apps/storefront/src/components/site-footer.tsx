@@ -12,6 +12,8 @@ const footerNavigation: readonly NavigationItem[] = [
   { href: "/events", label: "Події" },
   { href: "/charity", label: "Підтримка" },
   { href: "/partners", label: "Партнери" },
+  { href: "/artisan/register", label: "Реєстрація кабінету майстра" },
+  { href: "/artisan/login", label: "Вхід для майстрів" },
 ];
 
 export function SiteFooter() {

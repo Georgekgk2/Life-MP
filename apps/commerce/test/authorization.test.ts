@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertMarketplaceCoreLocalMode,
   assertReviewerMayDecide,
   resolveAuthenticatedActorId,
   resolveVendorMembershipFromAuthContext,
@@ -83,5 +84,32 @@ describe("marketplace authorization identity namespaces", () => {
         container,
       ),
     ).rejects.toThrow();
+  });
+
+  it("gates assertMarketplaceCoreLocalMode to development and test environments only", () => {
+    const previousNodeEnv = process.env["NODE_ENV"];
+    try {
+      process.env["NODE_ENV"] = "production";
+      expect(() => assertMarketplaceCoreLocalMode()).toThrowError(
+        expect.objectContaining({ type: "not_allowed" }),
+      );
+
+      delete process.env["NODE_ENV"];
+      expect(() => assertMarketplaceCoreLocalMode()).toThrowError(
+        expect.objectContaining({ type: "not_allowed" }),
+      );
+
+      process.env["NODE_ENV"] = "test";
+      expect(() => assertMarketplaceCoreLocalMode()).not.toThrow();
+
+      process.env["NODE_ENV"] = "development";
+      expect(() => assertMarketplaceCoreLocalMode()).not.toThrow();
+    } finally {
+      if (previousNodeEnv === undefined) {
+        delete process.env["NODE_ENV"];
+      } else {
+        process.env["NODE_ENV"] = previousNodeEnv;
+      }
+    }
   });
 });

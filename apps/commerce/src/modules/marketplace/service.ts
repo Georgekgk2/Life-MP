@@ -11,7 +11,16 @@ import type {
   ArtisanApplicationWithConsentResult,
   ProductReviewModerationInput,
   ProductReviewModerationResult,
+  VendorAccountRegistrationInput,
+  VendorAccountRegistrationResult,
 } from "../../types/service-types.js";
+import { ARTISAN_PRIVACY_NOTICE_VERSION } from "./artisan-application-intake.js";
+import {
+  isUniqueConstraintViolation,
+  slugifyWorkshopName,
+  VENDOR_HANDLE_PATTERN,
+} from "./vendor-account.js";
+import { MedusaError } from "@medusajs/framework/utils";
 import { createSyntheticOrder as writeSyntheticOrder } from "./customer-orders.js";
 import type {
   SyntheticOrderCreateInput,
@@ -62,6 +71,164 @@ class MarketplaceModuleService extends MedusaService({
   ProductReview,
   ReviewModerationDecision,
 }) {
+  @InjectManager()
+  async registerVendorAccount(
+    input: VendorAccountRegistrationInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<VendorAccountRegistrationResult> {
+    return await this.registerVendorAccount_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async registerVendorAccount_(
+    input: VendorAccountRegistrationInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<VendorAccountRegistrationResult> {
+    if (!sharedContext?.transactionManager) {
+      throw new Error(
+        "Реєстрація майстерні потребує транзакційного менеджера.",
+      );
+    }
+
+    try {
+      const activeMembers = await this.listVendorMembers(
+        { auth_identity_id: input.authIdentityId, active: true },
+        undefined,
+        sharedContext,
+      );
+      if (activeMembers.length > 0) {
+        throw new MedusaError(
+          MedusaError.Types.DUPLICATE_ERROR,
+          "Ця auth identity вже має активне членство майстерні.",
+        );
+      }
+
+      const handle = await this.resolveAvailableVendorHandle(
+        input.workshopName,
+        input.handle,
+        sharedContext,
+      );
+      const vendor = await this.createVendors(
+        { handle, name: input.workshopName, status: "active" },
+        sharedContext,
+      );
+      const profile = await this.createVendorProfiles(
+        {
+          vendor_id: vendor.id,
+          display_name: input.displayName,
+          summary: input.summary ?? null,
+          location: input.location ?? null,
+        },
+        sharedContext,
+      );
+      const membership = await this.createVendorMembers(
+        {
+          vendor_id: vendor.id,
+          auth_identity_id: input.authIdentityId,
+          role: "owner",
+          active: true,
+        },
+        sharedContext,
+      );
+      await this.createAuditEvents(
+        {
+          actor_id: input.authIdentityId,
+          actor_type: "vendor_member",
+          action: "vendor_account.registered",
+          tenant_id: vendor.id,
+          listing_id: null,
+          payload: {
+            handle,
+            privacy_policy_version: ARTISAN_PRIVACY_NOTICE_VERSION,
+            accepted_terms: true,
+            accepted_privacy_policy: true,
+          },
+        },
+        sharedContext,
+      );
+
+      return { vendor, profile, membership };
+    } catch (error) {
+      if (
+        isUniqueConstraintViolation(error, [
+          "UQ_vendor_member_active_auth_identity_id",
+          "UQ_vendor_handle",
+        ])
+      ) {
+        throw new MedusaError(
+          MedusaError.Types.DUPLICATE_ERROR,
+          "Активне членство або handle майстерні вже існує.",
+        );
+      }
+      throw error;
+    }
+  }
+
+  protected async resolveAvailableVendorHandle(
+    workshopName: string,
+    requestedHandle: string | undefined,
+    sharedContext: Context<EntityManager>,
+  ): Promise<string> {
+    if (requestedHandle && !VENDOR_HANDLE_PATTERN.test(requestedHandle)) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Handle майстерні має містити лише малі латинські літери, цифри та дефіси.",
+      );
+    }
+    const base = requestedHandle ?? slugifyWorkshopName(workshopName);
+    for (let suffix = 1; suffix <= 100; suffix++) {
+      const candidate =
+        suffix === 1
+          ? base
+          : `${base.slice(0, 60 - String(suffix).length - 1)}-${suffix}`;
+      const existing = await this.listVendors(
+        { handle: candidate },
+        undefined,
+        sharedContext,
+      );
+      if (existing.length === 0) return candidate;
+      if (requestedHandle) {
+        throw new MedusaError(
+          MedusaError.Types.DUPLICATE_ERROR,
+          "Цей handle майстерні вже використовується.",
+        );
+      }
+    }
+    throw new MedusaError(
+      MedusaError.Types.DUPLICATE_ERROR,
+      "Не вдалося підібрати унікальний handle майстерні.",
+    );
+  }
+
+  @InjectManager()
+  async updateVendorProfile(
+    vendorId: string,
+    profileId: string,
+    updates: {
+      display_name?: string;
+      summary?: string | null;
+      location?: string | null;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const profiles = await this.listVendorProfiles(
+      { id: profileId, vendor_id: vendorId },
+      undefined,
+      sharedContext,
+    );
+    const profile = profiles[0];
+    if (!profile) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Профіль майстерні не знайдено.",
+      );
+    }
+    return await this.updateVendorProfiles(
+      { id: profileId, ...updates },
+      sharedContext,
+    );
+  }
+
   @InjectManager()
   async createSyntheticOrder(
     input: SyntheticOrderCreateInput,

@@ -52,6 +52,9 @@ type ListingRecord = {
   id: string;
   vendor_id: string;
   state: string;
+  listing_type?: string;
+  service_format?: string | null;
+  duration?: string | null;
 };
 
 type StaffAssignmentRecord = {

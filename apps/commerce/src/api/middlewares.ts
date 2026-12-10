@@ -3,8 +3,95 @@ import { assertMarketplaceCoreLocalMode } from "../modules/marketplace/authoriza
 import {
   applyPublicIntakeCors,
   publicArtisanIntakeRateLimiter,
+  vendorAuthLoginRateLimiter,
+  vendorAuthRegistrationRateLimiter,
+  vendorMarketplaceRegistrationRateLimiter,
 } from "../modules/marketplace/public-intake-middleware.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
+
+export function isVendorMarketplaceRegistrationRequest(req: {
+  method?: string;
+  originalUrl?: string;
+  path?: string;
+  url?: string;
+}): boolean {
+  const rawUrl = req.originalUrl || req.path || req.url || "";
+  return (
+    req.method === "POST" &&
+    rawUrl.split("?")[0]?.replace(/\/+$/, "") === "/vendor/marketplace/register"
+  );
+}
+
+export function isVendorAuthLoginRequest(req: {
+  method?: string;
+  originalUrl?: string;
+  path?: string;
+  url?: string;
+}): boolean {
+  const rawUrl = req.originalUrl || req.path || req.url || "";
+  return (
+    req.method === "POST" &&
+    rawUrl.split("?")[0]?.replace(/\/+$/, "") === "/auth/vendor/emailpass"
+  );
+}
+
+function assertLocalModeMiddleware(
+  _req: Parameters<ReturnType<typeof authenticate>>[0],
+  _res: Parameters<ReturnType<typeof authenticate>>[1],
+  next: Parameters<ReturnType<typeof authenticate>>[2],
+) {
+  assertMarketplaceCoreLocalMode();
+  return next();
+}
+
+function rateLimitVendorAuthLogin(
+  req: Parameters<ReturnType<typeof authenticate>>[0],
+  res: Parameters<ReturnType<typeof authenticate>>[1],
+  next: Parameters<ReturnType<typeof authenticate>>[2],
+) {
+  if (!isVendorAuthLoginRequest(req)) {
+    return next();
+  }
+  return vendorAuthLoginRateLimiter.middleware(req, res, next);
+}
+
+function authenticateVendorMarketplace(
+  req: Parameters<ReturnType<typeof authenticate>>[0],
+  res: Parameters<ReturnType<typeof authenticate>>[1],
+  next: Parameters<ReturnType<typeof authenticate>>[2],
+) {
+  if (isVendorMarketplaceRegistrationRequest(req)) return next();
+  return authenticate("vendor", ["session", "bearer"], {
+    allowUnregistered: false,
+  })(req, res, next);
+}
+
+function guardAndSanitizeVendorMarketplace(
+  req: Parameters<ReturnType<typeof authenticate>>[0],
+  _res: Parameters<ReturnType<typeof authenticate>>[1],
+  next: Parameters<ReturnType<typeof authenticate>>[2],
+) {
+  if (isVendorMarketplaceRegistrationRequest(req)) return next();
+  assertMarketplaceCoreLocalMode();
+  if (req.body && typeof req.body === "object") {
+    (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
+      sanitizeLogPayload(req.body as Record<string, unknown>);
+  }
+  return next();
+}
+
+function assertAndSanitizeRegistration(
+  req: Parameters<ReturnType<typeof authenticate>>[0],
+  _res: Parameters<ReturnType<typeof authenticate>>[1],
+  next: Parameters<ReturnType<typeof authenticate>>[2],
+) {
+  assertMarketplaceCoreLocalMode();
+  if (req.body && typeof req.body === "object") {
+    (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
+      sanitizeLogPayload(req.body as Record<string, unknown>);
+  }
+  return next();
+}
 
 export default defineMiddlewares({
   routes: [
@@ -23,20 +110,35 @@ export default defineMiddlewares({
       ],
     },
     {
+      matcher: "/vendor/marketplace/register",
+      methods: ["POST"],
+      middlewares: [
+        vendorMarketplaceRegistrationRateLimiter.middleware,
+        authenticate("vendor", ["session", "bearer"], {
+          allowUnregistered: true,
+        }),
+        assertAndSanitizeRegistration,
+      ],
+    },
+    {
       matcher: "/vendor/marketplace/*",
       middlewares: [
-        authenticate("vendor", ["session", "bearer"], {
-          allowUnregistered: false,
-        }),
-        (req, _res, next) => {
-          assertMarketplaceCoreLocalMode();
-          if (req.body && typeof req.body === "object") {
-            (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
-              sanitizeLogPayload(req.body as Record<string, unknown>);
-          }
-          next();
-        },
+        authenticateVendorMarketplace,
+        guardAndSanitizeVendorMarketplace,
       ],
+    },
+    {
+      matcher: "/auth/vendor/emailpass/register",
+      methods: ["POST"],
+      middlewares: [
+        assertLocalModeMiddleware,
+        vendorAuthRegistrationRateLimiter.middleware,
+      ],
+    },
+    {
+      matcher: "/auth/vendor/emailpass",
+      methods: ["POST"],
+      middlewares: [assertLocalModeMiddleware, rateLimitVendorAuthLogin],
     },
     {
       matcher: "/admin/marketplace/*",

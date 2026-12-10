@@ -10,6 +10,12 @@ export const CatalogListing = model.define("catalog_listing", {
   }),
   title: model.text(),
   description: model.text(),
+  listing_type: model.enum(["product", "service"]).default("product"),
+  category_slug: model.text().nullable(),
+  service_format: model
+    .enum(["offline_studio", "online", "on_site"])
+    .nullable(),
+  duration: model.text().nullable(),
   state: model
     .enum([
       "draft",

@@ -32,7 +32,9 @@ export function sanitizeLogPayload<T extends Record<string, unknown>>(
     const lowerKey = key.toLowerCase();
     const val = result[key];
 
-    if (typeof val === "string") {
+    if (lowerKey.includes("password") || lowerKey.includes("token")) {
+      result[key] = "[REDACTED]";
+    } else if (typeof val === "string") {
       if (lowerKey.includes("email")) {
         result[key] = maskEmail(val);
       } else if (lowerKey.includes("phone")) {

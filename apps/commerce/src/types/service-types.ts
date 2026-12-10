@@ -10,6 +10,35 @@ export type AuthenticatedReq = {
   };
 };
 
+export type VendorAccountRegistrationInput = {
+  authIdentityId: string;
+  workshopName: string;
+  displayName: string;
+  handle?: string;
+  location?: string | null;
+  summary?: string | null;
+};
+
+export type VendorAccountRegistrationResult = {
+  vendor: Record<string, unknown> & {
+    id: string;
+    handle: string;
+    name: string;
+    status: string;
+  };
+  profile: Record<string, unknown> & {
+    id: string;
+    display_name: string;
+    summary: string | null;
+    location: string | null;
+  };
+  membership: Record<string, unknown> & {
+    id: string;
+    role: string;
+    active: boolean;
+  };
+};
+
 export type ProductReviewModerationInput = {
   reviewId: string;
   reviewerId: string;
@@ -76,6 +105,24 @@ export type MarketplaceServiceType = {
   retrieveVendor: (id: string) => Promise<Record<string, unknown> | null>;
   createVendorProfiles: (
     data: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
+  listVendorProfiles: (
+    query: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
+  updateVendorProfiles: (
+    data: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
+  registerVendorAccount: (
+    input: VendorAccountRegistrationInput,
+  ) => Promise<VendorAccountRegistrationResult>;
+  updateVendorProfile: (
+    vendorId: string,
+    profileId: string,
+    updates: {
+      display_name?: string;
+      summary?: string | null;
+      location?: string | null;
+    },
   ) => Promise<Record<string, unknown>>;
   listVendorMembers: (
     query: Record<string, unknown>,

@@ -155,7 +155,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-eae37cd)**  | Підтримка послуг і майстер-класів у `/join-as-artisan` та `/demo/artisan`       | **Closed / Runtime-Verified (2026-12-09)**         |
 | **Scoped Demo Update (DEMO-UPDATE-a53bf93)**  | Закрита бета реального кабінету майстра (invite-only + BFF + міграція)          | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-84b1d78)**  | Slice 2: фото (R2/WebP), reset пароля (Resend) і портал модерації `/team`       | **Closed / Runtime-Verified (2026-12-11)**         |
-| **Scoped Demo Update (DEMO-UPDATE-8c2debc)**  | Сповіщення команди email про нову подачу (лістинг/заявка, `STAFF_NOTIFY_EMAIL`) | **Authorized Candidate / Pending Promotion**       |
+| **Scoped Demo Update (DEMO-UPDATE-8c2debc)**  | Сповіщення команди email про нову подачу (лістинг/заявка, `STAFF_NOTIFY_EMAIL`) | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск            | **STRICT NO-GO**                                   |
 
 ## Приймання

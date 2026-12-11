@@ -9,6 +9,7 @@ export const artisanEmailTemplates = [
   "artisan-listing-rejected",
   "staff-listing-submitted",
   "staff-application-submitted",
+  "staff-moderation-warning",
 ] as const;
 export type ArtisanEmailTemplate = (typeof artisanEmailTemplates)[number];
 
@@ -258,6 +259,20 @@ export function renderArtisanEmail(
           `Майстерня: «${stringField(data, "listing_title")}»`,
           "Відкрийте чергу заявок, щоб переглянути деталі.",
         ],
+        action: teamAction,
+        footer: STAFF_FOOTER,
+      });
+    case "staff-moderation-warning":
+      return renderLayout({
+        subject: "ЛАЙФ: позиція потребує ручної перевірки",
+        paragraphs: [
+          "Позиція потребує ручної перевірки.",
+          `Назва: ${listing}`,
+          "Автоматична перевірка не схвалила позицію автоматично. Відкрийте чергу модерації, щоб переглянути фото й опис.",
+        ],
+        ...(rationale
+          ? { highlight: { label: "Причини:", value: rationale } }
+          : {}),
         action: teamAction,
         footer: STAFF_FOOTER,
       });

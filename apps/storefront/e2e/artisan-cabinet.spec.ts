@@ -838,7 +838,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(
       page.getByRole("heading", { name: "Схвалений свічник" }),
     ).toBeVisible();
-    await expect(page.getByText("Схвалено модерацією")).toBeVisible();
+    await expect(page.getByText("Схвалено", { exact: true })).toBeVisible();
     const editBtn = page.getByRole("button", {
       name: "Редагувати: Схвалений свічник",
     });

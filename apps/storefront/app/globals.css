@@ -4035,6 +4035,42 @@
     min-width: 0;
   }
 
+  .artisan-ai-box {
+    min-width: 0;
+    padding: var(--space-4);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-primary-quiet);
+  }
+
+  .artisan-ai-box__row,
+  .artisan-cabinet__label-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .artisan-ai-box__row > input {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+
+  .artisan-cabinet__label-row {
+    justify-content: space-between;
+    margin-bottom: var(--space-2);
+  }
+
+  .artisan-cabinet__label-row > .artisan-cabinet__label {
+    margin-bottom: 0;
+  }
+
+  .artisan-cabinet__ai-warnings ul {
+    margin-top: var(--space-2);
+    padding-inline-start: var(--space-5);
+    list-style: disc;
+  }
+
   .artisan-draft-photos__previews {
     display: flex;
     flex-wrap: wrap;

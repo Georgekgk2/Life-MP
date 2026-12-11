@@ -127,12 +127,10 @@ export async function POST(req: AiDraftRouteRequest, res: MedusaResponse) {
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     if (code === "gemini_http_429") {
-      return res
-        .status(429)
-        .json({
-          code: "rate_limited",
-          message: "AI draft request limit reached.",
-        });
+      return res.status(429).json({
+        code: "rate_limited",
+        message: "AI draft request limit reached.",
+      });
     }
     if (code === "gemini_timeout") {
       return res

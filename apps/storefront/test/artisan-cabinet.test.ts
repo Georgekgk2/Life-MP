@@ -39,7 +39,6 @@ describe("artisan cabinet schemas", () => {
   const validRegister = {
     email: "  Olena@Craft.UA  ",
     password: "StrongPassword123!",
-    passwordConfirm: "StrongPassword123!",
     workshopName: "Майстерня «Глина та Світло»",
     displayName: "Олена Ковальчук",
     handle: "hlyna-ta-svitlo",
@@ -88,14 +87,16 @@ describe("artisan cabinet schemas", () => {
     }
   });
 
-  it("rejects mismatched password confirmation and invalid handles", () => {
-    const mismatch = artisanRegisterSchema.safeParse({
-      ...validRegister,
-      passwordConfirm: "DifferentPassword123!",
-    });
-    expect(mismatch.success).toBe(false);
-    if (!mismatch.success) {
-      expect(mismatch.error.issues[0]?.path).toEqual(["passwordConfirm"]);
+  it("rejects passwords outside the length limits and invalid handles", () => {
+    for (const password of ["a".repeat(7), "a".repeat(129)]) {
+      const res = artisanRegisterSchema.safeParse({
+        ...validRegister,
+        password,
+      });
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.path).toEqual(["password"]);
+      }
     }
 
     for (const badHandle of [
@@ -110,6 +111,9 @@ describe("artisan cabinet schemas", () => {
         handle: badHandle,
       });
       expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.path).toEqual(["handle"]);
+      }
     }
   });
 

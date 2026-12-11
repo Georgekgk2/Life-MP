@@ -18,6 +18,7 @@ import {
 import {
   ArtisanApiError,
   createArtisanListing,
+  generateArtisanAiDraft,
   getArtisanListings,
   getArtisanProfile,
   logoutArtisan,
@@ -79,6 +80,7 @@ type ListingEditorState =
   | null;
 
 type DraftPhoto = { file: File; url: string };
+type AiMode = Parameters<typeof generateArtisanAiDraft>[0]["mode"];
 
 const DURATION_CHIPS = ["1 год", "1.5 год", "2 год", "3 год"];
 const DRAFT_PHOTO_ACCEPT =
@@ -185,6 +187,7 @@ export function ArtisanCabinetDashboard() {
   const [mediaUpload, setMediaUpload] = useState<ArtisanMediaUpload>(() =>
     artisanMediaUploadSchema.parse({}),
   );
+  const [aiDraftEnabled, setAiDraftEnabled] = useState(false);
   const [openPhotosId, setOpenPhotosId] = useState<string | null>(null);
   const [uploadingIds, setUploadingIds] = useState<string[]>([]);
 
@@ -212,6 +215,13 @@ export function ArtisanCabinetDashboard() {
   const [listingFormDirty, setListingFormDirty] = useState(false);
   const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
   const [draftPhotoNotice, setDraftPhotoNotice] = useState<string | null>(null);
+  const [aiNote, setAiNote] = useState("");
+  const [aiWarnings, setAiWarnings] = useState<string[]>([]);
+  const [aiError, setAiError] = useState<{
+    mode: AiMode;
+    message: string;
+  } | null>(null);
+  const [generatingAiMode, setGeneratingAiMode] = useState<AiMode | null>(null);
   const [isSavingListing, setIsSavingListing] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -220,6 +230,11 @@ export function ArtisanCabinetDashboard() {
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const draftPhotoUrlsRef = useRef(new Set<string>());
+  const aiRequestRef = useRef<symbol | null>(null);
+  const isGeneratingAi = generatingAiMode !== null;
+  const canGenerateDraft = draftPhotos.length > 0 || aiNote.trim() !== "";
+  const canImproveDescription =
+    listingForm.title.trim() !== "" || listingForm.description.trim() !== "";
   const editorKind = editor?.kind;
   const savedDraft = editor?.kind === "create" ? editor.savedDraft : undefined;
   const vendorId = profileData?.vendor.id;
@@ -242,6 +257,7 @@ export function ArtisanCabinetDashboard() {
         setProfileData(profile);
         setListings(cabinet.listings);
         setMediaUpload(cabinet.mediaUpload);
+        setAiDraftEnabled(cabinet.ai_draft?.enabled ?? false);
         setProfileForm({
           displayName: profile.profile.display_name,
           location: profile.profile.location ?? "",
@@ -447,6 +463,11 @@ export function ArtisanCabinetDashboard() {
   }
 
   function resetEditor() {
+    aiRequestRef.current = null;
+    setGeneratingAiMode(null);
+    setAiNote("");
+    setAiWarnings([]);
+    setAiError(null);
     setEditor(null);
     setListingForm(EMPTY_LISTING_FORM);
     setListingFormDirty(false);
@@ -496,9 +517,94 @@ export function ArtisanCabinetDashboard() {
     setDraftPhotoNotice(null);
   }
 
+  async function handleGenerateAi(mode: AiMode) {
+    if (!aiDraftEnabled || !editor || aiRequestRef.current || isSavingListing) {
+      return;
+    }
+    if (
+      mode === "draft"
+        ? editor.kind !== "create" || !canGenerateDraft
+        : !canImproveDescription
+    ) {
+      return;
+    }
+
+    const request = Symbol();
+    aiRequestRef.current = request;
+    setGeneratingAiMode(mode);
+    setAiError(null);
+
+    try {
+      const draft = await generateArtisanAiDraft(
+        mode === "draft"
+          ? {
+              mode,
+              note: aiNote,
+              files: draftPhotos.slice(0, 3).map((photo) => photo.file),
+              currentType: listingForm.type,
+            }
+          : {
+              mode,
+              currentTitle: listingForm.title,
+              currentDescription: listingForm.description,
+              currentType: listingForm.type,
+            },
+      );
+      // The artisan can cancel the editor while the request is in flight.
+      if (aiRequestRef.current !== request) return;
+
+      if (mode === "improve_description") {
+        updateListingField("description", draft.description);
+      } else {
+        setListingForm((current) => ({
+          ...current,
+          type: draft.listing_type,
+          title: draft.title,
+          description: draft.description,
+          categorySlug:
+            draft.category_slug && isArtisanCategorySlug(draft.category_slug)
+              ? draft.category_slug
+              : current.categorySlug,
+          priceUah:
+            draft.price_uah !== null
+              ? String(draft.price_uah)
+              : current.priceUah,
+          // The draft API does not suggest a duration; keep the artisan's entry.
+          serviceFormat:
+            draft.listing_type === "service"
+              ? (draft.service_format ?? current.serviceFormat)
+              : current.serviceFormat,
+        }));
+        setListingFormDirty(true);
+        setListingErrors({});
+      }
+      setAiWarnings(draft.compliance_warnings);
+    } catch (error) {
+      if (aiRequestRef.current !== request) return;
+      setAiError({
+        mode,
+        message:
+          error instanceof ArtisanApiError
+            ? error.message
+            : "Не вдалося отримати підказку. Спробуйте ще раз.",
+      });
+      if (
+        error instanceof ArtisanApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        setViewState("unauthenticated");
+      }
+    } finally {
+      if (aiRequestRef.current === request) {
+        aiRequestRef.current = null;
+        setGeneratingAiMode(null);
+      }
+    }
+  }
+
   async function handleListingSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editor || isSavingListing) return;
+    if (!editor || isSavingListing || aiRequestRef.current) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const submitIntent =
       submitter instanceof HTMLButtonElement && submitter.value === "draft"
@@ -1153,7 +1259,7 @@ export function ArtisanCabinetDashboard() {
             >
               <fieldset
                 className="artisan-cabinet__fields artisan-cabinet__listing-fields"
-                disabled={isSavingListing}
+                disabled={isSavingListing || isGeneratingAi}
               >
                 <div className="form-group artisan-cabinet__field-full">
                   <span className="artisan-cabinet__label">Тип позиції</span>
@@ -1381,15 +1487,39 @@ export function ArtisanCabinetDashboard() {
                 ) : null}
 
                 <div className="form-group artisan-cabinet__field-full">
-                  <label
-                    htmlFor="artisan-listing-description"
-                    className="artisan-cabinet__label"
+                  <div
+                    className={
+                      aiDraftEnabled ? "artisan-cabinet__label-row" : undefined
+                    }
                   >
-                    {listingForm.type === "service"
-                      ? "Опис послуги або програми"
-                      : "Опис виробу"}{" "}
-                    <span className="artisan-cabinet__required">*</span>
-                  </label>
+                    <label
+                      htmlFor="artisan-listing-description"
+                      className="artisan-cabinet__label"
+                    >
+                      {listingForm.type === "service"
+                        ? "Опис послуги або програми"
+                        : "Опис виробу"}{" "}
+                      <span className="artisan-cabinet__required">*</span>
+                    </label>
+                    {aiDraftEnabled ? (
+                      <button
+                        type="button"
+                        className="button button--secondary button--sm"
+                        disabled={isGeneratingAi || !canImproveDescription}
+                        aria-busy={
+                          generatingAiMode === "improve_description" ||
+                          undefined
+                        }
+                        onClick={() =>
+                          void handleGenerateAi("improve_description")
+                        }
+                      >
+                        {generatingAiMode === "improve_description"
+                          ? "Покращуємо опис..."
+                          : "Покращити опис ✨"}
+                      </button>
+                    ) : null}
+                  </div>
                   <textarea
                     id="artisan-listing-description"
                     required
@@ -1415,6 +1545,11 @@ export function ArtisanCabinetDashboard() {
                       className="artisan-cabinet__field-error"
                     >
                       {listingErrors.description}
+                    </p>
+                  ) : null}
+                  {aiError?.mode === "improve_description" ? (
+                    <p className="artisan-cabinet__field-error" role="alert">
+                      {aiError.message}
                     </p>
                   ) : null}
                 </div>
@@ -1513,6 +1648,55 @@ export function ArtisanCabinetDashboard() {
                     ) : null}
                   </div>
                 ) : null}
+                {editor.kind === "create" && aiDraftEnabled ? (
+                  <div className="form-group artisan-cabinet__field-full artisan-ai-box">
+                    <label
+                      htmlFor="artisan-ai-note"
+                      className="artisan-cabinet__label"
+                    >
+                      Нотатка для ШІ-помічника{" "}
+                      {draftPhotos.length > 0 ? "(необов’язково)" : ""}
+                    </label>
+                    <div className="artisan-ai-box__row">
+                      <input
+                        id="artisan-ai-note"
+                        type="text"
+                        className="artisan-cabinet__control"
+                        placeholder="Напр.: свічка з бджолиного воску, лаванда, 200 мл, 380 грн"
+                        maxLength={600}
+                        value={aiNote}
+                        onChange={(event) => setAiNote(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === "Enter" &&
+                            !event.nativeEvent.isComposing
+                          ) {
+                            event.preventDefault();
+                            void handleGenerateAi("draft");
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="button button--secondary button--sm"
+                        disabled={
+                          isGeneratingAi || isSavingListing || !canGenerateDraft
+                        }
+                        aria-busy={generatingAiMode === "draft" || undefined}
+                        onClick={() => void handleGenerateAi("draft")}
+                      >
+                        {generatingAiMode === "draft"
+                          ? "Готуємо чернетку..."
+                          : "Заповнити картку з фото / нотатки ✨"}
+                      </button>
+                    </div>
+                    {aiError?.mode === "draft" ? (
+                      <p className="artisan-cabinet__field-error" role="alert">
+                        {aiError.message}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </fieldset>
 
               {Object.keys(listingErrors).length > 0 ? (
@@ -1527,11 +1711,25 @@ export function ArtisanCabinetDashboard() {
                 </div>
               ) : null}
 
+              {aiWarnings.length > 0 ? (
+                <div
+                  className="notice notice--warning artisan-cabinet__ai-warnings"
+                  role="status"
+                >
+                  <p>Перед збереженням перевірте ці підказки:</p>
+                  <ul>
+                    {aiWarnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               <div className="artisan-cabinet__form-actions">
                 <button
                   type="submit"
                   className="button button--primary"
-                  disabled={isSavingListing}
+                  disabled={isSavingListing || isGeneratingAi}
                   value="submit"
                 >
                   {isSavingListing
@@ -1544,7 +1742,7 @@ export function ArtisanCabinetDashboard() {
                   <button
                     type="submit"
                     className="button button--secondary"
-                    disabled={isSavingListing}
+                    disabled={isSavingListing || isGeneratingAi}
                     value="draft"
                   >
                     Зберегти як чернетку

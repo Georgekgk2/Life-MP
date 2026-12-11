@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   artisanListingExtrasSchema,
   artisanListingMediaSchema,
@@ -97,7 +98,20 @@ type VendorListingResponse = Omit<VendorListing, "media" | "latest_decision"> &
 export type ArtisanListingsResponse = {
   listings: VendorListing[];
   mediaUpload: ArtisanMediaUpload;
+  ai_draft?: { enabled: boolean };
 };
+
+const artisanAiDraftSchema = z.strictObject({
+  title: z.string().min(1).max(160),
+  description: z.string().min(1).max(2000),
+  listing_type: z.enum(["product", "service"]),
+  category_slug: z.string().nullable(),
+  price_uah: z.number().int().min(1).max(100_000).nullable(),
+  service_format: z.enum(["offline_studio", "online", "on_site"]).nullable(),
+  compliance_warnings: z.array(z.string()),
+});
+
+export type ArtisanAiDraftResult = z.infer<typeof artisanAiDraftSchema>;
 
 export function getArtisanApiBase(): string {
   return ARTISAN_API_BASE;
@@ -479,6 +493,7 @@ export async function getArtisanListings(): Promise<ArtisanListingsResponse> {
   const data = await safeJson<{
     listings?: VendorListingResponse[];
     media_upload?: unknown;
+    ai_draft?: { enabled?: unknown };
   }>(res);
   if (!data || !Array.isArray(data.listings)) {
     throw new ArtisanApiError(
@@ -491,7 +506,52 @@ export async function getArtisanListings(): Promise<ArtisanListingsResponse> {
   return {
     listings: data.listings.map((listing) => normalizeListing(listing)),
     mediaUpload: artisanMediaUploadSchema.parse(data.media_upload ?? {}),
+    ai_draft: { enabled: data.ai_draft?.enabled === true },
   };
+}
+
+export async function generateArtisanAiDraft(input: {
+  mode: "draft" | "improve_description";
+  note?: string;
+  files?: File[];
+  currentTitle?: string;
+  currentDescription?: string;
+  currentType?: "product" | "service";
+}): Promise<ArtisanAiDraftResult> {
+  const { files, ...fields } = input;
+  let init: RequestInit;
+  if (files?.length) {
+    const body = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined) body.append(key, value);
+    }
+    for (const file of files) body.append("files", file);
+    init = { method: "POST", body };
+  } else {
+    init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    };
+  }
+
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/ai/draft`,
+    init,
+    files?.length ? UPLOAD_TIMEOUT_MS : 25_000,
+  );
+  if (!res.ok) throw await mapResponseToError(res, "cabinet");
+
+  const data = await safeJson<{ draft?: unknown }>(res);
+  const parsed = artisanAiDraftSchema.safeParse(data?.draft);
+  if (!parsed.success) {
+    throw new ArtisanApiError(
+      502,
+      "server",
+      "Не вдалося створити чернетку. Спробуйте ще раз або заповніть поля самостійно.",
+    );
+  }
+  return parsed.data;
 }
 
 function buildListingPayload(

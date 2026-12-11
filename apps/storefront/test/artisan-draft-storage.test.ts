@@ -14,7 +14,7 @@ const vendorId = "vnd-artisan";
 const prefs: ArtisanPrefs = {
   type: "service",
   categorySlug: "maisteria",
-  serviceFormat: "offline_studio",
+  serviceFormats: ["offline_studio", "online"],
   duration: "1.5 год",
 };
 const draft: ArtisanListingDraft = {
@@ -22,6 +22,11 @@ const draft: ArtisanListingDraft = {
   title: "Майстер-клас з гончарства",
   description: "Навчимося працювати з глиною.",
   priceUah: "",
+  priceVariants: [],
+  serviceParticipation: ["individual", "group"],
+  minParticipants: "2",
+  maxParticipants: "6",
+  priceUnit: "per_person",
 };
 
 describe("artisan draft storage", () => {
@@ -63,15 +68,76 @@ describe("artisan draft storage", () => {
   it("does not restore an empty listing form", () => {
     saveListingDraft(vendorId, draft);
     saveListingDraft(vendorId, {
+      ...draft,
       type: "product",
       title: " ",
       categorySlug: "",
       description: "",
       priceUah: "",
-      serviceFormat: "",
+      serviceFormats: [],
+      serviceParticipation: [],
+      minParticipants: "",
+      maxParticipants: "",
+      priceUnit: "",
       duration: "",
     });
     expect(loadListingDraft(vendorId)).toBeNull();
+  });
+
+  it("restores legacy preferences and drafts without losing the selected format", () => {
+    const legacyPrefs = {
+      type: "service",
+      categorySlug: "maisteria",
+      serviceFormat: "offline_studio",
+      duration: "1.5 год",
+    };
+    stored.set(
+      `life:artisan:v1:prefs:${vendorId}`,
+      JSON.stringify(legacyPrefs),
+    );
+    stored.set(
+      `life:artisan:v1:listing-draft:${vendorId}`,
+      JSON.stringify({
+        ...legacyPrefs,
+        title: draft.title,
+        description: draft.description,
+        priceUah: "",
+      }),
+    );
+    expect(loadArtisanPrefs(vendorId)).toEqual({
+      ...prefs,
+      serviceFormats: ["offline_studio"],
+    });
+    expect(loadListingDraft(vendorId)).toEqual({
+      ...draft,
+      serviceFormats: ["offline_studio"],
+      serviceParticipation: [],
+      minParticipants: "",
+      maxParticipants: "",
+      priceUnit: "",
+    });
+  });
+
+  it("restores partially typed product variants even before a title is entered", () => {
+    const product: ArtisanListingDraft = {
+      type: "product",
+      categorySlug: "",
+      title: "",
+      description: "",
+      duration: "",
+      priceUah: "",
+      priceVariants: [
+        { label: "10 мл", priceUah: "" },
+        { label: "", priceUah: "500" },
+      ],
+      serviceFormats: [],
+      serviceParticipation: [],
+      minParticipants: "",
+      maxParticipants: "",
+      priceUnit: "",
+    };
+    saveListingDraft(vendorId, product);
+    expect(loadListingDraft(vendorId)).toEqual(product);
   });
 
   it("ignores invalid JSON and JSON with the wrong shape", () => {

@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { vendorCategoryOptions } from "@/schema/vendor-product";
+import {
+  vendorCategoryOptions,
+  vendorCategorySlugSchema,
+} from "@/schema/vendor-product";
 
 export type ArtisanDemoListingType = "product" | "service";
 export type ArtisanDemoServiceFormat = "offline_studio" | "online" | "on_site";
@@ -30,12 +33,7 @@ export const artisanDemoDraftSchema = z
       .trim()
       .min(2, "Вкажіть назву (не менше 2 символів)")
       .max(100, "Назва занадто довга (максимум 100 символів)"),
-    categorySlug: z.enum(
-      ["odiah", "dim", "knyhy", "kanzeliariia", "podarunky", "maisteria"],
-      {
-        error: "Оберіть категорію каталогу",
-      },
-    ),
+    categorySlug: vendorCategorySlugSchema,
     description: z
       .string()
       .trim()

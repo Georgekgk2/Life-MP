@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  artisanListingDetailsSchema,
+  normalizeArtisanListingDetails,
+} from "@/schema/artisan-cabinet";
+
 // ---------------------------------------------------------------------------
 // Requests (validated in the browser and again in the BFF route handlers)
 // ---------------------------------------------------------------------------
@@ -145,28 +150,33 @@ const teamMediaSchema = z.object({
 });
 export type TeamMedia = z.infer<typeof teamMediaSchema>;
 
-export const teamListingSchema = z.object({
-  id: z.string().min(1),
-  title: text,
-  description: text,
-  listing_type: z.enum(["product", "service"]).catch("product"),
-  category_slug: nullableText,
-  price_uah: z.number().nullable().catch(null),
-  service_format: nullableText,
-  duration: nullableText,
-  state: text,
-  submitted_at: nullableText,
-  vendor: z.object({ id: text, name: text }).nullable().catch(null),
-  media: z.array(teamMediaSchema).catch([]),
-  latest_decision: z
-    .object({
-      to_state: text,
-      rationale: nullableText,
-      created_at: nullableText,
-    })
-    .nullable()
-    .catch(null),
-});
+export const teamListingSchema = z
+  .object({
+    id: z.string().min(1),
+    title: text,
+    description: text,
+    listing_type: z.enum(["product", "service"]).catch("product"),
+    category_slug: nullableText,
+    price_uah: z.number().nullable().catch(null),
+    ...artisanListingDetailsSchema.shape,
+    duration: nullableText,
+    state: text,
+    submitted_at: nullableText,
+    vendor: z.object({ id: text, name: text }).nullable().catch(null),
+    media: z.array(teamMediaSchema).catch([]),
+    latest_decision: z
+      .object({
+        to_state: text,
+        rationale: nullableText,
+        created_at: nullableText,
+      })
+      .nullable()
+      .catch(null),
+  })
+  .transform((listing) => ({
+    ...listing,
+    ...normalizeArtisanListingDetails(listing),
+  }));
 export type TeamListing = z.infer<typeof teamListingSchema>;
 
 export const teamApplicationsResponseSchema = z.object({

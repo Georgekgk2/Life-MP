@@ -15,6 +15,7 @@ import {
   ArtisanListingCard,
   canEditOrSubmit,
 } from "@/components/artisan-listing-card";
+import { formatHryvnia } from "@/formatters";
 import {
   ArtisanApiError,
   createArtisanListing,
@@ -48,8 +49,15 @@ import {
   artisanListingSchema,
   artisanMediaUploadSchema,
   artisanProfileUpdateSchema,
+  artisanServiceFormatLabels,
+  artisanServiceFormatSchema,
+  artisanServiceParticipationLabels,
+  artisanServiceParticipationSchema,
+  artisanServicePriceUnitLabels,
+  artisanServicePriceUnitSchema,
   artisanVendorStatusLabels,
   isArtisanCategorySlug,
+  MAX_ARTISAN_PRICE_VARIANTS,
   type ArtisanListingMedia,
   type ArtisanListingState,
   type ArtisanMediaUpload,
@@ -61,7 +69,9 @@ type CabinetFilter =
 
 type ListingFormState = ArtisanListingDraft;
 
-type ListingFormErrors = Partial<Record<keyof ListingFormState, string>>;
+type VariantField = `priceVariants.${number}.${"label" | "priceUah"}`;
+type ListingFormField = keyof ListingFormState | VariantField;
+type ListingFormErrors = Partial<Record<ListingFormField, string>>;
 
 type ProfileFormState = {
   displayName: string;
@@ -98,9 +108,23 @@ const LISTING_FIELD_ORDER = [
   { field: "type", id: "artisan-listing-type-product" },
   { field: "title", id: "artisan-listing-title" },
   { field: "categorySlug", id: "artisan-listing-category" },
-  { field: "serviceFormat", id: "artisan-listing-format" },
+  { field: "serviceFormats", id: "artisan-listing-format-offline_studio" },
   { field: "duration", id: "artisan-listing-duration" },
+  {
+    field: "serviceParticipation",
+    id: "artisan-listing-participation-individual",
+  },
+  { field: "minParticipants", id: "artisan-listing-minParticipants" },
+  { field: "maxParticipants", id: "artisan-listing-maxParticipants" },
+  { field: "priceUnit", id: "artisan-listing-price-unit-per_person" },
   { field: "description", id: "artisan-listing-description" },
+  ...Array.from({ length: MAX_ARTISAN_PRICE_VARIANTS }, (_, index) =>
+    (["label", "priceUah"] as const).map((field) => ({
+      field: `priceVariants.${index}.${field}`,
+      id: `artisan-listing-variant-${index}-${field}`,
+    })),
+  ).flat(),
+  { field: "priceVariants", id: "artisan-listing-add-variant" },
   { field: "priceUah", id: "artisan-listing-price" },
 ] as const;
 
@@ -110,8 +134,13 @@ const EMPTY_LISTING_FORM: ListingFormState = {
   categorySlug: "",
   description: "",
   priceUah: "",
-  serviceFormat: "",
+  priceVariants: [],
+  serviceFormats: [],
   duration: "",
+  serviceParticipation: [],
+  minParticipants: "",
+  maxParticipants: "",
+  priceUnit: "",
 };
 
 function getListingPrefs(listing: VendorListing): ArtisanPrefs {
@@ -121,8 +150,10 @@ function getListingPrefs(listing: VendorListing): ArtisanPrefs {
       listing.category_slug && isArtisanCategorySlug(listing.category_slug)
         ? listing.category_slug
         : "",
-    serviceFormat: listing.service_format ?? "",
-    duration: listing.duration ?? "",
+    serviceFormats:
+      listing.listing_type === "service" ? listing.service_formats : [],
+    duration:
+      listing.listing_type === "service" ? (listing.duration ?? "") : "",
   };
 }
 
@@ -132,7 +163,32 @@ function getListingForm(listing: VendorListing): ListingFormState {
     title: listing.title,
     description: listing.description,
     priceUah: listing.price_uah === null ? "" : String(listing.price_uah),
+    priceVariants:
+      listing.listing_type === "product"
+        ? (listing.price_variants?.map(({ label, price_uah }) => ({
+            label,
+            priceUah: String(price_uah),
+          })) ?? [])
+        : [],
+    serviceParticipation: listing.service_participation ?? [],
+    minParticipants: String(listing.min_participants ?? ""),
+    maxParticipants: String(listing.max_participants ?? ""),
+    priceUnit: listing.price_unit ?? "",
   };
+}
+
+function toggleChoice<Value>(
+  values: Value[],
+  value: Value,
+  checked: boolean,
+): Value[] {
+  return checked
+    ? [...values, value]
+    : values.filter((option) => option !== value);
+}
+
+function optionalNumber(value: string): number | undefined {
+  return value.trim() === "" ? undefined : Number(value);
 }
 
 function getMostRecentListing(
@@ -238,6 +294,19 @@ export function ArtisanCabinetDashboard() {
   const editorKind = editor?.kind;
   const savedDraft = editor?.kind === "create" ? editor.savedDraft : undefined;
   const vendorId = profileData?.vendor.id;
+  const hasGroup = listingForm.serviceParticipation.includes("group");
+  const hasVariants =
+    listingForm.type === "product" && listingForm.priceVariants.length > 0;
+  const variantPrices = listingForm.priceVariants.map(({ priceUah }) =>
+    Number(priceUah),
+  );
+  const startingPrice =
+    hasVariants &&
+    variantPrices.every(
+      (price) => Number.isInteger(price) && price >= 1 && price <= 100_000,
+    )
+      ? Math.min(...variantPrices)
+      : null;
   const draftPhotoLimit = Math.min(5, mediaUpload.max_files);
   const uploadedDraftPhotoCount = savedDraft
     ? (listings.find((listing) => listing.id === savedDraft.listingId)?.media
@@ -404,9 +473,21 @@ export function ArtisanCabinetDashboard() {
     setListingForm((current) => ({ ...current, [field]: value }));
     setListingFormDirty(true);
     setListingErrors((current) => {
-      if (!current[field]) return current;
+      if (field === "type") return {};
       const next = { ...current };
       delete next[field];
+      if (field === "priceVariants") {
+        delete next.priceUah;
+        for (const key of Object.keys(next) as ListingFormField[]) {
+          if (key.startsWith("priceVariants.")) delete next[key];
+        }
+      }
+      if (field === "serviceParticipation") {
+        delete next.minParticipants;
+        delete next.maxParticipants;
+        delete next.priceUnit;
+      }
+      if (field === "minParticipants") delete next.maxParticipants;
       return next;
     });
   }
@@ -570,10 +651,12 @@ export function ArtisanCabinetDashboard() {
               ? String(draft.price_uah)
               : current.priceUah,
           // The draft API does not suggest a duration; keep the artisan's entry.
-          serviceFormat:
-            draft.listing_type === "service"
-              ? (draft.service_format ?? current.serviceFormat)
-              : current.serviceFormat,
+          serviceFormats:
+            draft.listing_type === "service" &&
+            draft.service_format &&
+            current.serviceFormats.length === 0
+              ? [draft.service_format]
+              : current.serviceFormats,
         }));
         setListingFormDirty(true);
         setListingErrors({});
@@ -618,15 +701,36 @@ export function ArtisanCabinetDashboard() {
       title: listingForm.title,
       categorySlug: listingForm.categorySlug,
       description: listingForm.description,
-      priceUah: Number(listingForm.priceUah),
-      serviceFormat: listingForm.serviceFormat || undefined,
-      duration: listingForm.duration || undefined,
+      priceUah: hasVariants ? undefined : optionalNumber(listingForm.priceUah),
+      ...(listingForm.type === "product"
+        ? {
+            priceVariants: listingForm.priceVariants.map(
+              ({ label, priceUah }) => ({
+                label,
+                priceUah: Number(priceUah),
+              }),
+            ),
+          }
+        : {
+            serviceFormats: listingForm.serviceFormats,
+            duration: listingForm.duration,
+            serviceParticipation: listingForm.serviceParticipation,
+            minParticipants: hasGroup
+              ? optionalNumber(listingForm.minParticipants)
+              : undefined,
+            maxParticipants: hasGroup
+              ? optionalNumber(listingForm.maxParticipants)
+              : undefined,
+            priceUnit: hasGroup
+              ? listingForm.priceUnit || undefined
+              : undefined,
+          }),
     });
 
     if (!parsed.success) {
       const nextErrors: ListingFormErrors = {};
       for (const issue of parsed.error.issues) {
-        const field = issue.path[0] as keyof ListingFormState | undefined;
+        const field = issue.path.join(".") as ListingFormField;
         if (field && !nextErrors[field]) {
           nextErrors[field] = issue.message;
         }
@@ -672,14 +776,12 @@ export function ArtisanCabinetDashboard() {
             saveArtisanPrefs(vendorId, {
               type: parsed.data.type,
               categorySlug: parsed.data.categorySlug,
-              serviceFormat:
+              serviceFormats:
                 parsed.data.type === "service"
-                  ? (parsed.data.serviceFormat ?? "")
-                  : "",
+                  ? parsed.data.serviceFormats
+                  : [],
               duration:
-                parsed.data.type === "service"
-                  ? (parsed.data.duration ?? "")
-                  : "",
+                parsed.data.type === "service" ? parsed.data.duration : "",
             });
             clearListingDraft(vendorId);
           }
@@ -1378,51 +1480,58 @@ export function ArtisanCabinetDashboard() {
                 {listingForm.type === "service" ? (
                   <>
                     <div className="form-group">
-                      <label
-                        htmlFor="artisan-listing-format"
+                      <span
+                        id="artisan-listing-formats-label"
                         className="artisan-cabinet__label"
                       >
-                        Формат проведення{" "}
+                        Формати проведення{" "}
                         <span className="artisan-cabinet__required">*</span>
-                      </label>
-                      <select
-                        id="artisan-listing-format"
-                        required
-                        className="artisan-cabinet__control"
-                        value={listingForm.serviceFormat}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (
-                            val === "" ||
-                            val === "offline_studio" ||
-                            val === "online" ||
-                            val === "on_site"
-                          ) {
-                            updateListingField("serviceFormat", val);
-                          }
-                        }}
-                        aria-invalid={
-                          listingErrors.serviceFormat ? "true" : undefined
-                        }
-                        aria-describedby={
-                          listingErrors.serviceFormat
-                            ? "artisan-listing-format-error"
-                            : undefined
-                        }
+                      </span>
+                      <div
+                        className="artisan-checkbox-group"
+                        role="group"
+                        aria-labelledby="artisan-listing-formats-label"
                       >
-                        <option value="">Оберіть формат</option>
-                        <option value="offline_studio">
-                          Офлайн у майстерні
-                        </option>
-                        <option value="online">Онлайн</option>
-                        <option value="on_site">Виїзна послуга</option>
-                      </select>
-                      {listingErrors.serviceFormat ? (
+                        {artisanServiceFormatSchema.options.map((format) => (
+                          <label
+                            key={format}
+                            className="artisan-cabinet__type-option"
+                          >
+                            <input
+                              id={`artisan-listing-format-${format}`}
+                              type="checkbox"
+                              checked={listingForm.serviceFormats.includes(
+                                format,
+                              )}
+                              onChange={(event) =>
+                                updateListingField(
+                                  "serviceFormats",
+                                  toggleChoice(
+                                    listingForm.serviceFormats,
+                                    format,
+                                    event.target.checked,
+                                  ),
+                                )
+                              }
+                              aria-invalid={
+                                listingErrors.serviceFormats ? true : undefined
+                              }
+                              aria-describedby={
+                                listingErrors.serviceFormats
+                                  ? "artisan-listing-format-error"
+                                  : undefined
+                              }
+                            />
+                            {artisanServiceFormatLabels[format]}
+                          </label>
+                        ))}
+                      </div>
+                      {listingErrors.serviceFormats ? (
                         <p
                           id="artisan-listing-format-error"
                           className="artisan-cabinet__field-error"
                         >
-                          {listingErrors.serviceFormat}
+                          {listingErrors.serviceFormats}
                         </p>
                       ) : null}
                     </div>
@@ -1439,7 +1548,7 @@ export function ArtisanCabinetDashboard() {
                         id="artisan-listing-duration"
                         type="text"
                         required
-                        maxLength={50}
+                        maxLength={80}
                         className="artisan-cabinet__control"
                         placeholder="наприклад, 2 години"
                         value={listingForm.duration}
@@ -1483,6 +1592,192 @@ export function ArtisanCabinetDashboard() {
                         </p>
                       ) : null}
                     </div>
+
+                    <div className="form-group artisan-cabinet__field-full">
+                      <span
+                        id="artisan-listing-participation-label"
+                        className="artisan-cabinet__label"
+                      >
+                        Формат участі
+                      </span>
+                      <div
+                        className="artisan-checkbox-group"
+                        role="group"
+                        aria-labelledby="artisan-listing-participation-label"
+                      >
+                        {artisanServiceParticipationSchema.options.map(
+                          (participation) => (
+                            <label
+                              key={participation}
+                              className="artisan-cabinet__type-option"
+                            >
+                              <input
+                                id={`artisan-listing-participation-${participation}`}
+                                type="checkbox"
+                                checked={listingForm.serviceParticipation.includes(
+                                  participation,
+                                )}
+                                onChange={(event) =>
+                                  updateListingField(
+                                    "serviceParticipation",
+                                    toggleChoice(
+                                      listingForm.serviceParticipation,
+                                      participation,
+                                      event.target.checked,
+                                    ),
+                                  )
+                                }
+                                aria-invalid={
+                                  listingErrors.serviceParticipation
+                                    ? true
+                                    : undefined
+                                }
+                                aria-describedby={
+                                  listingErrors.serviceParticipation
+                                    ? "artisan-listing-participation-error"
+                                    : undefined
+                                }
+                              />
+                              {artisanServiceParticipationLabels[participation]}
+                            </label>
+                          ),
+                        )}
+                      </div>
+                      {listingErrors.serviceParticipation ? (
+                        <p
+                          id="artisan-listing-participation-error"
+                          className="artisan-cabinet__field-error"
+                        >
+                          {listingErrors.serviceParticipation}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {hasGroup ? (
+                      <>
+                        <div className="form-group">
+                          <span
+                            id="artisan-listing-participants-label"
+                            className="artisan-cabinet__label"
+                          >
+                            Кількість учасників
+                          </span>
+                          <div
+                            className="artisan-participants-row"
+                            role="group"
+                            aria-labelledby="artisan-listing-participants-label"
+                          >
+                            {(
+                              [
+                                ["minParticipants", "Від"],
+                                ["maxParticipants", "До"],
+                              ] as const
+                            ).map(([field, label]) => (
+                              <div key={field}>
+                                <label
+                                  htmlFor={`artisan-listing-${field}`}
+                                  className="artisan-cabinet__label"
+                                >
+                                  {label}
+                                </label>
+                                <input
+                                  id={`artisan-listing-${field}`}
+                                  className="artisan-cabinet__control"
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={1}
+                                  max={200}
+                                  step={1}
+                                  value={listingForm[field]}
+                                  onChange={(event) =>
+                                    updateListingField(
+                                      field,
+                                      event.target.value,
+                                    )
+                                  }
+                                  aria-invalid={
+                                    listingErrors[field] ? true : undefined
+                                  }
+                                  aria-describedby={
+                                    listingErrors[field]
+                                      ? `artisan-listing-${field}-error`
+                                      : undefined
+                                  }
+                                />
+                                {listingErrors[field] ? (
+                                  <p
+                                    id={`artisan-listing-${field}-error`}
+                                    className="artisan-cabinet__field-error"
+                                  >
+                                    {listingErrors[field]}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="form-group">
+                          <span
+                            id="artisan-listing-price-unit-label"
+                            className="artisan-cabinet__label"
+                          >
+                            Вартість вказано
+                          </span>
+                          <div
+                            className="artisan-checkbox-group"
+                            role="radiogroup"
+                            aria-labelledby="artisan-listing-price-unit-label"
+                          >
+                            {artisanServicePriceUnitSchema.options.map(
+                              (unit) => (
+                                <label
+                                  key={unit}
+                                  className="artisan-cabinet__type-option"
+                                >
+                                  <input
+                                    id={`artisan-listing-price-unit-${unit}`}
+                                    type="radio"
+                                    name="artisan-listing-price-unit"
+                                    checked={listingForm.priceUnit === unit}
+                                    onChange={() =>
+                                      updateListingField("priceUnit", unit)
+                                    }
+                                    aria-invalid={
+                                      listingErrors.priceUnit ? true : undefined
+                                    }
+                                    aria-describedby={
+                                      listingErrors.priceUnit
+                                        ? "artisan-listing-price-unit-error"
+                                        : undefined
+                                    }
+                                  />
+                                  {artisanServicePriceUnitLabels[unit]}
+                                </label>
+                              ),
+                            )}
+                          </div>
+                          {listingForm.priceUnit ? (
+                            <button
+                              type="button"
+                              className="button button--secondary button--sm"
+                              onClick={() =>
+                                updateListingField("priceUnit", "")
+                              }
+                            >
+                              Не вказувати одиницю вартості
+                            </button>
+                          ) : null}
+                          {listingErrors.priceUnit ? (
+                            <p
+                              id="artisan-listing-price-unit-error"
+                              className="artisan-cabinet__field-error"
+                            >
+                              {listingErrors.priceUnit}
+                            </p>
+                          ) : null}
+                        </div>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
 
@@ -1554,45 +1849,174 @@ export function ArtisanCabinetDashboard() {
                   ) : null}
                 </div>
 
-                <div className="form-group">
-                  <label
-                    htmlFor="artisan-listing-price"
-                    className="artisan-cabinet__label"
+                {listingForm.type === "product" ? (
+                  <div
+                    className="form-group artisan-cabinet__field-full artisan-variants"
+                    role="group"
+                    aria-labelledby="artisan-listing-variants-label"
                   >
-                    {listingForm.type === "service"
-                      ? "Вартість послуги, гривні"
-                      : "Ціна, гривні"}{" "}
-                    <span className="artisan-cabinet__required">*</span>
-                  </label>
-                  <input
-                    id="artisan-listing-price"
-                    type="number"
-                    required
-                    min={1}
-                    max={100000}
-                    step={1}
-                    inputMode="numeric"
-                    className="artisan-cabinet__control"
-                    value={listingForm.priceUah}
-                    onChange={(e) =>
-                      updateListingField("priceUah", e.target.value)
-                    }
-                    aria-invalid={listingErrors.priceUah ? "true" : undefined}
-                    aria-describedby={
-                      listingErrors.priceUah
-                        ? "artisan-listing-price-error"
-                        : undefined
-                    }
-                  />
-                  {listingErrors.priceUah ? (
-                    <p
-                      id="artisan-listing-price-error"
-                      className="artisan-cabinet__field-error"
+                    <div className="artisan-cabinet__label-row">
+                      <span
+                        id="artisan-listing-variants-label"
+                        className="artisan-cabinet__label"
+                      >
+                        Варіанти (об’єм, розмір, вага)
+                      </span>
+                      <button
+                        id="artisan-listing-add-variant"
+                        type="button"
+                        className="button button--secondary button--sm"
+                        disabled={
+                          listingForm.priceVariants.length >=
+                          MAX_ARTISAN_PRICE_VARIANTS
+                        }
+                        onClick={() =>
+                          updateListingField("priceVariants", [
+                            ...listingForm.priceVariants,
+                            { label: "", priceUah: "" },
+                          ])
+                        }
+                      >
+                        + Додати варіант
+                      </button>
+                    </div>
+                    {listingForm.priceVariants.map((variant, index) => (
+                      <div
+                        // Rows are controlled and the field IDs reflect their current position.
+                        key={index}
+                        className="artisan-variants__row"
+                        role="group"
+                        aria-label={`Варіант ${index + 1}`}
+                      >
+                        {(["label", "priceUah"] as const).map((field) => {
+                          const id = `artisan-listing-variant-${index}-${field}`;
+                          const error =
+                            listingErrors[`priceVariants.${index}.${field}`];
+                          const isPrice = field === "priceUah";
+                          return (
+                            <div key={field}>
+                              <input
+                                id={id}
+                                className="artisan-cabinet__control"
+                                aria-label={
+                                  isPrice ? "Ціна, ₴" : "Назва варіанта"
+                                }
+                                placeholder={
+                                  isPrice ? "Ціна, ₴" : "Назва, напр. 10 мл"
+                                }
+                                type={isPrice ? "number" : "text"}
+                                {...(isPrice
+                                  ? {
+                                      min: 1,
+                                      max: 100_000,
+                                      step: 1,
+                                      inputMode: "numeric",
+                                    }
+                                  : { maxLength: 60 })}
+                                value={variant[field]}
+                                onChange={(event) =>
+                                  updateListingField(
+                                    "priceVariants",
+                                    listingForm.priceVariants.map(
+                                      (row, rowIndex) =>
+                                        rowIndex === index
+                                          ? {
+                                              ...row,
+                                              [field]: event.target.value,
+                                            }
+                                          : row,
+                                    ),
+                                  )
+                                }
+                                aria-invalid={error ? true : undefined}
+                                aria-describedby={
+                                  error ? `${id}-error` : undefined
+                                }
+                              />
+                              {error ? (
+                                <p
+                                  id={`${id}-error`}
+                                  className="artisan-cabinet__field-error"
+                                >
+                                  {error}
+                                </p>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          className="button button--secondary button--sm"
+                          aria-label={`Прибрати варіант ${index + 1}`}
+                          onClick={() =>
+                            updateListingField(
+                              "priceVariants",
+                              listingForm.priceVariants.filter(
+                                (_, rowIndex) => rowIndex !== index,
+                              ),
+                            )
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    {listingErrors.priceVariants ? (
+                      <p className="artisan-cabinet__field-error">
+                        {listingErrors.priceVariants}
+                      </p>
+                    ) : null}
+                    {hasVariants ? (
+                      <p className="artisan-cabinet__hint" aria-live="polite">
+                        {startingPrice === null
+                          ? "Стартова ціна з’явиться після заповнення цін варіантів."
+                          : `Стартова ціна: від ${formatHryvnia(startingPrice)}`}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {!hasVariants ? (
+                  <div className="form-group">
+                    <label
+                      htmlFor="artisan-listing-price"
+                      className="artisan-cabinet__label"
                     >
-                      {listingErrors.priceUah}
-                    </p>
-                  ) : null}
-                </div>
+                      {listingForm.type === "service"
+                        ? "Вартість послуги, гривні"
+                        : "Ціна, гривні"}{" "}
+                      <span className="artisan-cabinet__required">*</span>
+                    </label>
+                    <input
+                      id="artisan-listing-price"
+                      type="number"
+                      required
+                      min={1}
+                      max={100000}
+                      step={1}
+                      inputMode="numeric"
+                      className="artisan-cabinet__control"
+                      value={listingForm.priceUah}
+                      onChange={(e) =>
+                        updateListingField("priceUah", e.target.value)
+                      }
+                      aria-invalid={listingErrors.priceUah ? "true" : undefined}
+                      aria-describedby={
+                        listingErrors.priceUah
+                          ? "artisan-listing-price-error"
+                          : undefined
+                      }
+                    />
+                    {listingErrors.priceUah ? (
+                      <p
+                        id="artisan-listing-price-error"
+                        className="artisan-cabinet__field-error"
+                      >
+                        {listingErrors.priceUah}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {editor.kind === "create" && mediaUpload.enabled ? (
                   <div className="form-group artisan-cabinet__field-full artisan-draft-photos">
                     <label

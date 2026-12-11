@@ -8,7 +8,13 @@ type MockListing = {
   listing_type: "product" | "service";
   category_slug: string | null;
   price_uah: number | null;
+  price_variants: { label: string; price_uah: number }[] | null;
   service_format: "offline_studio" | "online" | "on_site" | null;
+  service_formats: NonNullable<MockListing["service_format"]>[] | null;
+  service_participation: ("individual" | "group")[] | null;
+  min_participants: number | null;
+  max_participants: number | null;
+  price_unit: "per_person" | "per_session" | null;
   duration: string | null;
   state:
     | "draft"
@@ -20,6 +26,23 @@ type MockListing = {
     | "rejected"
     | "archived";
 };
+
+function listingDetails(body: Partial<MockListing>) {
+  const isService = body.listing_type === "service";
+  return {
+    listing_type: isService ? ("service" as const) : ("product" as const),
+    price_variants: isService ? null : (body.price_variants ?? null),
+    service_format: isService ? (body.service_format ?? null) : null,
+    service_formats: isService ? (body.service_formats ?? null) : null,
+    service_participation: isService
+      ? (body.service_participation ?? null)
+      : null,
+    min_participants: isService ? (body.min_participants ?? null) : null,
+    max_participants: isService ? (body.max_participants ?? null) : null,
+    price_unit: isService ? (body.price_unit ?? null) : null,
+    duration: isService ? (body.duration ?? null) : null,
+  };
+}
 
 function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
   let isAuthenticated = false;
@@ -182,7 +205,7 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
       if (route.request().method() === "PATCH") {
         const url = route.request().url();
         const id = url.split("/").pop();
-        const body = route.request().postDataJSON() as Record<string, unknown>;
+        const body = route.request().postDataJSON() as Partial<MockListing>;
         const target = listings.find((item) => item.id === id);
         if (!target) {
           await route.fulfill({ status: 404, body: "{}" });
@@ -190,18 +213,9 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
         }
         target.title = String(body.title ?? target.title);
         target.description = String(body.description ?? target.description);
-        target.category_slug = (body.category_slug as string | null) ?? null;
+        target.category_slug = body.category_slug ?? null;
         target.price_uah = Number(body.price_uah ?? target.price_uah);
-        target.listing_type =
-          body.listing_type === "service" ? "service" : "product";
-        target.service_format =
-          target.listing_type === "service"
-            ? ((body.service_format as MockListing["service_format"]) ?? null)
-            : null;
-        target.duration =
-          target.listing_type === "service"
-            ? ((body.duration as string | null) ?? null)
-            : null;
+        Object.assign(target, listingDetails(body));
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -238,24 +252,16 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
       }
 
       if (route.request().method() === "POST") {
-        const body = route.request().postDataJSON() as Record<string, unknown>;
+        const body = route.request().postDataJSON() as Partial<MockListing>;
         capturedCreatePayloads.push(body);
         const created: MockListing = {
           id: `lst_e2e_${listingCounter++}`,
           vendor_id: "vnd_e2e_01",
           title: String(body.title),
           description: String(body.description),
-          listing_type: body.listing_type === "service" ? "service" : "product",
-          category_slug: (body.category_slug as string | null) ?? null,
+          category_slug: body.category_slug ?? null,
           price_uah: Number(body.price_uah),
-          service_format:
-            body.listing_type === "service"
-              ? ((body.service_format as MockListing["service_format"]) ?? null)
-              : null,
-          duration:
-            body.listing_type === "service"
-              ? ((body.duration as string | null) ?? null)
-              : null,
+          ...listingDetails(body),
           state: "draft",
         };
         listings = [created, ...listings];
@@ -390,19 +396,38 @@ test.describe("Real Artisan Cabinet E2E", () => {
     // 5. Create a product draft
     await page.getByRole("button", { name: "Додати позицію" }).click();
     await page.getByLabel(/Назва виробу/).fill("Керамічний глечик «Роса»");
-    await page.getByLabel(/Категорія/).selectOption("dim");
+    await page.getByLabel(/Категорія/).selectOption("keramika-i-posud");
     await page
       .getByLabel(/Опис виробу/)
       .fill(
         "Глечик ручної роботи з натуральної глини, випалений у дров’яній печі.",
       );
-    await page.getByLabel(/Ціна, гривні/).fill("780");
+    const addVariant = page.getByRole("button", { name: "+ Додати варіант" });
+    await addVariant.click();
+    const firstVariant = page.getByRole("group", {
+      name: "Варіант 1",
+      exact: true,
+    });
+    await firstVariant.getByLabel("Назва варіанта").fill("500 мл");
+    await firstVariant.getByLabel("Ціна, ₴").fill("780");
+    await addVariant.click();
+    const secondVariant = page.getByRole("group", {
+      name: "Варіант 2",
+      exact: true,
+    });
+    await secondVariant.getByLabel("Назва варіанта").fill("250 мл");
+    await secondVariant.getByLabel("Ціна, ₴").fill("500");
     await page.reload();
     await page.getByRole("button", { name: "Додати позицію" }).click();
     await expect(page.getByLabel(/Назва виробу/)).toHaveValue(
       "Керамічний глечик «Роса»",
     );
-    await expect(page.getByLabel(/Ціна, гривні/)).toHaveValue("780");
+    await expect(page.getByLabel(/Ціна, гривні/)).toHaveCount(0);
+    await expect(firstVariant.getByLabel("Ціна, ₴")).toHaveValue("780");
+    await expect(secondVariant.getByLabel("Назва варіанта")).toHaveValue(
+      "250 мл",
+    );
+    await expect(page.getByText("Стартова ціна: від 500 ₴")).toBeVisible();
     await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
     await expect(
       page.getByRole("heading", { name: "Керамічний глечик «Роса»" }),
@@ -410,16 +435,39 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect("service_format" in (backend.getCreatePayloads()[0] ?? {})).toBe(
       false,
     );
+    expect(backend.getCreatePayloads()[0]).toMatchObject({
+      category_slug: "keramika-i-posud",
+      price_uah: 500,
+      price_variants: [
+        { label: "500 мл", price_uah: 780 },
+        { label: "250 мл", price_uah: 500 },
+      ],
+    });
+    await expect(
+      page.getByText("Кераміка та посуд", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("500 мл — 780 ₴ · 250 мл — 500 ₴"),
+    ).toBeVisible();
 
     // 6. Create a service draft with format & duration
     await page.getByRole("button", { name: "Додати позицію" }).click();
-    await expect(page.getByLabel(/Категорія/)).toHaveValue("dim");
+    await expect(page.getByLabel(/Категорія/)).toHaveValue("keramika-i-posud");
     await page.getByLabel("Послуга / майстер-клас").check();
     await page
       .getByLabel(/Назва послуги або майстер-класу/)
       .fill("Майстер-клас із ліплення чашки");
     await page.getByLabel(/Категорія/).selectOption("maisteria");
-    await page.getByLabel(/Формат проведення/).selectOption("offline_studio");
+    await page.getByRole("checkbox", { name: "Офлайн у майстерні" }).check();
+    await page.getByRole("checkbox", { name: "Онлайн" }).check();
+    await page.getByRole("checkbox", { name: "Індивідуально" }).check();
+    await page.getByRole("checkbox", { name: "У групі" }).check();
+    const participants = page.getByRole("group", {
+      name: "Кількість учасників",
+    });
+    await participants.getByLabel("Від", { exact: true }).fill("2");
+    await participants.getByLabel("До", { exact: true }).fill("1");
+    await page.getByRole("radio", { name: "За 1 людину" }).check();
     await page.getByRole("button", { name: "2 год", exact: true }).click();
     await expect(page.getByLabel(/Тривалість/)).toHaveValue("2 год");
     await page
@@ -429,15 +477,37 @@ test.describe("Real Artisan Cabinet E2E", () => {
       );
     await page.getByLabel(/Вартість послуги, гривні/).fill("1100");
     await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
+    await expect(participants.getByLabel("До", { exact: true })).toBeFocused();
+    await expect(
+      page.getByText("Кількість «До» має бути не меншою за кількість «Від»"),
+    ).toBeVisible();
+    await participants.getByLabel("До", { exact: true }).fill("6");
+    await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
     await expect(
       page.getByRole("heading", { name: "Майстер-клас із ліплення чашки" }),
     ).toBeVisible();
-    await expect(page.getByText(/Офлайн у майстерні/)).toBeVisible();
+    await expect(page.getByText("Офлайн у майстерні · Онлайн")).toBeVisible();
+    await expect(
+      page.getByText("Індивідуально · У групі (2–6 осіб)"),
+    ).toBeVisible();
+    await expect(page.getByText("1 100 ₴ / за 1 людину")).toBeVisible();
+    expect(backend.getCreatePayloads()[1]).toMatchObject({
+      service_formats: ["offline_studio", "online"],
+      service_format: "offline_studio",
+      service_participation: ["individual", "group"],
+      min_participants: 2,
+      max_participants: 6,
+      price_unit: "per_person",
+    });
 
     // 7. Edit product draft
     await page
       .getByRole("button", { name: "Редагувати: Керамічний глечик «Роса»" })
       .click();
+    await expect(firstVariant.getByLabel("Ціна, ₴")).toHaveValue("780");
+    await page.getByRole("button", { name: "Прибрати варіант 2" }).click();
+    await expect(secondVariant).toHaveCount(0);
+    await expect(page.getByText("Стартова ціна: від 780 ₴")).toBeVisible();
     await page
       .getByLabel(/Назва виробу/)
       .fill("Керамічний глечик «Ранкова роса»");
@@ -466,9 +536,23 @@ test.describe("Real Artisan Cabinet E2E", () => {
     const duplicateTitle = page.getByLabel(/Назва послуги або майстер-класу/);
     await expect(duplicateTitle).toBeFocused();
     await expect(duplicateTitle).toHaveValue("");
-    await expect(page.getByLabel(/Формат проведення/)).toHaveValue(
-      "offline_studio",
+    await expect(
+      page.getByRole("checkbox", { name: "Офлайн у майстерні" }),
+    ).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Онлайн" })).toBeChecked();
+    await expect(
+      page.getByRole("checkbox", { name: "Індивідуально" }),
+    ).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "У групі" })).toBeChecked();
+    await expect(participants.getByLabel("Від", { exact: true })).toHaveValue(
+      "2",
     );
+    await expect(participants.getByLabel("До", { exact: true })).toHaveValue(
+      "6",
+    );
+    await expect(
+      page.getByRole("radio", { name: "За 1 людину" }),
+    ).toBeChecked();
     await expect(page.getByLabel(/Тривалість/)).toHaveValue("2 год");
     await expect(page.getByLabel(/Вартість послуги, гривні/)).toHaveValue(
       "1100",

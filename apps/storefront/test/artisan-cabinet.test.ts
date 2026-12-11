@@ -8,6 +8,7 @@ import { POST as registerRoute } from "../app/artisan/api/register/route";
 import {
   ArtisanApiError,
   createArtisanListing,
+  getArtisanListings,
   loginArtisan,
   logoutArtisan,
   registerArtisan,
@@ -27,6 +28,10 @@ import {
   artisanProfileUpdateSchema,
   artisanRegisterSchema,
 } from "../src/schema/artisan-cabinet";
+import {
+  vendorCategoryOptions,
+  vendorProductSchema,
+} from "../src/schema/vendor-product";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -162,7 +167,7 @@ describe("artisan cabinet schemas", () => {
     expect(invalidService.success).toBe(false);
     if (!invalidService.success) {
       const fields = invalidService.error.issues.map((i) => i.path[0]);
-      expect(fields).toContain("serviceFormat");
+      expect(fields).toContain("serviceFormats");
       expect(fields).toContain("duration");
     }
 
@@ -173,11 +178,108 @@ describe("artisan cabinet schemas", () => {
       description:
         "Практичне заняття за гончарним кругом для початківців із випалом виробів.",
       priceUah: 1200,
-      serviceFormat: "offline_studio",
+      serviceFormats: ["offline_studio", "online"],
       duration: "2 години",
+      serviceParticipation: ["individual", "group"],
+      minParticipants: 2,
+      maxParticipants: 6,
+      priceUnit: "per_person",
     });
     expect(validService.success).toBe(true);
     expect(artisanListingStateLabels.submitted).toBe("Надіслано на перевірку");
+  });
+
+  const listing = {
+    title: "Ароматична олія",
+    description: "Олія ручної роботи з натуральними ефірними оліями.",
+    categorySlug: "svichky-i-aromaty",
+  };
+
+  it("accepts all twelve category selections in both product schemas", () => {
+    expect(vendorCategoryOptions).toHaveLength(12);
+    for (const { value } of vendorCategoryOptions) {
+      expect(
+        vendorProductSchema.shape.categorySlug.safeParse(value).success,
+      ).toBe(true);
+      expect(
+        artisanListingSchema.safeParse({
+          ...listing,
+          categorySlug: value,
+          priceUah: 250,
+        }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("derives the cheapest variant price and checks variant bounds", () => {
+    const first = { label: "30 мл", priceUah: 500 };
+    const variants = [first, { label: " 10 мл ", priceUah: 250 }];
+
+    expect(
+      artisanListingSchema.parse({ ...listing, priceVariants: variants }),
+    ).toMatchObject({
+      priceUah: 250,
+      priceVariants: [first, { label: "10 мл", priceUah: 250 }],
+    });
+    expect(
+      artisanListingSchema.parse({
+        ...listing,
+        priceUah: 1000,
+        priceVariants: variants,
+      }).priceUah,
+    ).toBe(250);
+    expect(
+      artisanListingSchema.safeParse({ ...listing, priceVariants: [] }).success,
+    ).toBe(false);
+    for (const invalid of [
+      [{ ...first, label: " " }],
+      [{ ...first, label: "а".repeat(61) }],
+      [{ ...first, priceUah: 0 }],
+      [{ ...first, priceUah: 1.5 }],
+      [{ ...first, priceUah: 100_001 }],
+      Array.from({ length: 11 }, () => first),
+    ]) {
+      expect(
+        artisanListingSchema.safeParse({ ...listing, priceVariants: invalid })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it("requires a service price, formats and duration, with optional group settings", () => {
+    const service = {
+      ...listing,
+      type: "service",
+      priceUah: 1000,
+      serviceFormats: ["offline_studio", "online", "on_site"],
+      duration: "а".repeat(80),
+    };
+    expect(artisanListingSchema.safeParse(service).success).toBe(true);
+    expect(
+      artisanListingSchema.safeParse({ ...service, serviceFormats: [] }).error
+        ?.issues,
+    ).toContainEqual(
+      expect.objectContaining({
+        path: ["serviceFormats"],
+        message: "Оберіть хоча б один формат проведення",
+      }),
+    );
+    for (const invalid of [
+      { serviceFormats: ["invalid"] },
+      { duration: "а".repeat(81) },
+      { duration: "а" },
+      { priceUah: undefined },
+      { minParticipants: 0 },
+      { maxParticipants: 201 },
+      { minParticipants: 1.5 },
+      { minParticipants: 6, maxParticipants: 2 },
+      { serviceParticipation: ["invalid"] },
+      { priceUnit: "invalid" },
+    ]) {
+      expect(
+        artisanListingSchema.safeParse({ ...service, ...invalid }).success,
+      ).toBe(false);
+    }
   });
 });
 
@@ -476,6 +578,7 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
     });
     expect("service_format" in (payloads[0] ?? {})).toBe(false);
     expect("duration" in (payloads[0] ?? {})).toBe(false);
+    expect(payloads[0]?.["price_variants"]).toBeNull();
 
     await updateArtisanListing("lst_1", {
       type: "service",
@@ -483,14 +586,24 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       categorySlug: "maisteria",
       description: "Практичний майстер-клас із гончарства у нашій майстерні.",
       priceUah: 1200,
-      serviceFormat: "offline_studio",
+      serviceFormats: ["offline_studio", "online"],
       duration: "2 години",
+      serviceParticipation: ["individual", "group"],
+      minParticipants: 2,
+      maxParticipants: 6,
+      priceUnit: "per_person",
     });
     expect(payloads[1]).toMatchObject({
       listing_type: "service",
       service_format: "offline_studio",
+      service_formats: ["offline_studio", "online"],
       duration: "2 години",
+      service_participation: ["individual", "group"],
+      min_participants: 2,
+      max_participants: 6,
+      price_unit: "per_person",
     });
+    expect(payloads[1]).not.toHaveProperty("price_variants");
 
     const submitted = await submitArtisanListing("lst_1");
     expect(submitted.state).toBe("submitted");
@@ -508,6 +621,65 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       "/artisan/api/listings/lst_1/submit",
       "/artisan/api/profile",
       "/artisan/api/logout",
+    ]);
+  });
+
+  it("sends snake_case product variants with the derived base price", async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) =>
+        jsonResponse({
+          listing: { id: "lst_variants", ...JSON.parse(String(init?.body)) },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const product = artisanListingSchema.parse({
+      title: "Ароматична олія",
+      categorySlug: "svichky-i-aromaty",
+      description: "Олія ручної роботи з натуральними ефірними оліями.",
+      priceVariants: [
+        { label: "30 мл", priceUah: 500 },
+        { label: "10 мл", priceUah: 250 },
+      ],
+    });
+    const saved = await createArtisanListing(product);
+    const variants = [
+      { label: "30 мл", price_uah: 500 },
+      { label: "10 мл", price_uah: 250 },
+    ];
+    expect(
+      JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      listing_type: "product",
+      price_uah: 250,
+      price_variants: variants,
+    });
+    expect(saved.price_variants).toEqual(variants);
+  });
+
+  it("prefers service_formats arrays, including empty arrays, and falls back to the legacy format", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          listings: [
+            {
+              service_formats: ["online", "on_site"],
+              service_format: "offline_studio",
+            },
+            { service_formats: [], service_format: "offline_studio" },
+            { service_format: "online" },
+            { service_format: null, service_formats: null },
+          ],
+        }),
+      ),
+    );
+    const { listings } = await getArtisanListings();
+    expect(listings.map((item) => item.service_formats)).toEqual([
+      ["online", "on_site"],
+      [],
+      ["online"],
+      [],
     ]);
   });
 });

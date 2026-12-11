@@ -8,6 +8,7 @@ import {
   assertArtisanCabinetAccess,
   assertMarketplaceCoreLocalMode,
 } from "../modules/marketplace/authorization.js";
+import { listingMediaUploadRateLimiter } from "../modules/marketplace/listing-media-middleware.js";
 import {
   applyPublicIntakeCors,
   publicArtisanIntakeRateLimiter,
@@ -185,6 +186,14 @@ export default defineMiddlewares({
         authenticateVendorMarketplace,
         guardAndSanitizeVendorMarketplace,
       ],
+    },
+    {
+      // Runs after the vendor authentication above; the route itself parses
+      // the multipart body once the listing checks have passed.
+      matcher: "/vendor/marketplace/listings/:listing_id/media",
+      methods: ["POST"],
+      bodyParser: false,
+      middlewares: [listingMediaUploadRateLimiter.middleware],
     },
     {
       matcher: "/auth/vendor/emailpass/register",

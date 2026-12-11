@@ -80,7 +80,41 @@ export type ArtisanApplicationWithConsentResult = {
   consentAcceptedAt: string;
 };
 
+export type ListingMediaAttachInput = {
+  listingId: string;
+  vendorId: string;
+  actorId: string;
+  storageKey: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+};
+
+export type ListingMediaDetachInput = {
+  listingId: string;
+  vendorId: string;
+  actorId: string;
+  mediaId: string;
+};
+
 export type MarketplaceServiceType = {
+  attachListingMedia: (
+    input: ListingMediaAttachInput,
+    sharedContext?: unknown,
+  ) => Promise<Record<string, unknown>>;
+  detachListingMedia: (
+    input: ListingMediaDetachInput,
+    sharedContext?: unknown,
+  ) => Promise<{ storageKey: string }>;
+  listListingMedias: (
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
+  listModerationDecisions: (
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
   moderateProductReview: (
     input: ProductReviewModerationInput,
     sharedContext?: unknown,

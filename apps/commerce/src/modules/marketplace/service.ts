@@ -9,6 +9,8 @@ import type { EntityManager } from "@medusajs/framework/mikro-orm/knex";
 import type {
   ArtisanApplicationWithConsentInput,
   ArtisanApplicationWithConsentResult,
+  ListingMediaAttachInput,
+  ListingMediaDetachInput,
   ProductReviewModerationInput,
   ProductReviewModerationResult,
   VendorAccountRegistrationInput,
@@ -21,6 +23,11 @@ import {
   VENDOR_HANDLE_PATTERN,
 } from "./vendor-account.js";
 import { MedusaError } from "@medusajs/framework/utils";
+import {
+  assertListingMediaEditable,
+  LISTING_MEDIA_MAX_FILES,
+  listingMediaErrors,
+} from "./listing-media.js";
 import { createSyntheticOrder as writeSyntheticOrder } from "./customer-orders.js";
 import type {
   SyntheticOrderCreateInput,
@@ -33,6 +40,7 @@ import {
   VendorVerification,
   ComplianceDocument,
   CatalogListing,
+  ListingMedia,
   ProductClaim,
   ModerationDecision,
   StaffRoleAssignment,
@@ -56,6 +64,7 @@ class MarketplaceModuleService extends MedusaService({
   VendorVerification,
   ComplianceDocument,
   CatalogListing,
+  ListingMedia,
   ProductClaim,
   ModerationDecision,
   StaffRoleAssignment,
@@ -417,6 +426,119 @@ class MarketplaceModuleService extends MedusaService({
       privacyPolicyVersion: input.privacyPolicyVersion,
       consentAcceptedAt,
     };
+  }
+
+  @InjectManager()
+  async attachListingMedia(
+    input: ListingMediaAttachInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.attachListingMedia_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async attachListingMedia_(
+    input: ListingMediaAttachInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    await this.lockEditableListing(input, sharedContext);
+
+    const existing = await this.listListingMedias(
+      { listing_id: input.listingId },
+      undefined,
+      sharedContext,
+    );
+    if (existing.length >= LISTING_MEDIA_MAX_FILES) {
+      throw listingMediaErrors.limitReached();
+    }
+
+    const media = await this.createListingMedias(
+      {
+        listing_id: input.listingId,
+        vendor_id: input.vendorId,
+        storage_key: input.storageKey,
+        mime_type: input.mimeType,
+        width: input.width,
+        height: input.height,
+        size_bytes: input.sizeBytes,
+        position: Math.max(-1, ...existing.map(({ position }) => position)) + 1,
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "listing_media.uploaded",
+        tenant_id: input.vendorId,
+        listing_id: input.listingId,
+        payload: { media_id: media.id, size_bytes: input.sizeBytes },
+      },
+      sharedContext,
+    );
+    return media;
+  }
+
+  @InjectManager()
+  async detachListingMedia(
+    input: ListingMediaDetachInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ storageKey: string }> {
+    return await this.detachListingMedia_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async detachListingMedia_(
+    input: ListingMediaDetachInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ storageKey: string }> {
+    await this.lockEditableListing(input, sharedContext);
+
+    const [media] = await this.listListingMedias(
+      {
+        id: input.mediaId,
+        listing_id: input.listingId,
+        vendor_id: input.vendorId,
+      },
+      undefined,
+      sharedContext,
+    );
+    if (!media) throw listingMediaErrors.mediaNotFound();
+
+    await this.softDeleteListingMedias([media.id], undefined, sharedContext);
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "listing_media.deleted",
+        tenant_id: input.vendorId,
+        listing_id: input.listingId,
+        payload: { media_id: media.id },
+      },
+      sharedContext,
+    );
+    return { storageKey: media.storage_key };
+  }
+
+  /**
+   * Row-locks the vendor's listing so that parallel photo uploads are counted
+   * and numbered one at a time.
+   */
+  protected async lockEditableListing(
+    input: { listingId: string; vendorId: string },
+    sharedContext?: Context<EntityManager>,
+  ): Promise<void> {
+    const transactionManager = sharedContext?.transactionManager;
+    if (!transactionManager) {
+      throw new Error("Зміна фото виробу потребує транзакційного менеджера.");
+    }
+
+    const [listing] = await transactionManager.execute<{ state: string }[]>(
+      'SELECT "state" FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId, input.vendorId],
+    );
+    if (!listing) throw listingMediaErrors.listingNotFound();
+    assertListingMediaEditable(listing.state);
   }
 }
 

@@ -1,0 +1,157 @@
+import type { MedusaResponse } from "@medusajs/framework/http";
+import { getMediaStorageStatus } from "./media-storage.js";
+
+export const LISTING_MEDIA_MAX_FILES = 5;
+export const LISTING_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
+const listingMediaMimeTypes = ["image/jpeg", "image/png", "image/webp"];
+
+/** Listing states in which the vendor may add or remove photos. */
+const editableListingStates = ["draft", "changes_requested"];
+
+export type PublicListingMedia = {
+  id: string;
+  position: number;
+  mime_type: string;
+  width: number;
+  height: number;
+  size_bytes: number;
+  created_at: string | Date;
+};
+
+export type MediaUploadInfo = {
+  enabled: boolean;
+  max_files: number;
+  max_bytes: number;
+  mime_types: string[];
+};
+
+/**
+ * Carries an exact HTTP status: `MedusaError` cannot express 413/415/502/503
+ * and Medusa's error handler replaces the message of every 409.
+ */
+export class ListingMediaError extends Error {
+  readonly status: number;
+  readonly type: string;
+
+  constructor(status: number, type: string, message: string) {
+    super(message);
+    this.name = "ListingMediaError";
+    this.status = status;
+    this.type = type;
+  }
+}
+
+export const listingMediaErrors = {
+  notMultipart: () =>
+    new ListingMediaError(
+      400,
+      "invalid_data",
+      "Очікується multipart-запит з одним файлом у полі file.",
+    ),
+  corruptImage: () =>
+    new ListingMediaError(
+      400,
+      "invalid_image",
+      "Не вдалося прочитати зображення. Можливо, файл пошкоджено.",
+    ),
+  listingNotFound: () =>
+    new ListingMediaError(
+      404,
+      "not_found",
+      "Виріб каталогу не знайдено для поточної майстерні.",
+    ),
+  mediaNotFound: () =>
+    new ListingMediaError(404, "not_found", "Фото не знайдено."),
+  listingNotEditable: () =>
+    new ListingMediaError(
+      409,
+      "listing_not_editable",
+      "Змінювати фото можна лише в чернетці або після запиту на зміни.",
+    ),
+  limitReached: () =>
+    new ListingMediaError(
+      409,
+      "media_limit_reached",
+      `До виробу можна додати не більше ${LISTING_MEDIA_MAX_FILES} фото.`,
+    ),
+  tooLarge: () =>
+    new ListingMediaError(
+      413,
+      "media_too_large",
+      "Фото завелике: дозволено до 8 МБ і до 40 мегапікселів.",
+    ),
+  unsupportedType: () =>
+    new ListingMediaError(
+      415,
+      "unsupported_media_type",
+      "Підтримуються лише фото у форматах JPEG, PNG або WebP.",
+    ),
+  busy: () =>
+    new ListingMediaError(
+      429,
+      "rate_limit_exceeded",
+      "Зараз завантажується забагато фото. Спробуйте за кілька секунд.",
+    ),
+  storageFailed: () =>
+    new ListingMediaError(
+      502,
+      "media_storage_error",
+      "Сховище фото тимчасово недоступне. Спробуйте пізніше.",
+    ),
+  storageUnavailable: () =>
+    new ListingMediaError(
+      503,
+      "media_storage_unavailable",
+      "Завантаження фото поки що недоступне.",
+    ),
+} as const;
+
+/** Runs a route body and renders `ListingMediaError`; other errors bubble up. */
+export async function withListingMediaErrors(
+  res: MedusaResponse,
+  handler: () => Promise<void>,
+): Promise<void> {
+  try {
+    await handler();
+  } catch (error) {
+    if (!(error instanceof ListingMediaError)) throw error;
+    if (error.status === 429) res.setHeader("Retry-After", "5");
+    res.status(error.status).json({ type: error.type, message: error.message });
+  }
+}
+
+export function assertListingMediaEditable(state: unknown): void {
+  if (!editableListingStates.includes(String(state))) {
+    throw listingMediaErrors.listingNotEditable();
+  }
+}
+
+export function assertMediaStorageAvailable(): void {
+  if (!getMediaStorageStatus().enabled) {
+    throw listingMediaErrors.storageUnavailable();
+  }
+}
+
+/** Allow-list projection: storage keys and tenant ids never leave the API. */
+export function toPublicListingMedia(
+  media: Record<string, unknown>,
+): PublicListingMedia {
+  return {
+    id: media["id"] as string,
+    position: media["position"] as number,
+    mime_type: media["mime_type"] as string,
+    width: media["width"] as number,
+    height: media["height"] as number,
+    size_bytes: media["size_bytes"] as number,
+    created_at: media["created_at"] as string | Date,
+  };
+}
+
+export function getMediaUploadInfo(): MediaUploadInfo {
+  return {
+    enabled: getMediaStorageStatus().enabled,
+    max_files: LISTING_MEDIA_MAX_FILES,
+    max_bytes: LISTING_MEDIA_MAX_BYTES,
+    mime_types: [...listingMediaMimeTypes],
+  };
+}

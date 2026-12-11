@@ -11,6 +11,8 @@ import {
   resolveVendorMembershipFromAuthContext,
   assertVendorListingAccess,
 } from "../../../../../modules/marketplace/authorization";
+import { getMediaUploadInfo } from "../../../../../modules/marketplace/listing-media";
+import { presentListings } from "../../../../../modules/marketplace/listing-presenter";
 import type {
   AuthenticatedReq,
   MarketplaceServiceType,
@@ -111,7 +113,13 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     req.scope,
   );
 
-  res.status(200).json({ listing });
+  const [presentedListing] = await presentListings(
+    [listing],
+    req.scope.resolve(MARKETPLACE_MODULE) as MarketplaceServiceType,
+  );
+  res
+    .status(200)
+    .json({ listing: presentedListing, media_upload: getMediaUploadInfo() });
 }
 
 export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
@@ -194,5 +202,9 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
     });
   }
 
-  res.status(200).json({ listing: updatedListing });
+  const [presentedListing] = await presentListings(
+    [updatedListing],
+    marketplaceService,
+  );
+  res.status(200).json({ listing: presentedListing });
 }

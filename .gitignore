@@ -11,6 +11,9 @@ __pycache__/
 !.env.example
 !deploy/.env.prod.template
 
+# Local listing photos (file-local storage in development and tests)
+.local-media/
+
 # IDE
 .idea/
 .vscode/

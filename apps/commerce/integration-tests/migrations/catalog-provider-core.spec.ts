@@ -4,6 +4,7 @@ const EXPECTED_TABLES = [
   "vendor",
   "vendor_member",
   "catalog_listing",
+  "listing_media",
   "moderation_decision",
   "audit_event",
   "parent_order",
@@ -20,6 +21,8 @@ const EXPECTED_CONSTRAINTS = [
   "CK_product_review_mode",
   "CK_catalog_listing_type",
   "CK_catalog_listing_service_format",
+  "FK_listing_media_listing_id",
+  "FK_listing_media_vendor_id",
   "FK_order_line_child_order_id",
   "FK_order_line_parent_order_id",
   "FK_order_line_vendor_id",
@@ -31,6 +34,8 @@ const EXPECTED_CONSTRAINTS = [
 ] as const;
 
 const EXPECTED_INDEXES = [
+  "IDX_listing_media_listing_id",
+  "UQ_listing_media_active_listing_position",
   "UQ_parent_order_order_number",
   "UQ_review_moderation_decision_review_id",
   "UQ_vendor_member_active_auth_identity_id",

@@ -852,6 +852,187 @@ test.describe("Real Artisan Cabinet E2E", () => {
     );
   });
 
+  test("approved listing card photos panel allows removing the first photo and adding a new one", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, true);
+    backend.setListings([
+      {
+        id: "lst_approved_photos",
+        vendor_id: "vnd_e2e_01",
+        title: "Звукова сесія",
+        description: "Авторська звукова сесія ручної роботи.",
+        listing_type: "product",
+        category_slug: "dim",
+        price_uah: 900,
+        price_variants: null,
+        service_format: null,
+        service_formats: null,
+        service_participation: null,
+        min_participants: null,
+        max_participants: null,
+        price_unit: null,
+        duration: null,
+        media: [{ id: "photo-approved-1", position: 0 }],
+        state: "approved",
+      },
+    ]);
+    await backend.registerRoutes();
+
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAJzQnCgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const deletedPhotos: string[] = [];
+    let uploadCount = 0;
+    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deletedPhotos.push(new URL(route.request().url()).pathname);
+        await route.fulfill({ status: 200, json: { deleted: true } });
+        return;
+      }
+      await route.fulfill({ contentType: "image/png", body: png });
+    });
+    await page.route("**/artisan/api/listings/*/media", async (route) => {
+      uploadCount += 1;
+      await route.fulfill({
+        status: 201,
+        json: {
+          media: {
+            id: `photo-new-${uploadCount}`,
+            position: uploadCount,
+          },
+        },
+      });
+    });
+
+    await page.goto("/artisan/login");
+    await page.getByLabel(/Електронна пошта/).fill("approved-photos@craft.ua");
+    await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+
+    await expect(page.getByText("Схвалено", { exact: true })).toBeVisible();
+    await page
+      .getByRole("button", { name: "Фото: 1 з 5: Звукова сесія" })
+      .click();
+    const panel = page.getByRole("region", { name: "Фото: Звукова сесія" });
+    await expect(
+      panel.getByRole("list", { name: "Додані фото" }).getByRole("img"),
+    ).toHaveCount(1);
+    await expect(
+      panel.getByRole("button", { name: "Обрати фото", exact: true }),
+    ).toBeVisible();
+
+    // Removing the first photo of an approved listing succeeds and the
+    // listing returns to draft without a reload.
+    await panel.getByRole("button", { name: "Видалити фото 1" }).click();
+    const confirm = panel.getByRole("group", {
+      name: "Підтвердження видалення",
+    });
+    await expect(confirm).toContainText("Видалити фото 1?");
+    await confirm.getByRole("button", { name: "Так, видалити" }).click();
+    await expect(
+      panel.getByRole("list", { name: "Додані фото" }).getByRole("img"),
+    ).toHaveCount(0);
+    expect(deletedPhotos).toHaveLength(1);
+    expect(deletedPhotos[0]).toMatch(
+      /\/listings\/lst_approved_photos\/media\/photo-approved-1$/,
+    );
+    await expect(page.getByText("Чернетка", { exact: true })).toBeVisible();
+    await expect(page.getByText("Схвалено", { exact: true })).toHaveCount(0);
+
+    // Adding a photo through the same panel works as well.
+    await panel
+      .locator('input[aria-label="Обрати фото: Звукова сесія"]')
+      .setInputFiles({
+        name: "replacement.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+    await expect(
+      panel.getByRole("list", { name: "Додані фото" }).getByRole("img"),
+    ).toHaveCount(1);
+    expect(uploadCount).toBe(1);
+    await expect(page.getByText("Чернетка", { exact: true })).toBeVisible();
+  });
+
+  test("removing an existing photo in the editor of an approved listing returns it to draft", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, true);
+    backend.setListings([
+      {
+        id: "lst_approved_editor_photo",
+        vendor_id: "vnd_e2e_01",
+        title: "Гончарний майстер-клас",
+        description: "Майстер-клас із гончарства ручної роботи.",
+        listing_type: "product",
+        category_slug: "dim",
+        price_uah: 1200,
+        price_variants: null,
+        service_format: null,
+        service_formats: null,
+        service_participation: null,
+        min_participants: null,
+        max_participants: null,
+        price_unit: null,
+        duration: null,
+        media: [{ id: "photo-editor-1", position: 0 }],
+        state: "approved",
+      },
+    ]);
+    await backend.registerRoutes();
+
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAJzQnCgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const deletedPhotos: string[] = [];
+    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deletedPhotos.push(new URL(route.request().url()).pathname);
+        await route.fulfill({ status: 200, json: { deleted: true } });
+        return;
+      }
+      await route.fulfill({ contentType: "image/png", body: png });
+    });
+
+    await page.goto("/artisan/login");
+    await page.getByLabel(/Електронна пошта/).fill("approved-editor@craft.ua");
+    await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+
+    await expect(page.getByText("Схвалено", { exact: true })).toBeVisible();
+    await page
+      .getByRole("button", { name: "Редагувати: Гончарний майстер-клас" })
+      .click();
+    const editor = page.getByRole("region", { name: "Редагувати позицію" });
+    await expect(
+      editor
+        .getByRole("list", { name: "Наявні фото позиції" })
+        .getByRole("img"),
+    ).toHaveCount(1);
+
+    await editor.getByRole("button", { name: "Прибрати фото 1" }).click();
+    await expect(
+      editor.getByRole("group", { name: "Підтвердження видалення фото" }),
+    ).toContainText("Прибрати фото 1?");
+    await editor.getByRole("button", { name: "Так, видалити" }).click();
+    await expect(
+      editor
+        .getByRole("list", { name: "Наявні фото позиції" })
+        .getByRole("img"),
+    ).toHaveCount(0);
+    expect(deletedPhotos).toHaveLength(1);
+    expect(deletedPhotos[0]).toMatch(
+      /\/listings\/lst_approved_editor_photo\/media\/photo-editor-1$/,
+    );
+
+    await editor.getByRole("button", { name: "Скасувати" }).click();
+    await expect(page.getByText("Чернетка", { exact: true })).toBeVisible();
+    await expect(page.getByText("Схвалено", { exact: true })).toHaveCount(0);
+  });
+
   test("renders price variants as a vertical list on the listing card", async ({
     page,
   }) => {
@@ -894,6 +1075,15 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(variants.getByRole("listitem").nth(1)).toContainText(
       "30 мл —",
     );
+    const secondVariantBorder = await variants
+      .getByRole("listitem")
+      .nth(1)
+      .evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { width: style.borderTopWidth, style: style.borderTopStyle };
+      });
+    expect(secondVariantBorder.style).toBe("solid");
+    expect(secondVariantBorder.width).not.toBe("0px");
   });
 
   test("shows invalid invite code (403) error and retries with use_pending_registration", async ({

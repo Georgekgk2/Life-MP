@@ -1016,11 +1016,21 @@ export function ArtisanCabinetDashboard() {
     update: (media: ArtisanListingMedia[]) => ArtisanListingMedia[],
   ) {
     setListings((current) =>
-      current.map((listing) =>
-        listing.id === listingId
-          ? { ...listing, media: update(listing.media) }
-          : listing,
-      ),
+      current.map((listing) => {
+        if (listing.id !== listingId) return listing;
+        const media = update(listing.media);
+        // Adding/removing a photo of an approved listing returns it to draft
+        // on the server (same re-moderation semantics as editing its fields).
+        return listing.state === "approved"
+          ? {
+              ...listing,
+              media,
+              state: "draft" as const,
+              submitted_at: null,
+              published_at: null,
+            }
+          : { ...listing, media };
+      }),
     );
   }
 

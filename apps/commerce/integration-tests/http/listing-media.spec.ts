@@ -506,7 +506,7 @@ medusaIntegrationTestRunner({
         expect(postWhenSubmitted.data).toMatchObject({
           type: "listing_not_editable",
           message:
-            "Змінювати фото можна лише в чернетці або після запиту на зміни.",
+            "Змінювати фото можна лише в чернетці, після запиту на зміни або у схваленій позиції (після зміни вона повернеться в чернетку).",
         });
 
         // 4. Attempt delete on submitted listing -> 409 listing_not_editable
@@ -521,7 +521,7 @@ medusaIntegrationTestRunner({
         expect(deleteWhenSubmitted.data).toMatchObject({
           type: "listing_not_editable",
           message:
-            "Змінювати фото можна лише в чернетці або після запиту на зміни.",
+            "Змінювати фото можна лише в чернетці, після запиту на зміни або у схваленій позиції (після зміни вона повернеться в чернетку).",
         });
 
         // 5. Existing media content can still be read (GET /content) -> 200

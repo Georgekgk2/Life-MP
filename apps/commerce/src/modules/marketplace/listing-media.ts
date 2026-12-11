@@ -143,7 +143,8 @@ export function toPublicListingMedia(
     width: media["width"] as number,
     height: media["height"] as number,
     size_bytes: media["size_bytes"] as number,
-    created_at: media["created_at"] as string | Date,
+    created_at:
+      (media["created_at"] as string | Date) ?? new Date().toISOString(),
   };
 }
 

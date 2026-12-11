@@ -471,6 +471,8 @@ describe("vendor listing route tenant and publish-state guards", () => {
       listVendorMembers: vi.fn().mockResolvedValue([membership]),
       createCatalogListings,
       createAuditEvents: vi.fn().mockResolvedValue({ id: "audit_1" }),
+      listListingMedias: vi.fn().mockResolvedValue([]),
+      listModerationDecisions: vi.fn().mockResolvedValue([]),
     };
     const scope = {
       resolve(key: string) {

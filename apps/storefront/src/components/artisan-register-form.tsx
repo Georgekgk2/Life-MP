@@ -203,6 +203,14 @@ export function ArtisanRegisterForm() {
                       : "artisan-register-invite-code-hint"
                   }
                 />
+                {errors.inviteCode ? (
+                  <p
+                    id="artisan-register-invite-code-error"
+                    className="artisan-cabinet__field-error"
+                  >
+                    {errors.inviteCode}
+                  </p>
+                ) : null}
                 <p
                   id="artisan-register-invite-code-hint"
                   className="artisan-cabinet__hint"
@@ -214,14 +222,6 @@ export function ArtisanRegisterForm() {
                   </Link>
                   .
                 </p>
-                {errors.inviteCode ? (
-                  <p
-                    id="artisan-register-invite-code-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.inviteCode}
-                  </p>
-                ) : null}
               </div>
 
               <div className="form-group artisan-auth__full">
@@ -418,13 +418,6 @@ export function ArtisanRegisterForm() {
                       : "artisan-reg-handle-hint"
                   }
                 />
-                <p
-                  id="artisan-reg-handle-hint"
-                  className="artisan-cabinet__hint"
-                >
-                  Латинські малі літери, цифри та дефіс. Якщо не вказати —
-                  створиться автоматично.
-                </p>
                 {errors.handle ? (
                   <p
                     id="artisan-reg-handle-error"
@@ -433,6 +426,13 @@ export function ArtisanRegisterForm() {
                     {errors.handle}
                   </p>
                 ) : null}
+                <p
+                  id="artisan-reg-handle-hint"
+                  className="artisan-cabinet__hint"
+                >
+                  Латинські малі літери, цифри та дефіс. Якщо не вказати —
+                  створиться автоматично.
+                </p>
               </div>
 
               <div className="form-group">

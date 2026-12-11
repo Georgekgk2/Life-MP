@@ -7,6 +7,8 @@ export const artisanEmailTemplates = [
   "artisan-listing-approved",
   "artisan-listing-changes-requested",
   "artisan-listing-rejected",
+  "staff-listing-submitted",
+  "staff-application-submitted",
 ] as const;
 export type ArtisanEmailTemplate = (typeof artisanEmailTemplates)[number];
 
@@ -41,6 +43,9 @@ type EmailLayout = {
   action?: { label: string; url: string };
   footer: string;
 };
+
+const STAFF_FOOTER =
+  "Ви отримали цей лист, бо вашу адресу вказано як адресу сповіщень команди ЛАЙФ.";
 
 const ARTISAN_FOOTER =
   "Ви отримали цей лист, бо подавали заявку майстра або маєте кабінет майстра на ЛАЙФ.";
@@ -110,6 +115,10 @@ export function renderArtisanEmail(
     label: "Відкрити кабінет майстра",
     url: `${context.storefrontUrl}/artisan/cabinet`,
   };
+  const teamAction = {
+    label: "Відкрити портал модерації",
+    url: `${context.storefrontUrl}/team`,
+  };
   const listing = `«${stringField(data, "listing_title")}»`;
   const rationale = stringField(data, "rationale");
   const moderatorComment = rationale
@@ -178,6 +187,28 @@ export function renderArtisanEmail(
         ...moderatorComment,
         action: cabinetAction,
         footer: ARTISAN_FOOTER,
+      });
+    case "staff-listing-submitted":
+      return renderLayout({
+        subject: "ЛАЙФ: нова позиція на модерації",
+        paragraphs: [
+          "Нова позиція надіслана на модерацію.",
+          `Назва: ${listing}`,
+          "Відкрийте чергу модерації, щоб переглянути фото й опис.",
+        ],
+        action: teamAction,
+        footer: STAFF_FOOTER,
+      });
+    case "staff-application-submitted":
+      return renderLayout({
+        subject: "ЛАЙФ: нова заявка майстра",
+        paragraphs: [
+          "Надійшла нова заявка майстра.",
+          `Майстерня: «${stringField(data, "listing_title")}»`,
+          "Відкрийте чергу заявок, щоб переглянути деталі.",
+        ],
+        action: teamAction,
+        footer: STAFF_FOOTER,
       });
   }
 }

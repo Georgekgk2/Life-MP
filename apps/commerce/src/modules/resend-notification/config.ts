@@ -45,6 +45,12 @@ export function readInviteCode(env: Env = process.env): string | null {
   return readEnv(env, "ARTISAN_BETA_INVITE_CODE");
 }
 
+/** Team mailbox that receives "new submission" alerts. Optional. */
+export function readStaffNotifyEmail(env: Env = process.env): string | null {
+  const raw = readEnv(env, "STAFF_NOTIFY_EMAIL");
+  return raw && z.string().max(254).email().safeParse(raw).success ? raw : null;
+}
+
 export function isDeliverableEmail(value: unknown): value is string {
   return z.string().max(254).email().safeParse(value).success;
 }

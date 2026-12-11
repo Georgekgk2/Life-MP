@@ -162,7 +162,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-20ccfcb)**  | Публічна вітрина та форма «Написати майстру» за прапорцем `SHOWCASE_ENABLED`     | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-4d4598b)**  | Збереження підписаних демо-оголошень поряд із реальними картками на вітрині      | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-ae48fb1)**  | Фото при редагуванні, вертикальні варіанти та опис окремого варіанта             | **Closed / Runtime-Verified (2026-12-11)**         |
-| **Scoped Demo Update (DEMO-UPDATE-eb2608c)**  | Авто-апрув закритої бети з Gemini-перевіркою та попередженням команді            | **Authorized Candidate / Pending Promotion**       |
+| **Scoped Demo Update (DEMO-UPDATE-eb2608c)**  | Авто-апрув закритої бети з Gemini-перевіркою та попередженням команді            | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

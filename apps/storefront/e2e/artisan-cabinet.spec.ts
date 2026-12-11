@@ -579,7 +579,11 @@ test.describe("Real Artisan Cabinet E2E", () => {
       name: "Зберегти і надіслати на модерацію",
     });
     await submit.click();
-    await expect(page.getByRole("alert")).toContainText(
+    await expect(
+      page
+        .getByRole("region", { name: "Редагувати позицію" })
+        .getByRole("alert"),
+    ).toContainText(
       "Чернетку збережено, але не вдалося додати фото «detail.png».",
     );
     expect(operations).toEqual(["create", "upload", "upload"]);

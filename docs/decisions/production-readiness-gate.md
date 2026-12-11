@@ -536,10 +536,10 @@ Public infrastructure accessibility не є application, legal, financial або
 ### DEMO-UPDATE-ed69438 — зміна фото у схвалених позиціях та роздільні лінії між варіантами
 
 - **Дата запису:** 2026-12-11.
-- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Статус:** `CLOSED / RUNTIME-VERIFIED (2026-12-11) / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
 - **Ціль та межі:** фото схваленої позиції можна додати/видалити (раніше `409 listing_not_editable`); така зміна в тій самій транзакції переводить позицію в чернетку (`submitted_at`/`published_at` очищено, аудит `vendor_listing_edited_from_approved`) для повторної автоматичної перевірки під час подання; варіанти цін у кабінеті, на `/team` і вітрині розділено тонкою лінією (PR #178). Нових env-змінних і міграцій немає.
 - **Незмінний release candidate:** merged source commit `ed6943883014dbdff06bf909ae2512e8ca84349c` (PR #178), [Release Container Images run 48885512796](https://github.com/Georgekgk2/Life-MP/actions/runs/48885512796), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `8e4f0a50abe136a4d1c12c171997bfbe65b159afad8ef654dda5accf24d05851`.
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4`.
-- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`c34653842e0acefcffcc6bc22ab92b22dc4eb6f580f96774637c8f2769f49e88`); pre-cutover backup у `/var/backups/life-mp/demo-ed69438`.
-- **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`11a5dd5d654d8a99e2f116df5311f8d7e8ea00349898d0e62620d40c86d3d437`); pre-cutover backup у `/var/backups/life-mp/demo-ed69438`.
+- **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести (commerce `sha256:5d31b0a8...`, storefront `sha256:76b9eab7...`). Живий смоук: створено тимчасову позицію з фото → авто-апрув `system:auto-approve` → видалення фото через кабінет (`DELETE 200`) → стан перейшов у `draft` для повторної ШІ-перевірки при наступному поданні; смоук-дані повністю прибрано (SQL cleanup 0 rows left). Вітрина працює (`SHOWCASE_ENABLED=true`), 10 реальних схвалених позицій у каталозі.

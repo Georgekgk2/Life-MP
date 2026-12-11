@@ -49,12 +49,14 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Skip non-GET requests, chrome-extensions, and API/Admin routes
+  // Skip non-GET requests, chrome-extensions, and API/Admin routes. Artisan
+  // pages and photos are private, so they must never reach Cache Storage.
   if (
     request.method !== "GET" ||
     !url.protocol.startsWith("http") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/admin/") ||
+    url.pathname.startsWith("/artisan/") ||
     url.pathname.includes("webpack-hmr")
   ) {
     return;

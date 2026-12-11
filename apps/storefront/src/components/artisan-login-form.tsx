@@ -173,6 +173,11 @@ export function ArtisanLoginForm() {
 
           <div className="artisan-auth__links">
             <p>
+              <Link href="/artisan/forgot-password" className="text-link">
+                Забули пароль?
+              </Link>
+            </p>
+            <p>
               Ще не маєте кабінету?{" "}
               <Link href="/artisan/register" className="text-link">
                 Зареєструватися

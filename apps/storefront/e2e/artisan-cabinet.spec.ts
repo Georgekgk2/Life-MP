@@ -64,7 +64,7 @@ function setupMockArtisanBackend(page: Page) {
         return;
       }
 
-      if (body.handle === "taken-handle") {
+      if (body.workshop_name === "Зайнята майстерня") {
         await route.fulfill({
           status: 409,
           contentType: "application/json",
@@ -338,7 +338,6 @@ test.describe("Real Artisan Cabinet E2E", () => {
       .getByLabel(/Назва майстерні або бренду/)
       .fill("Майстерня «Глина та Світло»");
     await page.getByLabel(/Ім’я майстра/).fill("Олена Ковальчук");
-    await page.getByLabel(/Коротка адреса майстерні/).fill("hlyna-svitlo");
     await page.getByLabel(/Місто або регіон/).fill("Львів");
     await page
       .getByLabel(/Коротко про ремесло/)
@@ -531,9 +530,8 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
     await page
       .getByLabel(/Назва майстерні або бренду/)
-      .fill("Майстерня «Тепла Глина»");
+      .fill("Зайнята майстерня");
     await page.getByLabel(/Ім’я майстра/).fill("Ірина Мельник");
-    await page.getByLabel(/Коротка адреса майстерні/).fill("taken-handle");
     await page.locator("#artisan-reg-terms").check({ force: true });
     await page.locator("#artisan-reg-privacy").check({ force: true });
     await page
@@ -552,7 +550,9 @@ test.describe("Real Artisan Cabinet E2E", () => {
       backend.getRegisterPayloads()[0]?.use_pending_registration,
     ).toBeUndefined();
 
-    await page.getByLabel(/Коротка адреса майстерні/).fill("tepla-hlyna");
+    await page
+      .getByLabel(/Назва майстерні або бренду/)
+      .fill("Майстерня «Тепла Глина»");
     await page
       .getByRole("button", { name: "Зареєструвати кабінет майстра" })
       .click();

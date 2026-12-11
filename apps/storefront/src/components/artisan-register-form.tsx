@@ -21,7 +21,6 @@ type RegisterFormState = {
   passwordConfirm: string;
   workshopName: string;
   displayName: string;
-  handle: string;
   location: string;
   summary: string;
   acceptedTerms: boolean;
@@ -37,7 +36,6 @@ const REGISTER_FIELD_ORDER = [
   { field: "passwordConfirm", id: "artisan-reg-password-confirm" },
   { field: "workshopName", id: "artisan-reg-workshop" },
   { field: "displayName", id: "artisan-reg-display-name" },
-  { field: "handle", id: "artisan-reg-handle" },
   { field: "location", id: "artisan-reg-location" },
   { field: "summary", id: "artisan-reg-summary" },
   { field: "acceptedTerms", id: "artisan-reg-terms" },
@@ -51,7 +49,6 @@ const INITIAL_STATE: RegisterFormState = {
   passwordConfirm: "",
   workshopName: "",
   displayName: "",
-  handle: "",
   location: "",
   summary: "",
   acceptedTerms: false,
@@ -394,45 +391,6 @@ export function ArtisanRegisterForm() {
                     {errors.displayName}
                   </p>
                 ) : null}
-              </div>
-
-              <div className="form-group">
-                <label
-                  htmlFor="artisan-reg-handle"
-                  className="artisan-cabinet__label"
-                >
-                  Коротка адреса майстерні (необов’язково)
-                </label>
-                <input
-                  id="artisan-reg-handle"
-                  type="text"
-                  maxLength={60}
-                  className="artisan-cabinet__control"
-                  placeholder="hlyna-ta-svitlo"
-                  value={form.handle}
-                  onChange={(e) => updateField("handle", e.target.value)}
-                  aria-invalid={errors.handle ? "true" : undefined}
-                  aria-describedby={
-                    errors.handle
-                      ? "artisan-reg-handle-error"
-                      : "artisan-reg-handle-hint"
-                  }
-                />
-                {errors.handle ? (
-                  <p
-                    id="artisan-reg-handle-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.handle}
-                  </p>
-                ) : null}
-                <p
-                  id="artisan-reg-handle-hint"
-                  className="artisan-cabinet__hint"
-                >
-                  Латинські малі літери, цифри та дефіс. Якщо не вказати —
-                  створиться автоматично.
-                </p>
               </div>
 
               <div className="form-group">

@@ -451,7 +451,7 @@ describe("password reset BFF routes", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         token: VALID_RESET_TOKEN,
-        password: "NewStrongPass1",
+        password: "aaaaaaaa1",
       }),
     });
     const res = await confirmResetRoute(req as NextRequest);
@@ -466,7 +466,7 @@ describe("password reset BFF routes", () => {
       `Bearer ${VALID_RESET_TOKEN}`,
     );
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
-      password: "NewStrongPass1",
+      password: "aaaaaaaa1",
     });
   });
 
@@ -475,7 +475,7 @@ describe("password reset BFF routes", () => {
     const malformed = await confirmResetRoute(
       new Request(`${BASE}/artisan/api/password-reset/confirm`, {
         method: "POST",
-        body: JSON.stringify({ token: "bad", password: "NewStrongPass1" }),
+        body: JSON.stringify({ token: "bad", password: "aaaaaaaa1" }),
       }) as NextRequest,
     );
     expect(malformed.status).toBe(401);
@@ -487,7 +487,7 @@ describe("password reset BFF routes", () => {
         method: "POST",
         body: JSON.stringify({
           token: VALID_RESET_TOKEN,
-          password: "NewStrongPass1",
+          password: "aaaaaaaa1",
         }),
       }) as NextRequest,
     );
@@ -511,7 +511,7 @@ describe("password reset BFF routes", () => {
         method: "POST",
         body: JSON.stringify({
           token: VALID_RESET_TOKEN,
-          password: "NewStrongPass1",
+          password: "aaaaaaaa1",
           email: "x@y.ua",
         }),
       }) as NextRequest,
@@ -534,8 +534,8 @@ describe("artisan photo and reset schemas", () => {
 
   it("requires matching passwords of 8 to 128 characters", () => {
     const mismatch = artisanResetPasswordSchema.safeParse({
-      password: "NewStrongPass1",
-      passwordConfirm: "NewStrongPass2",
+      password: "aaaaaaaa1",
+      passwordConfirm: "aaaaaaaa2",
     });
     expect(mismatch.success).toBe(false);
     expect(
@@ -667,7 +667,7 @@ describe("artisan API client for photos and reset", () => {
     stubFetch(() => jsonResponse({}, 401));
     const expired = await confirmArtisanPasswordReset(
       VALID_RESET_TOKEN,
-      "NewStrongPass1",
+      "aaaaaaaa1",
     ).catch((caught: unknown) => caught);
     expect((expired as ArtisanApiError).code).toBe("invalid_token");
   });

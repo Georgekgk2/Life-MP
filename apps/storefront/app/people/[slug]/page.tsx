@@ -31,7 +31,7 @@ export async function generateMetadata({
     const artisan = (await getShowcaseListings())?.find(
       (listing) => listing.artisan.handle === slug,
     )?.artisan;
-    return { title: artisan?.name ?? "Майстри" };
+    if (artisan) return { title: artisan.name };
   }
   const person = people.find((entry) => entry.slug === slug);
 
@@ -47,7 +47,14 @@ export async function generateMetadata({
 
 export default async function PersonPage({ params }: PersonPageProps) {
   const { slug } = await params;
-  if (isShowcaseEnabled()) return <ShowcaseArtisanView handle={slug} />;
+  if (isShowcaseEnabled()) {
+    const listings = await getShowcaseListings();
+    const hasRealArtisan = (listings ?? []).some(
+      (listing) => listing.artisan.handle === slug,
+    );
+    if (hasRealArtisan) return <ShowcaseArtisanView handle={slug} />;
+    // Demo/fixture people fall through to the informational fixture profile.
+  }
 
   const person = people.find((entry) => entry.slug === slug);
 

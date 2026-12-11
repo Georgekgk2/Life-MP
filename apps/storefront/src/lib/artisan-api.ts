@@ -601,6 +601,12 @@ function buildListingPayload(
     listing_type: input.type,
     category_slug: input.categorySlug,
     price_uah: input.priceUah,
+    price_variants: input.priceVariants?.length
+      ? input.priceVariants.map(({ label, priceUah }) => ({
+          label,
+          price_uah: priceUah,
+        }))
+      : null,
   };
 
   if (input.type === "service") {
@@ -611,13 +617,6 @@ function buildListingPayload(
     payload["min_participants"] = input.minParticipants ?? null;
     payload["max_participants"] = input.maxParticipants ?? null;
     payload["price_unit"] = input.priceUnit ?? null;
-  } else {
-    payload["price_variants"] = input.priceVariants?.length
-      ? input.priceVariants.map(({ label, priceUah }) => ({
-          label,
-          price_uah: priceUah,
-        }))
-      : null;
   }
 
   return payload;
@@ -706,6 +705,20 @@ export async function submitArtisanListing(
   }
 
   return data.listing;
+}
+
+export async function deleteArtisanListing(id: string): Promise<void> {
+  const apiBase = getArtisanApiBase();
+  const res = await fetchWithTimeout(
+    `${apiBase}/listings/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    },
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "cabinet");
+  }
 }
 
 function listingMediaUrl(listingId: string, mediaId?: string): string {

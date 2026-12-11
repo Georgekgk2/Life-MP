@@ -70,12 +70,6 @@ function normalizeListingFields(
       issue("price_uah", "Product listings require a price or price variants.");
     }
   } else {
-    if (value.price_variants != null) {
-      issue(
-        "price_variants",
-        "Service listings cannot include price variants.",
-      );
-    }
     if (!serviceFormats?.length) {
       issue("service_format", "Service listings require a service format.");
     }

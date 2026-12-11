@@ -31,7 +31,7 @@ function listingDetails(body: Partial<MockListing>) {
   const isService = body.listing_type === "service";
   return {
     listing_type: isService ? ("service" as const) : ("product" as const),
-    price_variants: isService ? null : (body.price_variants ?? null),
+    price_variants: body.price_variants ?? null,
     service_format: isService ? (body.service_format ?? null) : null,
     service_formats: isService ? (body.service_formats ?? null) : null,
     service_participation: isService
@@ -211,6 +211,9 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
           await route.fulfill({ status: 404, body: "{}" });
           return;
         }
+        if (target.state === "approved") {
+          target.state = "draft";
+        }
         target.title = String(body.title ?? target.title);
         target.description = String(body.description ?? target.description);
         target.category_slug = body.category_slug ?? null;
@@ -220,6 +223,17 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({ listing: target }),
+        });
+        return;
+      }
+      if (route.request().method() === "DELETE") {
+        const url = route.request().url();
+        const id = url.split("/").pop();
+        listings = listings.filter((item) => item.id !== id);
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ deleted: true, id }),
         });
         return;
       }
@@ -281,6 +295,9 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
     registerRoutes,
     getCreatePayloads: () => capturedCreatePayloads,
     getRegisterPayloads: () => capturedRegisterPayloads,
+    setListings: (items: MockListing[]) => {
+      listings = items;
+    },
   };
 }
 
@@ -782,5 +799,102 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect(backend.getRegisterPayloads()[1]?.use_pending_registration).toBe(
       true,
     );
+  });
+
+  test("allows editing approved listings (with re-moderation notice) and deleting listings with 2-tap confirmation", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page);
+    backend.setListings([
+      {
+        id: "lst_approved_1",
+        vendor_id: "vnd_e2e_01",
+        title: "Схвалений свічник",
+        description: "Керамічний свічник ручної роботи.",
+        listing_type: "product",
+        category_slug: "dim",
+        price_uah: 450,
+        price_variants: null,
+        service_format: null,
+        service_formats: null,
+        service_participation: null,
+        min_participants: null,
+        max_participants: null,
+        price_unit: null,
+        duration: null,
+        state: "approved",
+      },
+    ]);
+    await backend.registerRoutes();
+
+    // Login
+    await page.goto("/artisan/login");
+    await page.getByLabel(/Електронна пошта/).fill("olena@craft.ua");
+    await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await expect(page).toHaveURL("/artisan/cabinet");
+
+    // 1. Approved listing has «Редагувати» and «Видалити» buttons
+    await expect(
+      page.getByRole("heading", { name: "Схвалений свічник" }),
+    ).toBeVisible();
+    await expect(page.getByText("Схвалено", { exact: true })).toBeVisible();
+    const editBtn = page.getByRole("button", {
+      name: "Редагувати: Схвалений свічник",
+    });
+    await expect(editBtn).toBeVisible();
+    const deleteBtn = page.getByRole("button", {
+      name: "Видалити: Схвалений свічник",
+    });
+    await expect(deleteBtn).toBeVisible();
+
+    // 2. Click «Редагувати» on approved listing
+    await editBtn.click();
+    await expect(
+      page.getByText(
+        "Після збереження змін схвалена позиція перейде в чернетку для повторної перевірки модерацією.",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Зберегти і надіслати на модерацію" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Зберегти як чернетку" }),
+    ).toBeVisible();
+
+    // 3. Save as draft
+    await page.getByLabel(/Назва виробу/).fill("Схвалений свічник (оновлений)");
+    await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією.",
+    );
+    await expect(
+      page.getByRole("heading", { name: "Схвалений свічник (оновлений)" }),
+    ).toBeVisible();
+
+    // 4. Test 2-tap delete: Click «Видалити»
+    const delTrigger = page.getByRole("button", {
+      name: "Видалити: Схвалений свічник (оновлений)",
+    });
+    await delTrigger.click();
+    await expect(page.getByText("Видалити цю позицію?")).toBeVisible();
+    const cancelDeleteBtn = page.getByRole("button", { name: "Скасувати" });
+    await cancelDeleteBtn.click();
+    await expect(page.getByText("Видалити цю позицію?")).toHaveCount(0);
+
+    // 5. Confirm deletion
+    await delTrigger.click();
+    await expect(page.getByText("Видалити цю позицію?")).toBeVisible();
+    await page
+      .getByRole("button", {
+        name: "Підтвердити видалення: Схвалений свічник (оновлений)",
+      })
+      .click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Позицію видалено з кабінету.",
+    );
+    await expect(
+      page.getByRole("heading", { name: "Схвалений свічник (оновлений)" }),
+    ).toHaveCount(0);
   });
 });

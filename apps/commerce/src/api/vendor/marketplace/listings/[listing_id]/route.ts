@@ -55,10 +55,17 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
     req.scope,
   );
 
-  if (listing.state === "submitted" || listing.state === "under_review") {
+  const allowedPatchStates = new Set([
+    "draft",
+    "changes_requested",
+    "approved",
+  ]);
+  if (!allowedPatchStates.has(listing.state as string)) {
     throw new MedusaError(
       MedusaError.Types.NOT_ALLOWED,
-      "Неможливо редагувати виріб під час перевірки.",
+      listing.state === "submitted" || listing.state === "under_review"
+        ? "Неможливо редагувати виріб під час перевірки."
+        : "Неможливо редагувати позицію в цьому статусі.",
     );
   }
 
@@ -84,6 +91,7 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
 
   if (wasApprovedOrPublished) {
     updateData["state"] = "draft";
+    updateData["submitted_at"] = null;
     updateData["published_at"] = null;
   }
 
@@ -96,7 +104,7 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
         reqWithAuth.auth_context?.actor_id ||
         reqWithAuth.auth_context?.auth_identity_id,
       actor_type: "vendor_member",
-      action: "content_changed_reset_to_draft",
+      action: "vendor_listing_edited_from_approved",
       tenant_id: membership.vendor_id,
       listing_id: listing.id,
       payload: {
@@ -111,4 +119,61 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
     marketplaceService,
   );
   res.status(200).json({ listing: presentedListing });
+}
+
+export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
+  const reqWithAuth = req as unknown as AuthenticatedReq;
+  const membership = await resolveVendorMembershipFromAuthContext(
+    reqWithAuth.auth_context,
+    req.scope,
+  );
+
+  const listingId = req.params["listing_id"] as string;
+  const listing = await assertVendorListingAccess(
+    membership,
+    listingId,
+    req.scope,
+  );
+
+  const allowedDeleteStates = new Set([
+    "draft",
+    "changes_requested",
+    "submitted",
+    "approved",
+    "rejected",
+  ]);
+
+  if (!allowedDeleteStates.has(listing.state as string)) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      "Неможливо видалити позицію в цьому статусі.",
+    );
+  }
+
+  const marketplaceService = req.scope.resolve(
+    MARKETPLACE_MODULE,
+  ) as MarketplaceServiceType;
+
+  await marketplaceService.updateCatalogListings({
+    id: listing.id,
+    state: "archived",
+  });
+
+  await marketplaceService.softDeleteCatalogListings([listing.id]);
+
+  await marketplaceService.createAuditEvents({
+    actor_id:
+      reqWithAuth.auth_context?.actor_id ||
+      reqWithAuth.auth_context?.auth_identity_id,
+    actor_type: "vendor_member",
+    action: "vendor_listing_archived",
+    tenant_id: membership.vendor_id,
+    listing_id: listing.id,
+    payload: {
+      from_state: listing.state,
+      to_state: "archived",
+    },
+  });
+
+  res.status(200).json({ deleted: true, id: listing.id });
 }

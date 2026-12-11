@@ -10,6 +10,7 @@ import {
 } from "../src/api/vendor/marketplace/listings/route";
 import {
   PATCH as updateVendorListing,
+  DELETE as deleteVendorListing,
   resolveVendorListingUpdate,
   VendorListingUpdateInput,
 } from "../src/api/vendor/marketplace/listings/[listing_id]/route";
@@ -297,7 +298,7 @@ describe("vendor listing product and service contract", () => {
     { min_participants: 5, max_participants: 4 },
     { price_unit: "hour" },
     { service_participation: ["online"] },
-    { price_variants: [{ label: "Мала", price_uah: 150 }] },
+    { price_variants: [{ label: "", price_uah: 150 }] },
   ])("rejects invalid service details: %j", (details) => {
     expect(
       VendorListingCreateInput.safeParse({
@@ -306,6 +307,29 @@ describe("vendor listing product and service contract", () => {
         ...details,
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts service price variants and derives the starting price", () => {
+    const price_variants = [
+      { label: "3 місяці", price_uah: 2700 },
+      { label: "1 місяць", price_uah: 1000 },
+    ];
+    expect(
+      VendorListingCreateInput.parse({
+        ...service,
+        service_format: "online",
+        price_uah: undefined,
+        price_variants,
+      }),
+    ).toMatchObject({ price_uah: 1000, price_variants });
+    const cleared = resolveVendorListingUpdate(
+      { price_uah: 900, price_variants: null },
+      { ...service, service_format: "online", price_variants },
+    );
+    expect(cleared).toMatchObject({
+      success: true,
+      data: { price_uah: 900, price_variants: null },
+    });
   });
 
   it("validates a patched participant bound against the stored other bound", () => {
@@ -793,6 +817,172 @@ describe("vendor listing route tenant and publish-state guards", () => {
       ),
     ).rejects.toMatchObject({ type: "not_allowed" });
     expect(updateCatalogListings).not.toHaveBeenCalled();
+  });
+
+  it("transitions approved listing back to draft, clears submitted_at and published_at, and records audit event on edit", async () => {
+    const listing = {
+      id: "listing_approved",
+      vendor_id: "vendor_1",
+      state: "approved",
+      listing_type: "product",
+      title: "Схвалений виріб",
+      description: "Опис схваленого виробу",
+      price_uah: 450,
+      price_variants: null,
+      submitted_at: "2026-10-01T12:00:00Z",
+      published_at: "2026-10-02T12:00:00Z",
+    };
+    const updateCatalogListings = vi
+      .fn()
+      .mockImplementation(async (updates) => ({
+        ...listing,
+        ...updates,
+      }));
+    const createAuditEvents = vi.fn().mockResolvedValue({ id: "audit_1" });
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
+      retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
+      updateCatalogListings,
+      createAuditEvents,
+      listListingMedias: vi.fn().mockResolvedValue([]),
+      listModerationDecisions: vi.fn().mockResolvedValue([]),
+    };
+    const res = response();
+    await updateVendorListing(
+      {
+        auth_context: { auth_identity_id: "auth_1" },
+        params: { listing_id: "listing_approved" },
+        body: { title: "Оновлена назва" },
+        scope: { resolve: () => service },
+      } as never,
+      res.res as never,
+    );
+    expect(updateCatalogListings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "listing_approved",
+        title: "Оновлена назва",
+        state: "draft",
+        submitted_at: null,
+        published_at: null,
+      }),
+    );
+    expect(createAuditEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "vendor_listing_edited_from_approved",
+        actor_type: "vendor_member",
+        tenant_id: "vendor_1",
+        listing_id: "listing_approved",
+        payload: {
+          from_state: "approved",
+          to_state: "draft",
+        },
+      }),
+    );
+    expect(res.status()).toBe(200);
+    expect(res.body()).toMatchObject({
+      listing: expect.objectContaining({
+        title: "Оновлена назва",
+        state: "draft",
+      }),
+    });
+  });
+
+  it("allows deleting own listing across allowed states, archiving and soft deleting it", async () => {
+    for (const state of [
+      "draft",
+      "changes_requested",
+      "submitted",
+      "approved",
+      "rejected",
+    ]) {
+      const listing = {
+        id: `listing_${state}`,
+        vendor_id: "vendor_1",
+        state,
+        listing_type: "product",
+      };
+      const updateCatalogListings = vi.fn().mockResolvedValue({});
+      const softDeleteCatalogListings = vi.fn().mockResolvedValue({});
+      const createAuditEvents = vi.fn().mockResolvedValue({ id: "audit_1" });
+      const service = {
+        listVendorMembers: vi
+          .fn()
+          .mockResolvedValue([{ vendor_id: "vendor_1" }]),
+        retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
+        updateCatalogListings,
+        softDeleteCatalogListings,
+        createAuditEvents,
+      };
+      const res = response();
+      await deleteVendorListing(
+        {
+          auth_context: { auth_identity_id: "auth_1" },
+          params: { listing_id: listing.id },
+          scope: { resolve: () => service },
+        } as never,
+        res.res as never,
+      );
+      expect(updateCatalogListings).toHaveBeenCalledWith({
+        id: listing.id,
+        state: "archived",
+      });
+      expect(softDeleteCatalogListings).toHaveBeenCalledWith([listing.id]);
+      expect(createAuditEvents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "vendor_listing_archived",
+          tenant_id: "vendor_1",
+          listing_id: listing.id,
+          payload: {
+            from_state: state,
+            to_state: "archived",
+          },
+        }),
+      );
+      expect(res.status()).toBe(200);
+      expect(res.body()).toEqual({ deleted: true, id: listing.id });
+    }
+  });
+
+  it("rejects deleting another vendor's listing with not_found", async () => {
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
+      retrieveCatalogListing: vi.fn().mockResolvedValue({
+        id: "listing_other",
+        vendor_id: "vendor_2",
+        state: "draft",
+      }),
+    };
+    await expect(
+      deleteVendorListing(
+        {
+          auth_context: { auth_identity_id: "auth_1" },
+          params: { listing_id: "listing_other" },
+          scope: { resolve: () => service },
+        } as never,
+        response().res as never,
+      ),
+    ).rejects.toMatchObject({ type: "not_found" });
+  });
+
+  it("rejects deleting a listing in non-deletable state", async () => {
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
+      retrieveCatalogListing: vi.fn().mockResolvedValue({
+        id: "listing_archived",
+        vendor_id: "vendor_1",
+        state: "archived",
+      }),
+    };
+    await expect(
+      deleteVendorListing(
+        {
+          auth_context: { auth_identity_id: "auth_1" },
+          params: { listing_id: "listing_archived" },
+          scope: { resolve: () => service },
+        } as never,
+        response().res as never,
+      ),
+    ).rejects.toMatchObject({ type: "not_allowed" });
   });
 });
 

@@ -176,6 +176,11 @@ export type MarketplaceServiceType = {
   updateCatalogListings: (
     data: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
+  softDeleteCatalogListings: (
+    ids: string[],
+    config?: Record<string, unknown>,
+    sharedContext?: unknown,
+  ) => Promise<unknown>;
   listStaffRoleAssignments: (
     query: Record<string, unknown>,
   ) => Promise<Record<string, unknown>[]>;

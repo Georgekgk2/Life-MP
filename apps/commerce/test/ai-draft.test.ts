@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   isGeminiDraftEnabled,
   readGeminiConfig,
+  readGeminiModerationModel,
 } from "../src/modules/ai-draft/config.js";
 import {
+  checkListingComplianceWithGemini,
   generateListingDraftWithGemini,
   type AiDraftRequest,
+  type ListingComplianceInput,
 } from "../src/modules/ai-draft/gemini-client.js";
 import { catalogCategorySlugs } from "../src/modules/marketplace/constants.js";
 
@@ -229,5 +232,166 @@ describe("Gemini draft client", () => {
     } finally {
       timeout.mockRestore();
     }
+  });
+
+  it("draft generation still uses GEMINI_MODEL from the config, not the moderation model", async () => {
+    const fetchImpl = fetchReturningDraft();
+    await generateListingDraftWithGemini(
+      { ...config, model: "gemini-flash-lite-latest" },
+      input,
+      fetchImpl,
+    );
+    expect(fetchImpl.mock.calls[0]?.[0]).toContain(
+      "models/gemini-flash-lite-latest:generateContent",
+    );
+  });
+});
+
+const complianceInput: ListingComplianceInput = {
+  title: "Ароматична свічка",
+  description: "Свічка для затишку та атмосфери вечора.",
+  category_slug: "svichky-i-aromaty",
+  listing_type: "product",
+};
+
+function fetchReturningCompliance(output: Record<string, unknown>) {
+  return vi.fn<typeof fetch>(async () =>
+    geminiResponse(JSON.stringify(output)),
+  );
+}
+
+describe("Gemini moderation model configuration", () => {
+  it("defaults to gemini-4-hydrogen and accepts a valid override", () => {
+    expect(readGeminiModerationModel({})).toBe("gemini-4-hydrogen");
+    expect(
+      readGeminiModerationModel({
+        GEMINI_MODERATION_MODEL: "  gemini-4-hydrogen-custom  ",
+      }),
+    ).toBe("gemini-4-hydrogen-custom");
+    for (const model of ["", "ab", "bad/model", "model?x=1"]) {
+      expect(
+        readGeminiModerationModel({ GEMINI_MODERATION_MODEL: model }),
+      ).toBe("gemini-4-hydrogen");
+    }
+  });
+});
+
+describe("Gemini compliance client", () => {
+  it("uses gemini-4-hydrogen by default with capped, deterministic output and returns an ok verdict", async () => {
+    const previous = process.env["GEMINI_MODERATION_MODEL"];
+    delete process.env["GEMINI_MODERATION_MODEL"];
+    try {
+      const fetchImpl = fetchReturningCompliance({
+        verdict: "ok",
+        risk_level: "none",
+        reasons: [],
+      });
+      await expect(
+        checkListingComplianceWithGemini(
+          { ...config, model: "gemini-flash-lite-latest" },
+          complianceInput,
+          fetchImpl,
+        ),
+      ).resolves.toEqual({ verdict: "ok", risk_level: "none", reasons: [] });
+
+      const [url, options] = fetchImpl.mock.calls[0]!;
+      expect(url).toBe(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+      );
+      expect(url).not.toContain(config.apiKey);
+      expect(new Headers(options?.headers).get("x-goog-api-key")).toBe(
+        config.apiKey,
+      );
+      expect(options?.signal).toBeInstanceOf(AbortSignal);
+      const body = JSON.parse(String(options?.body));
+      expect(body.generationConfig).toMatchObject({
+        temperature: 0,
+        maxOutputTokens: 1024,
+      });
+      expect(body.system_instruction.parts[0].text).toContain(
+        "yizha-i-smakolyky",
+      );
+      expect(body.system_instruction.parts[0].text).toContain("лікує");
+      expect(body.contents[0].parts[0].text).toBe(
+        JSON.stringify(complianceInput),
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env["GEMINI_MODERATION_MODEL"];
+      } else {
+        process.env["GEMINI_MODERATION_MODEL"] = previous;
+      }
+    }
+  });
+
+  it("honors GEMINI_MODERATION_MODEL from the environment and an explicit moderationModel override", async () => {
+    const previous = process.env["GEMINI_MODERATION_MODEL"];
+    process.env["GEMINI_MODERATION_MODEL"] = "gemini-4-hydrogen-env";
+    try {
+      const envFetch = fetchReturningCompliance({
+        verdict: "ok",
+        risk_level: "low",
+        reasons: [],
+      });
+      await checkListingComplianceWithGemini(config, complianceInput, envFetch);
+      expect(envFetch.mock.calls[0]?.[0]).toContain(
+        "models/gemini-4-hydrogen-env:generateContent",
+      );
+
+      const explicitFetch = fetchReturningCompliance({
+        verdict: "ok",
+        risk_level: "low",
+        reasons: [],
+      });
+      await checkListingComplianceWithGemini(
+        { ...config, moderationModel: "gemini-4-hydrogen-explicit" },
+        complianceInput,
+        explicitFetch,
+      );
+      expect(explicitFetch.mock.calls[0]?.[0]).toContain(
+        "models/gemini-4-hydrogen-explicit:generateContent",
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env["GEMINI_MODERATION_MODEL"];
+      } else {
+        process.env["GEMINI_MODERATION_MODEL"] = previous;
+      }
+    }
+  });
+
+  it("returns a suspicious verdict with reasons", async () => {
+    const fetchImpl = fetchReturningCompliance({
+      verdict: "suspicious",
+      risk_level: "high",
+      reasons: ["Обіцянка лікувального ефекту без підтвердження."],
+    });
+    await expect(
+      checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
+    ).resolves.toEqual({
+      verdict: "suspicious",
+      risk_level: "high",
+      reasons: ["Обіцянка лікувального ефекту без підтвердження."],
+    });
+  });
+
+  it("throws a coded error on HTTP failure without leaking the upstream body", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () => new Response(config.apiKey, { status: 503 }),
+    );
+    await expect(
+      checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
+    ).rejects.toHaveProperty("message", "gemini_http_503");
+  });
+
+  it("rejects invalid model output with a coded error", async () => {
+    const fetchImpl = fetchReturningCompliance({
+      verdict: "maybe",
+      risk_level: "none",
+      reasons: [],
+    });
+    await expect(
+      checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
+    ).rejects.toHaveProperty("message", "gemini_invalid_output");
   });
 });

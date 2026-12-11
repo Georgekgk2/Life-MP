@@ -1,4 +1,5 @@
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODERATION_MODEL = "gemini-4-hydrogen";
 const MODEL_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
 
 export type GeminiConfig = { apiKey: string; model: string };
@@ -20,4 +21,17 @@ export function isGeminiDraftEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   return readGeminiConfig(env) !== null;
+}
+
+/**
+ * Moderation compliance checks use a separate, stronger model than draft
+ * generation. Falls back to the default when the override is missing/invalid.
+ */
+export function readGeminiModerationModel(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const model = env["GEMINI_MODERATION_MODEL"]?.trim();
+  return model && MODEL_PATTERN.test(model)
+    ? model
+    : DEFAULT_GEMINI_MODERATION_MODEL;
 }

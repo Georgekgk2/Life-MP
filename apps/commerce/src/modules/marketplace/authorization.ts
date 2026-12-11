@@ -70,6 +70,18 @@ export function isArtisanCabinetClosedBetaMode(): boolean {
   return process.env["ARTISAN_CABINET_MODE"] === "closed-beta";
 }
 
+/**
+ * Auto-approval is a closed-beta testing aid only. It stays off unless the
+ * cabinet runs in closed-beta mode, even if `AUTO_APPROVE_LISTINGS` was set
+ * accidentally in a production environment.
+ */
+export function isAutoApproveEnabled(): boolean {
+  return (
+    isArtisanCabinetClosedBetaMode() &&
+    process.env["AUTO_APPROVE_LISTINGS"] === "true"
+  );
+}
+
 export function assertArtisanCabinetAccess(): void {
   if (isLocalRuntime() || isArtisanCabinetClosedBetaMode()) {
     return;

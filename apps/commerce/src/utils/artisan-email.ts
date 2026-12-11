@@ -249,6 +249,43 @@ export function notifyStaffOfSubmission(
 }
 
 /**
+ * Warns the team that a listing was not auto-approved and needs a manual
+ * look. Carries only the title and short compliance reasons, never the
+ * description, contacts or photos.
+ */
+export function notifyStaffModerationWarning(
+  container: ContainerScope,
+  input: {
+    listingId: string;
+    title: string;
+    reasons: string[];
+    submittedKey?: string;
+  },
+): EmailOutcome {
+  const to = readStaffNotifyEmail();
+  if (!to) return "skipped";
+  const reasons = input.reasons
+    .map((reason) => reason.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((reason) => reason.slice(0, 120));
+  const rationale = reasons.length
+    ? reasons.join("; ")
+    : "Автоматична перевірка позначила позицію як підозрілу.";
+  const submittedKey =
+    input.submittedKey ??
+    createHash("sha256")
+      .update(JSON.stringify([input.listingId, reasons]))
+      .digest("hex");
+  return sendArtisanEmail(container, {
+    to,
+    template: "staff-moderation-warning",
+    data: { listing_title: input.title, rationale },
+    idempotencyKey: `staff-moderation-warning/${input.listingId}/${submittedKey}`,
+  });
+}
+
+/**
  * Sends a buyer inquiry to the artisan, with a copy to the team. Unlike the
  * other emails it is awaited, because the buyer must learn about a failure.
  * The idempotency key is derived from the content, so a double submit or a

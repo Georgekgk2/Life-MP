@@ -834,7 +834,9 @@ export function ArtisanCabinetDashboard() {
             const submitted = await submitArtisanListing(editor.listingId);
             setListings((current) => replaceListing(current, submitted));
             setStatusMessage(
-              "Зміни збережено та надіслано на повторну модерацію.",
+              submitted.state === "approved"
+                ? "Позицію схвалено автоматично."
+                : "Зміни збережено та надіслано на повторну модерацію.",
             );
           } catch (error) {
             const reason =
@@ -910,7 +912,11 @@ export function ArtisanCabinetDashboard() {
           try {
             const submitted = await submitArtisanListing(listingId);
             setListings((current) => replaceListing(current, submitted));
-            setStatusMessage("Позицію створено та надіслано на модерацію.");
+            setStatusMessage(
+              submitted.state === "approved"
+                ? "Позицію схвалено автоматично."
+                : "Позицію створено та надіслано на модерацію.",
+            );
           } catch (error) {
             const reason =
               error instanceof ArtisanApiError ? ` ${error.message}` : "";
@@ -951,7 +957,9 @@ export function ArtisanCabinetDashboard() {
       setListings((current) => replaceListing(current, updated));
       setOpenPhotosId((current) => (current === updated.id ? null : current));
       setStatusMessage(
-        `Позицію «${updated.title}» надіслано на модерацію. Публікація в каталозі відбувається лише після перевірки відповідності стандартам Life-MP.`,
+        updated.state === "approved"
+          ? "Позицію схвалено автоматично."
+          : `Позицію «${updated.title}» надіслано на модерацію. Публікація в каталозі відбувається лише після перевірки відповідності стандартам Life-MP.`,
       );
     } catch (error) {
       if (

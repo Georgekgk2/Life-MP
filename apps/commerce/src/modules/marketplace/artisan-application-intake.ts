@@ -2,7 +2,11 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError } from "@medusajs/framework/utils";
 import { z } from "zod";
 import { MARKETPLACE_MODULE } from "./constants.js";
-import { notifyStaffOfSubmission } from "../../utils/artisan-email.js";
+import { isAutoApproveEnabled } from "./authorization.js";
+import {
+  notifyApplicationDecision,
+  notifyStaffOfSubmission,
+} from "../../utils/artisan-email.js";
 import type {
   ArtisanApplicationWithConsentInput,
   ArtisanApplicationWithConsentResult,
@@ -137,6 +141,16 @@ export async function handleCreateArtisanApplication(
     createArtisanApplicationWithConsent: (
       input: ArtisanApplicationWithConsentInput,
     ) => Promise<ArtisanApplicationWithConsentResult>;
+    updateArtisanApplications: (
+      input: {
+        id: string;
+        status: string;
+        reviewer_notes?: string | null;
+        reviewed_by?: string;
+        reviewed_at?: Date;
+      }[],
+    ) => Promise<Record<string, unknown>[]>;
+    createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
   };
 
   const { application, privacyPolicyVersion, consentAcceptedAt } =
@@ -151,12 +165,63 @@ export async function handleCreateArtisanApplication(
       privacyPolicyVersion: ARTISAN_PRIVACY_NOTICE_VERSION,
     });
 
-  notifyStaffOfSubmission(req.scope, {
-    kind: "application",
-    id: application.id,
-    title: workshop_name,
-    submittedKey: "initial",
-  });
+  let status = application.status;
+  let autoApproved = false;
+  if (isAutoApproveEnabled()) {
+    try {
+      const [updated] = await marketplaceService.updateArtisanApplications([
+        {
+          id: application.id,
+          status: "approved",
+          reviewed_by: "system:auto-approve",
+          reviewed_at: new Date(),
+        },
+      ]);
+      status =
+        typeof updated?.["status"] === "string"
+          ? updated["status"]
+          : "approved";
+      autoApproved = status === "approved";
+    } catch {
+      // Manual review remains the fallback; never fail the intake request.
+      console.warn(
+        "[auto-approve] artisan application approval failed: auto_approve_failed",
+      );
+    }
+  }
+
+  if (autoApproved) {
+    try {
+      await marketplaceService.createAuditEvents({
+        actor_id: "system:auto-approve",
+        actor_type: "staff_user",
+        action: "artisan_application_approved",
+        tenant_id: null,
+        listing_id: null,
+        payload: {
+          application_id: application.id,
+          from_status: application.status,
+          to_status: "approved",
+        },
+      });
+    } catch {
+      console.warn(
+        "[auto-approve] artisan application audit failed: auto_approve_failed",
+      );
+    }
+    notifyApplicationDecision(req.scope, {
+      id: application.id,
+      email,
+      status: "approved",
+    });
+  } else {
+    notifyStaffOfSubmission(req.scope, {
+      kind: "application",
+      id: application.id,
+      title: workshop_name,
+      submittedKey: "initial",
+    });
+  }
 
   res.status(201).json({
     artisan_application: {
@@ -164,7 +229,7 @@ export async function handleCreateArtisanApplication(
       name: application.name,
       workshop_name: application.workshop_name,
       category: application.category,
-      status: application.status,
+      status,
       created_at: application.created_at,
       privacy_policy_version: privacyPolicyVersion,
       privacy_consent_accepted_at: consentAcceptedAt,

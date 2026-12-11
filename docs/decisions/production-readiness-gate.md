@@ -532,3 +532,14 @@ Public infrastructure accessibility не є application, legal, financial або
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:37f493377460bcf179713f4752f88df1bd87aab78bae97c57c270c59c69df2a1`.
 - **Promotion scope:** виконано canonical `discovery`, `promote` і `verify` (grant PR #176 `508ab22`); pre-cutover backup збережено у `/var/backups/life-mp/demo-eb2608c`. Після промоуту на хості ввімкнено `AUTO_APPROVE_LISTINGS=true` і `GEMINI_MODERATION_MODEL=gemini-4-hydrogen`.
 - **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести і Cosign OIDC. Живий смоук: тимчасова позиція після подання одразу отримала стан `approved` із рішенням `system:auto-approve` (тестовий запис прибрано). Gemini-ключ після поповнення кредитів повертає `200` на `gemini-flash-lite-latest` і `gemini-flash-latest` (до цього — `403`/`402` залежно від ключа); генерація чернеток і покращення опису через BFF — `200`. Вітрина лишається ввімкненою (`SHOWCASE_ENABLED=true`), у каталозі 10 схвалених реальних позицій.
+
+### DEMO-UPDATE-ed69438 — зміна фото у схвалених позиціях та роздільні лінії між варіантами
+
+- **Дата запису:** 2026-12-11.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** фото схваленої позиції можна додати/видалити (раніше `409 listing_not_editable`); така зміна в тій самій транзакції переводить позицію в чернетку (`submitted_at`/`published_at` очищено, аудит `vendor_listing_edited_from_approved`) для повторної автоматичної перевірки під час подання; варіанти цін у кабінеті, на `/team` і вітрині розділено тонкою лінією (PR #178). Нових env-змінних і міграцій немає.
+- **Незмінний release candidate:** merged source commit `ed6943883014dbdff06bf909ae2512e8ca84349c` (PR #178), [Release Container Images run 48885512796](https://github.com/Georgekgk2/Life-MP/actions/runs/48885512796), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `8e4f0a50abe136a4d1c12c171997bfbe65b159afad8ef654dda5accf24d05851`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4`.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`c34653842e0acefcffcc6bc22ab92b22dc4eb6f580f96774637c8f2769f49e88`); pre-cutover backup у `/var/backups/life-mp/demo-ed69438`.
+- **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.

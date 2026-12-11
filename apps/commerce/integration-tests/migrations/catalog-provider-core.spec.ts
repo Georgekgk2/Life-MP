@@ -21,6 +21,8 @@ const EXPECTED_CONSTRAINTS = [
   "CK_product_review_mode",
   "CK_catalog_listing_type",
   "CK_catalog_listing_service_format",
+  "CK_catalog_listing_price_unit",
+  "CK_catalog_listing_participants_range",
   "FK_listing_media_listing_id",
   "FK_listing_media_vendor_id",
   "FK_order_line_child_order_id",
@@ -32,6 +34,15 @@ const EXPECTED_CONSTRAINTS = [
   "FK_product_review_vendor_id",
   "UQ_product_review_order_line_id",
 ] as const;
+
+const LISTING_DETAIL_COLUMNS = {
+  price_variants: "jsonb",
+  service_formats: "jsonb",
+  service_participation: "jsonb",
+  min_participants: "integer",
+  max_participants: "integer",
+  price_unit: "text",
+};
 
 const EXPECTED_INDEXES = [
   "IDX_listing_media_listing_id",
@@ -115,6 +126,35 @@ describe("Migration contract (catalog-provider-core)", () => {
         "price_uah",
         "service_format",
       ]);
+
+      const detailColumns = await client.query<{
+        column_name: string;
+        data_type: string;
+        is_nullable: string;
+      }>(
+        `
+        SELECT column_name, data_type, is_nullable
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'catalog_listing'
+          AND column_name = ANY($1::text[])
+      `,
+        [Object.keys(LISTING_DETAIL_COLUMNS)],
+      );
+      expect(detailColumns.rows).toHaveLength(
+        Object.keys(LISTING_DETAIL_COLUMNS).length,
+      );
+      expect(detailColumns.rows).toEqual(
+        expect.arrayContaining(
+          Object.entries(LISTING_DETAIL_COLUMNS).map(
+            ([column_name, data_type]) => ({
+              column_name,
+              data_type,
+              is_nullable: "YES",
+            }),
+          ),
+        ),
+      );
 
       const mediaColumns = await client.query<{ column_name: string }>(
         `

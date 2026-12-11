@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { presentListings } from "../src/modules/marketplace/listing-presenter.js";
 
+const emptyListingFields = {
+  price_variants: null,
+  service_format: null,
+  service_formats: null,
+  service_participation: null,
+  min_participants: null,
+  max_participants: null,
+  price_unit: null,
+};
+
 function mediaRow(id: string, listingId: string, position: number) {
   return {
     id,
@@ -55,6 +65,7 @@ describe("presentListings", () => {
     expect(service.listListingMedias).toHaveBeenCalledTimes(1);
     expect(service.listModerationDecisions).toHaveBeenCalledTimes(1);
     expect(first).toEqual({
+      ...emptyListingFields,
       id: "listing-1",
       title: "Глечик",
       media: [
@@ -76,10 +87,45 @@ describe("presentListings", () => {
       },
     });
     expect(second).toEqual({
+      ...emptyListingFields,
       id: "listing-2",
       title: "Миска",
       media: [],
       latest_decision: null,
+    });
+  });
+
+  it("normalizes legacy formats without changing stored multi-select fields", async () => {
+    const serviceFields = {
+      ...emptyListingFields,
+      service_format: "on_site",
+      service_formats: ["on_site", "online"],
+      service_participation: ["individual", "group"],
+      min_participants: 1,
+      max_participants: 8,
+      price_unit: "per_person",
+    };
+    const variants = [{ label: "Стандарт", price_uah: 200 }];
+    const [legacy, multi, product] = await presentListings(
+      [
+        { id: "legacy", service_format: "online", service_formats: null },
+        { id: "multi", ...serviceFields },
+        { id: "product", price_variants: variants },
+      ],
+      {
+        listListingMedias: async () => [],
+        listModerationDecisions: async () => [],
+      },
+    );
+    expect(legacy).toMatchObject({
+      ...emptyListingFields,
+      service_format: "online",
+      service_formats: ["online"],
+    });
+    expect(multi).toMatchObject(serviceFields);
+    expect(product).toMatchObject({
+      ...emptyListingFields,
+      price_variants: variants,
     });
   });
 

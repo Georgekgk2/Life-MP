@@ -15,6 +15,22 @@ export type PresentedListing = Record<string, unknown> & {
   latest_decision: PublicListingDecision | null;
 };
 
+export function serializeListingFields(listing: Record<string, unknown>) {
+  const legacyFormat = listing["service_format"] ?? null;
+  return {
+    ...listing,
+    price_variants: listing["price_variants"] ?? null,
+    service_format: legacyFormat,
+    service_formats:
+      listing["service_formats"] ??
+      (legacyFormat === null ? null : [legacyFormat]),
+    service_participation: listing["service_participation"] ?? null,
+    min_participants: listing["min_participants"] ?? null,
+    max_participants: listing["max_participants"] ?? null,
+    price_unit: listing["price_unit"] ?? null,
+  };
+}
+
 /**
  * Adds photos and the latest moderation decision to listings using one query
  * per relation. Raw relations are dropped so that storage keys and reviewer
@@ -65,7 +81,7 @@ export async function presentListings(
     const publicListing = { ...listing };
     delete publicListing["moderation_decisions"];
     return {
-      ...publicListing,
+      ...serializeListingFields(publicListing),
       media: mediaByListing.get(listingId) ?? [],
       latest_decision: decisionByListing.get(listingId) ?? null,
     };

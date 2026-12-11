@@ -3,6 +3,7 @@ import {
   resolveVendorMembershipFromAuthContext,
   assertVendorListingAccess,
 } from "../../../../../../modules/marketplace/authorization";
+import { serializeListingFields } from "../../../../../../modules/marketplace/listing-presenter";
 import { submitCatalogListingWorkflow } from "../../../../../../workflows/submit-catalog-listing";
 import { notifyStaffOfSubmission } from "../../../../../../utils/artisan-email";
 import type { AuthenticatedReq } from "../../../../../../types/service-types";
@@ -41,5 +42,5 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     submittedKey: String(result["submitted_at"] ?? Date.now()),
   });
 
-  res.status(200).json({ listing: result });
+  res.status(200).json({ listing: serializeListingFields(result) });
 }

@@ -139,6 +139,23 @@ describe("Gemini draft client", () => {
     expect(result.description).toHaveLength(2000);
   });
 
+  it("preserves the new food category and prompts for food and cosmetic disclosures", async () => {
+    const fetchImpl = fetchReturningDraft({
+      category_slug: "yizha-i-smakolyky",
+    });
+    await expect(
+      generateListingDraftWithGemini(config, input, fetchImpl),
+    ).resolves.toMatchObject({ category_slug: "yizha-i-smakolyky" });
+
+    const options = fetchImpl.mock.calls[0]?.[1];
+    expect(options?.body).toContain(
+      "Якщо category_slug дорівнює yizha-i-smakolyky",
+    );
+    expect(options?.body).toContain(
+      "Для косметики, зокрема в категорії krasa-i-dohliad",
+    );
+  });
+
   it("preserves a service format and supports text-only polishing", async () => {
     const result = await generateListingDraftWithGemini(
       config,

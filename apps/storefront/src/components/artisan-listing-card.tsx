@@ -11,7 +11,7 @@ import {
   formatListingParticipation,
   formatListingPrice,
   formatListingServiceFormats,
-  formatListingVariants,
+  formatListingVariantDetails,
 } from "@/lib/artisan-listing-display";
 import {
   artisanListingStateLabels,
@@ -184,7 +184,7 @@ export function ArtisanListingCard({
   const cover = listing.media[0];
   const formats = formatListingServiceFormats(listing);
   const participation = formatListingParticipation(listing);
-  const variants = formatListingVariants(listing);
+  const variants = formatListingVariantDetails(listing);
 
   return (
     <article>
@@ -234,8 +234,22 @@ export function ArtisanListingCard({
           <p className="artisan-cabinet__price">
             {formatListingPrice(listing) ?? "Ціну не вказано"}
           </p>
-          {variants ? (
-            <p className="artisan-cabinet__category">{variants}</p>
+          {variants.length > 0 ? (
+            <ul
+              className="artisan-cabinet__variants"
+              aria-label="Варіанти та ціни"
+            >
+              {variants.map((variant, index) => (
+                <li key={`${index}-${variant.priceText}`}>
+                  {variant.priceText}
+                  {variant.description ? (
+                    <span className="artisan-cabinet__variant-description">
+                      {variant.description}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
 

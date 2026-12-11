@@ -15,11 +15,31 @@ export type PresentedListing = Record<string, unknown> & {
   latest_decision: PublicListingDecision | null;
 };
 
+/**
+ * Variants stored before descriptions existed must still serialize with an
+ * explicit `description: null` so clients can rely on the shape.
+ */
+function serializePriceVariants(value: unknown) {
+  if (!Array.isArray(value)) return value ?? null;
+  return value.map((variant) => {
+    if (!variant || typeof variant !== "object" || Array.isArray(variant)) {
+      return variant;
+    }
+    const record = variant as Record<string, unknown>;
+    const description = record["description"];
+    return {
+      ...record,
+      description:
+        typeof description === "string" ? description.trim() || null : null,
+    };
+  });
+}
+
 export function serializeListingFields(listing: Record<string, unknown>) {
   const legacyFormat = listing["service_format"] ?? null;
   return {
     ...listing,
-    price_variants: listing["price_variants"] ?? null,
+    price_variants: serializePriceVariants(listing["price_variants"]),
     service_format: legacyFormat,
     service_formats:
       listing["service_formats"] ??

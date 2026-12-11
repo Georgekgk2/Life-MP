@@ -30,6 +30,7 @@ const listingFields = z.object({
       z.strictObject({
         label: z.string().trim().min(1).max(60),
         price_uah: price,
+        description: z.string().trim().max(500).nullable().optional(),
       }),
     )
     .max(10)
@@ -47,7 +48,10 @@ function normalizeListingFields(
     ctx.addIssue({ code: "custom", path: [field], message });
   const listingType = value.listing_type ?? "product";
   const priceVariants = value.price_variants?.length
-    ? value.price_variants
+    ? value.price_variants.map((variant) => ({
+        ...variant,
+        description: variant.description?.length ? variant.description : null,
+      }))
     : null;
   const serviceFormats = value.service_formats
     ? [...new Set(value.service_formats)]

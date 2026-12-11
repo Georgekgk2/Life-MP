@@ -602,9 +602,10 @@ function buildListingPayload(
     category_slug: input.categorySlug,
     price_uah: input.priceUah,
     price_variants: input.priceVariants?.length
-      ? input.priceVariants.map(({ label, priceUah }) => ({
+      ? input.priceVariants.map(({ label, priceUah, description }) => ({
           label,
           price_uah: priceUah,
+          description: description?.trim() ? description.trim() : null,
         }))
       : null,
   };

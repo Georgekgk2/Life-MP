@@ -12,11 +12,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ArtisanListingCard, canEdit } from "@/components/artisan-listing-card";
+import { ListingPhoto } from "@/components/artisan-listing-photos";
 import { formatHryvnia } from "@/formatters";
 import {
   ArtisanApiError,
   createArtisanListing,
   deleteArtisanListing,
+  deleteListingPhoto,
   generateArtisanAiDraft,
   getArtisanListings,
   getArtisanProfile,
@@ -67,7 +69,8 @@ type CabinetFilter =
 
 type ListingFormState = ArtisanListingDraft;
 
-type VariantField = `priceVariants.${number}.${"label" | "priceUah"}`;
+type VariantField =
+  `priceVariants.${number}.${"label" | "priceUah" | "description"}`;
 type ListingFormField = keyof ListingFormState | VariantField;
 type ListingFormErrors = Partial<Record<ListingFormField, string>>;
 
@@ -162,9 +165,10 @@ function getListingForm(listing: VendorListing): ListingFormState {
     description: listing.description,
     priceUah: listing.price_uah === null ? "" : String(listing.price_uah),
     priceVariants:
-      listing.price_variants?.map(({ label, price_uah }) => ({
+      listing.price_variants?.map(({ label, price_uah, description }) => ({
         label,
         priceUah: String(price_uah),
+        description: description ?? "",
       })) ?? [],
     serviceParticipation: listing.service_participation ?? [],
     minParticipants: String(listing.min_participants ?? ""),
@@ -267,6 +271,10 @@ export function ArtisanCabinetDashboard() {
   const [listingFormDirty, setListingFormDirty] = useState(false);
   const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
   const [draftPhotoNotice, setDraftPhotoNotice] = useState<string | null>(null);
+  const [confirmingPhotoId, setConfirmingPhotoId] = useState<string | null>(
+    null,
+  );
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState("");
   const [aiWarnings, setAiWarnings] = useState<string[]>([]);
   const [aiError, setAiError] = useState<{
@@ -307,10 +315,18 @@ export function ArtisanCabinetDashboard() {
       ? Math.min(...variantPrices)
       : null;
   const draftPhotoLimit = Math.min(5, mediaUpload.max_files);
+  const editedListing =
+    editor?.kind === "edit"
+      ? listings.find((listing) => listing.id === editor.listingId)
+      : undefined;
+  const editedListingPhotos = editedListing?.media ?? [];
+  const confirmingPhotoIndex = editedListingPhotos.findIndex(
+    (photo) => photo.id === confirmingPhotoId,
+  );
   const uploadedDraftPhotoCount = savedDraft
     ? (listings.find((listing) => listing.id === savedDraft.listingId)?.media
         .length ?? 0)
-    : 0;
+    : editedListingPhotos.length;
 
   useEffect(() => {
     let active = true;
@@ -531,6 +547,9 @@ export function ArtisanCabinetDashboard() {
     setListingForm(getListingForm(listing));
     setListingErrors({});
     setListingSubmitError(null);
+    setDraftPhotoNotice(null);
+    setConfirmingPhotoId(null);
+    setDeletingPhotoId(null);
     setActionError(null);
     setStatusMessage(null);
   }
@@ -554,6 +573,8 @@ export function ArtisanCabinetDashboard() {
     setListingErrors({});
     setListingSubmitError(null);
     setDraftPhotoNotice(null);
+    setConfirmingPhotoId(null);
+    setDeletingPhotoId(null);
     for (const url of draftPhotoUrlsRef.current) URL.revokeObjectURL(url);
     draftPhotoUrlsRef.current.clear();
     setDraftPhotos([]);
@@ -595,6 +616,35 @@ export function ArtisanCabinetDashboard() {
     if (draftPhotoUrlsRef.current.delete(url)) URL.revokeObjectURL(url);
     setDraftPhotos((current) => current.filter((photo) => photo.url !== url));
     setDraftPhotoNotice(null);
+  }
+
+  async function removeEditedListingPhoto(photoId: string) {
+    if (!editor || editor.kind !== "edit") return;
+    const listingId = editor.listingId;
+    setDraftPhotoNotice(null);
+    setDeletingPhotoId(photoId);
+    try {
+      await deleteListingPhoto(listingId, photoId);
+      updatePhotos(listingId, (media) =>
+        media.filter((photo) => photo.id !== photoId),
+      );
+    } catch (error) {
+      if (
+        error instanceof ArtisanApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        setViewState("unauthenticated");
+        return;
+      }
+      setDraftPhotoNotice(
+        error instanceof ArtisanApiError
+          ? error.message
+          : "Не вдалося видалити фото. Спробуйте ще раз.",
+      );
+    } finally {
+      setDeletingPhotoId(null);
+      setConfirmingPhotoId(null);
+    }
   }
 
   async function handleGenerateAi(mode: AiMode) {
@@ -701,10 +751,13 @@ export function ArtisanCabinetDashboard() {
       categorySlug: listingForm.categorySlug,
       description: listingForm.description,
       priceUah: hasVariants ? undefined : optionalNumber(listingForm.priceUah),
-      priceVariants: listingForm.priceVariants.map(({ label, priceUah }) => ({
-        label,
-        priceUah: Number(priceUah),
-      })),
+      priceVariants: listingForm.priceVariants.map(
+        ({ label, priceUah, description }) => ({
+          label,
+          priceUah: Number(priceUah),
+          description: description?.trim() ? description.trim() : undefined,
+        }),
+      ),
       ...(listingForm.type === "product"
         ? {}
         : {
@@ -752,6 +805,29 @@ export function ArtisanCabinetDashboard() {
           editor.listingId,
           parsed.data,
         );
+        setListings((current) => replaceListing(current, updated));
+
+        for (const photo of draftPhotos) {
+          try {
+            const file = await fitPhotoToLimit(
+              photo.file,
+              mediaUpload.max_bytes,
+            );
+            if (!file) throw new Error(tooLargeMessage(mediaUpload.max_bytes));
+            const added = await uploadArtisanListingMedia(
+              editor.listingId,
+              file,
+            );
+            updatePhotos(editor.listingId, (media) => [...media, added]);
+            removeDraftPhoto(photo.url);
+          } catch (error) {
+            const reason = error instanceof Error ? ` ${error.message}` : "";
+            setListingSubmitError(
+              `Зміни збережено, але не вдалося додати фото «${photo.file.name}».${reason} Спробуйте ще раз або приберіть це фото.`,
+            );
+            return;
+          }
+        }
 
         if (isApprovedBeforeEdit && submitIntent === "submit") {
           try {
@@ -761,7 +837,6 @@ export function ArtisanCabinetDashboard() {
               "Зміни збережено та надіслано на повторну модерацію.",
             );
           } catch (error) {
-            setListings((current) => replaceListing(current, updated));
             const reason =
               error instanceof ArtisanApiError ? ` ${error.message}` : "";
             setListingSubmitError(
@@ -770,7 +845,6 @@ export function ArtisanCabinetDashboard() {
             return;
           }
         } else {
-          setListings((current) => replaceListing(current, updated));
           setStatusMessage(
             isApprovedBeforeEdit
               ? "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією."
@@ -1402,7 +1476,7 @@ export function ArtisanCabinetDashboard() {
               <p>
                 Позиція з’явиться у відкритому каталозі лише після схвалення
                 модерацією.
-                {editor.kind === "create" && mediaUpload.enabled
+                {mediaUpload.enabled
                   ? " Додайте фото тут перед збереженням."
                   : ""}
               </p>
@@ -1939,7 +2013,7 @@ export function ArtisanCabinetDashboard() {
                       onClick={() =>
                         updateListingField("priceVariants", [
                           ...listingForm.priceVariants,
-                          { label: "", priceUah: "" },
+                          { label: "", priceUah: "", description: "" },
                         ])
                       }
                     >
@@ -2014,6 +2088,57 @@ export function ArtisanCabinetDashboard() {
                           </div>
                         );
                       })}
+                      <div className="artisan-variants__description">
+                        <label
+                          htmlFor={`artisan-listing-variant-${index}-description`}
+                          className="artisan-cabinet__label"
+                        >
+                          Опис варіанта (необов’язково)
+                        </label>
+                        <textarea
+                          id={`artisan-listing-variant-${index}-description`}
+                          className="artisan-cabinet__control artisan-cabinet__textarea"
+                          rows={3}
+                          maxLength={500}
+                          placeholder="Що входить, тривалість, особливості…"
+                          value={variant.description ?? ""}
+                          onChange={(event) =>
+                            updateListingField(
+                              "priceVariants",
+                              listingForm.priceVariants.map((row, rowIndex) =>
+                                rowIndex === index
+                                  ? {
+                                      ...row,
+                                      description: event.target.value,
+                                    }
+                                  : row,
+                              ),
+                            )
+                          }
+                          aria-invalid={
+                            listingErrors[`priceVariants.${index}.description`]
+                              ? true
+                              : undefined
+                          }
+                          aria-describedby={
+                            listingErrors[`priceVariants.${index}.description`]
+                              ? `artisan-listing-variant-${index}-description-error`
+                              : undefined
+                          }
+                        />
+                        {listingErrors[`priceVariants.${index}.description`] ? (
+                          <p
+                            id={`artisan-listing-variant-${index}-description-error`}
+                            className="artisan-cabinet__field-error"
+                          >
+                            {
+                              listingErrors[
+                                `priceVariants.${index}.description`
+                              ]
+                            }
+                          </p>
+                        ) : null}
+                      </div>
                       <button
                         type="button"
                         className="button button--secondary button--sm"
@@ -2086,7 +2211,7 @@ export function ArtisanCabinetDashboard() {
                     ) : null}
                   </div>
                 ) : null}
-                {editor.kind === "create" && mediaUpload.enabled ? (
+                {mediaUpload.enabled ? (
                   <div className="form-group artisan-cabinet__field-full artisan-draft-photos">
                     <label
                       htmlFor="artisan-draft-photos"
@@ -2094,6 +2219,82 @@ export function ArtisanCabinetDashboard() {
                     >
                       Фото позиції
                     </label>
+                    {editor.kind === "edit" &&
+                    editedListingPhotos.length > 0 ? (
+                      <>
+                        <p className="artisan-cabinet__hint">
+                          Наявні фото. Приберіть зайве, щоб замінити його новим.
+                        </p>
+                        <ul
+                          className="artisan-draft-photos__previews"
+                          aria-label="Наявні фото позиції"
+                        >
+                          {editedListingPhotos.map((photo, index) => (
+                            <li
+                              key={photo.id}
+                              data-confirming={
+                                photo.id === confirmingPhotoId || undefined
+                              }
+                            >
+                              <ListingPhoto
+                                listingId={editor.listingId}
+                                photo={photo}
+                                alt={`Фото ${index + 1}: ${
+                                  editedListing?.title ?? listingForm.title
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                className="button button--secondary button--sm"
+                                aria-label={`Прибрати фото ${index + 1}`}
+                                disabled={deletingPhotoId !== null}
+                                onClick={() => setConfirmingPhotoId(photo.id)}
+                              >
+                                Прибрати
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        {confirmingPhotoIndex >= 0 ? (
+                          <div
+                            className="artisan-photos__confirm"
+                            role="group"
+                            aria-label="Підтвердження видалення фото"
+                          >
+                            <p>
+                              Прибрати фото {confirmingPhotoIndex + 1}?
+                              Відновити його не вийде.
+                            </p>
+                            <div className="artisan-photos__confirm-actions">
+                              <button
+                                type="button"
+                                className="button button--danger"
+                                disabled={deletingPhotoId !== null}
+                                onClick={() => {
+                                  if (confirmingPhotoId) {
+                                    void removeEditedListingPhoto(
+                                      confirmingPhotoId,
+                                    );
+                                  }
+                                }}
+                              >
+                                {deletingPhotoId
+                                  ? "Видаляємо..."
+                                  : "Так, видалити"}
+                              </button>
+                              <button
+                                type="button"
+                                className="button button--secondary"
+                                disabled={deletingPhotoId !== null}
+                                onClick={() => setConfirmingPhotoId(null)}
+                              >
+                                Скасувати
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
                     <input
                       id="artisan-draft-photos"
                       className="artisan-cabinet__control"

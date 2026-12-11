@@ -254,11 +254,20 @@ const listingFields = z.object({
     .max(5000, "Опис занадто довгий (максимум 5000 символів)"),
 });
 
+const variantDescriptionSchema = z
+  .string()
+  .trim()
+  .max(500, "Опис варіанта занадто довгий (максимум 500 символів)");
+
 const listingPricingFields = {
   priceUah: z.unknown().optional(),
   priceVariants: z
     .array(
-      z.object({ label: variantLabelSchema, priceUah: listingPriceSchema }),
+      z.object({
+        label: variantLabelSchema,
+        priceUah: listingPriceSchema,
+        description: variantDescriptionSchema.optional(),
+      }),
     )
     .max(MAX_ARTISAN_PRICE_VARIANTS, "Можна додати до 10 варіантів")
     .optional(),
@@ -342,7 +351,11 @@ export type ArtisanListingInput = z.infer<typeof artisanListingSchema>;
 export const artisanListingDetailsSchema = z.object({
   price_variants: z
     .array(
-      z.object({ label: variantLabelSchema, price_uah: listingPriceSchema }),
+      z.object({
+        label: variantLabelSchema,
+        price_uah: listingPriceSchema,
+        description: variantDescriptionSchema.nullable().optional().catch(null),
+      }),
     )
     .max(MAX_ARTISAN_PRICE_VARIANTS)
     .nullable()

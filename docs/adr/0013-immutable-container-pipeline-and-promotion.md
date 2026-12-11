@@ -145,7 +145,7 @@
 | --------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                  | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)       | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                         | **Current candidate pins (DEMO-UPDATE-8c2debc)**   |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                         | **Current candidate pins (DEMO-UPDATE-7248862)**   |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                          | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                              | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -156,6 +156,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-a53bf93)**  | Закрита бета реального кабінету майстра (invite-only + BFF + міграція)          | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-84b1d78)**  | Slice 2: фото (R2/WebP), reset пароля (Resend) і портал модерації `/team`       | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-8c2debc)**  | Сповіщення команди email про нову подачу (лістинг/заявка, `STAFF_NOTIFY_EMAIL`) | **Closed / Runtime-Verified (2026-12-11)**         |
+| **Scoped Demo Update (DEMO-UPDATE-7248862)**  | Швидка 4-польна реєстрація, фото в формі створення, «Дублювати» та Gemini AI    | **Authorized Candidate / Pending Promotion**       |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск            | **STRICT NO-GO**                                   |
 
 ## Приймання

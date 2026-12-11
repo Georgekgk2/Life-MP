@@ -4,9 +4,12 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http";
 import { defineMiddlewares, authenticate } from "@medusajs/medusa";
+import multer from "multer";
+import { isGeminiDraftEnabled } from "../modules/ai-draft/config.js";
 import {
   assertArtisanCabinetAccess,
   assertMarketplaceCoreLocalMode,
+  resolveVendorMembershipFromAuthContext,
 } from "../modules/marketplace/authorization.js";
 import { listingMediaUploadRateLimiter } from "../modules/marketplace/listing-media-middleware.js";
 import {
@@ -20,6 +23,7 @@ import {
   vendorAuthRegistrationRateLimiter,
   vendorMarketplaceRegistrationRateLimiter,
 } from "../modules/marketplace/public-intake-middleware.js";
+import type { AuthenticatedReq } from "../types/service-types.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
 import { validateBetaInviteCode } from "./vendor/marketplace/register/route.js";
 
@@ -157,6 +161,119 @@ function assertAndSanitizeRegistration(
   return next();
 }
 
+type AiDraftMiddlewareRequest = MedusaRequest & {
+  vendorMember?: Awaited<
+    ReturnType<typeof resolveVendorMembershipFromAuthContext>
+  >;
+};
+
+const AI_DRAFT_WINDOW_MS = 15 * 60 * 1000;
+const AI_DRAFT_MAX_REQUESTS = 20;
+const aiDraftBuckets = new Map<string, { count: number; resetAt: number }>();
+let nextAiDraftPrune = 0;
+
+async function rateLimitVendorAiDraft(
+  req: AiDraftMiddlewareRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+) {
+  // Let the route return 503 without loading a vendor or buffering any photos.
+  if (!isGeminiDraftEnabled()) return next();
+  try {
+    req.vendorMember = await resolveVendorMembershipFromAuthContext(
+      (req as unknown as AuthenticatedReq).auth_context,
+      req.scope,
+    );
+  } catch (error) {
+    return next(error);
+  }
+
+  const now = Date.now();
+  if (now >= nextAiDraftPrune) {
+    for (const [id, bucket] of aiDraftBuckets) {
+      if (bucket.resetAt <= now) aiDraftBuckets.delete(id);
+    }
+    nextAiDraftPrune = now + AI_DRAFT_WINDOW_MS;
+  }
+  const id = req.vendorMember.vendor_id;
+  const bucket = aiDraftBuckets.get(id);
+  if (!bucket || bucket.resetAt <= now) {
+    aiDraftBuckets.set(id, { count: 1, resetAt: now + AI_DRAFT_WINDOW_MS });
+  } else if (bucket.count >= AI_DRAFT_MAX_REQUESTS) {
+    res.setHeader(
+      "Retry-After",
+      String(Math.ceil((bucket.resetAt - now) / 1000)),
+    );
+    res
+      .status(429)
+      .json({ code: "rate_limited", message: "Too many requests." });
+    return;
+  } else {
+    bucket.count += 1;
+  }
+  return next();
+}
+
+const AI_DRAFT_MAX_FILE_BYTES = 8 * 1024 * 1024;
+const AI_DRAFT_MAX_FILES = 3;
+const AI_DRAFT_MAX_BODY_BYTES =
+  AI_DRAFT_MAX_FILES * AI_DRAFT_MAX_FILE_BYTES + 128 * 1024;
+let activeAiDraftUploads = 0;
+const parseAiDraftPhotos = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: AI_DRAFT_MAX_FILE_BYTES + 1, // multer rejects at the limit, not only above it
+    files: AI_DRAFT_MAX_FILES,
+    fields: 5,
+    fieldSize: 24 * 1024,
+  },
+}).array("files", AI_DRAFT_MAX_FILES);
+
+function parseAiDraftMultipart(
+  req: AiDraftMiddlewareRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+) {
+  if (!req.vendorMember || !req.is("multipart/form-data")) return next();
+  if (
+    req.destroyed ||
+    Number(req.headers["content-length"] ?? 0) > AI_DRAFT_MAX_BODY_BYTES
+  ) {
+    res
+      .status(400)
+      .json({ code: "validation", message: "Invalid photo upload." });
+    return;
+  }
+  // Each in-flight multipart request can hold up to 24 MiB of uploaded data.
+  if (activeAiDraftUploads >= 3) {
+    res.setHeader("Retry-After", "5");
+    res
+      .status(429)
+      .json({ code: "rate_limited", message: "Too many uploads." });
+    return;
+  }
+  activeAiDraftUploads += 1;
+  function release() {
+    activeAiDraftUploads -= 1;
+    res.off("finish", release);
+    res.off("close", release);
+  }
+  res.once("finish", release);
+  res.once("close", release);
+
+  parseAiDraftPhotos(
+    req as unknown as Parameters<typeof parseAiDraftPhotos>[0],
+    res as unknown as Parameters<typeof parseAiDraftPhotos>[1],
+    (error: unknown) => {
+      if (!error) return next();
+      res.status(400).json({
+        code: "validation",
+        message: "Upload up to three photos, each no larger than 8 MB.",
+      });
+    },
+  );
+}
+
 export default defineMiddlewares({
   routes: [
     ...authHardeningRoutes,
@@ -203,6 +320,14 @@ export default defineMiddlewares({
       methods: ["POST"],
       bodyParser: false,
       middlewares: [listingMediaUploadRateLimiter.middleware],
+    },
+    {
+      // Inherits the closed-beta and vendor auth guards above. Medusa's JSON
+      // parser skips multipart; the authenticated upload middleware handles it.
+      matcher: "/vendor/marketplace/ai/draft",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: "64kb" },
+      middlewares: [rateLimitVendorAiDraft, parseAiDraftMultipart],
     },
     {
       matcher: "/auth/vendor/emailpass/register",

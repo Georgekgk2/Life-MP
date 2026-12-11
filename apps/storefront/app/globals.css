@@ -3598,6 +3598,26 @@
     grid-column: 1 / -1;
   }
 
+  .artisan-password-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
+  }
+
+  .artisan-invite-badge {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--color-primary-quiet);
+    color: var(--color-primary-strong);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
   .artisan-auth__notice {
     margin: 0;
   }
@@ -3985,6 +4005,93 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-5);
+  }
+
+  .artisan-cabinet__workspace[hidden] {
+    display: none;
+  }
+
+  .artisan-cabinet__listing-fields {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .artisan-quick-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  .artisan-quick-chips button[aria-pressed="true"] {
+    border-color: var(--color-primary);
+    background: var(--color-primary-quiet);
+    color: var(--color-primary-strong);
+  }
+
+  .artisan-draft-photos {
+    min-width: 0;
+  }
+
+  .artisan-ai-box {
+    min-width: 0;
+    padding: var(--space-4);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-primary-quiet);
+  }
+
+  .artisan-ai-box__row,
+  .artisan-cabinet__label-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .artisan-ai-box__row > input {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+
+  .artisan-cabinet__label-row {
+    justify-content: space-between;
+    margin-bottom: var(--space-2);
+  }
+
+  .artisan-cabinet__label-row > .artisan-cabinet__label {
+    margin-bottom: 0;
+  }
+
+  .artisan-cabinet__ai-warnings ul {
+    margin-top: var(--space-2);
+    padding-inline-start: var(--space-5);
+    list-style: disc;
+  }
+
+  .artisan-draft-photos__previews {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .artisan-draft-photos__previews li {
+    display: grid;
+    gap: var(--space-1);
+    width: 6rem;
+  }
+
+  .artisan-draft-photos__previews img {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius-sm);
+    background: var(--color-primary-quiet);
+    object-fit: cover;
   }
 
   .artisan-cabinet__field-full {

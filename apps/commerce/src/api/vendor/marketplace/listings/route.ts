@@ -1,6 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import { z } from "zod";
+import { isGeminiDraftEnabled } from "../../../../modules/ai-draft/config";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
 import {
   catalogCategorySlugs,
@@ -72,6 +73,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   res.status(200).json({
     listings: await presentListings(listings, marketplaceService),
     media_upload: getMediaUploadInfo(),
+    ai_draft: { enabled: isGeminiDraftEnabled() },
   });
 }
 

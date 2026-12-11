@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type MouseEvent,
 } from "react";
@@ -17,6 +18,7 @@ import {
 import {
   ArtisanApiError,
   createArtisanListing,
+  generateArtisanAiDraft,
   getArtisanListings,
   getArtisanProfile,
   logoutArtisan,
@@ -24,40 +26,40 @@ import {
   submitArtisanListing,
   updateArtisanListing,
   updateArtisanProfile,
+  uploadListingPhoto as uploadArtisanListingMedia,
   type ArtisanProfileResponse,
   type VendorListing,
 } from "@/lib/artisan-api";
 import {
+  clearListingDraft,
+  loadArtisanPrefs,
+  loadListingDraft,
+  saveArtisanPrefs,
+  saveListingDraft,
+  type ArtisanListingDraft,
+  type ArtisanPrefs,
+} from "@/lib/artisan-draft-storage";
+import {
   focusFirstInvalidField,
   VALIDATION_SUMMARY_MESSAGE,
 } from "@/lib/form-validation-scroll";
+import { fitPhotoToLimit, tooLargeMessage } from "@/lib/photo-file";
 import {
   artisanListingSchema,
   artisanMediaUploadSchema,
   artisanProfileUpdateSchema,
   artisanVendorStatusLabels,
   isArtisanCategorySlug,
-  type ArtisanCategorySlug,
   type ArtisanListingMedia,
   type ArtisanListingState,
-  type ArtisanListingType,
   type ArtisanMediaUpload,
-  type ArtisanServiceFormat,
 } from "@/schema/artisan-cabinet";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
 
 type CabinetFilter =
   "all" | "draft" | "review" | "changes_requested" | "approved";
 
-type ListingFormState = {
-  type: ArtisanListingType;
-  title: string;
-  categorySlug: ArtisanCategorySlug | "";
-  description: string;
-  priceUah: string;
-  serviceFormat: ArtisanServiceFormat | "";
-  duration: string;
-};
+type ListingFormState = ArtisanListingDraft;
 
 type ListingFormErrors = Partial<Record<keyof ListingFormState, string>>;
 
@@ -70,9 +72,21 @@ type ProfileFormState = {
 type ProfileFormErrors = Partial<Record<keyof ProfileFormState, string>>;
 
 type ListingEditorState =
-  { kind: "create" } | { kind: "edit"; listingId: string } | null;
+  | {
+      kind: "create";
+      savedDraft?: { listingId: string; form: ListingFormState };
+    }
+  | { kind: "edit"; listingId: string }
+  | null;
 
-type PhotosPanelState = { listingId: string; justCreated: boolean } | null;
+type DraftPhoto = { file: File; url: string };
+type AiMode = Parameters<typeof generateArtisanAiDraft>[0]["mode"];
+
+const DURATION_CHIPS = ["1 год", "1.5 год", "2 год", "3 год"];
+const DRAFT_PHOTO_ACCEPT =
+  "image/jpeg,image/png,image/webp,image/heic,image/heif";
+const DRAFT_PHOTO_EXTENSION = /\.(jpe?g|png|webp|heic|heif)$/i;
+const MAX_PREVIEW_BYTES = 40 * 1024 * 1024;
 
 const PROFILE_FIELD_ORDER = [
   { field: "displayName", id: "artisan-profile-display-name" },
@@ -99,6 +113,44 @@ const EMPTY_LISTING_FORM: ListingFormState = {
   serviceFormat: "",
   duration: "",
 };
+
+function getListingPrefs(listing: VendorListing): ArtisanPrefs {
+  return {
+    type: listing.listing_type,
+    categorySlug:
+      listing.category_slug && isArtisanCategorySlug(listing.category_slug)
+        ? listing.category_slug
+        : "",
+    serviceFormat: listing.service_format ?? "",
+    duration: listing.duration ?? "",
+  };
+}
+
+function getListingForm(listing: VendorListing): ListingFormState {
+  return {
+    ...getListingPrefs(listing),
+    title: listing.title,
+    description: listing.description,
+    priceUah: listing.price_uah === null ? "" : String(listing.price_uah),
+  };
+}
+
+function getMostRecentListing(
+  listings: VendorListing[],
+): VendorListing | undefined {
+  let newest = listings[0];
+  let newestTimestamp = -Infinity;
+  for (const listing of listings) {
+    if ("created_at" in listing && typeof listing.created_at === "string") {
+      const timestamp = Date.parse(listing.created_at);
+      if (timestamp > newestTimestamp) {
+        newest = listing;
+        newestTimestamp = timestamp;
+      }
+    }
+  }
+  return newest;
+}
 
 const FILTERS: { value: CabinetFilter; label: string }[] = [
   { value: "all", label: "Усі" },
@@ -135,7 +187,8 @@ export function ArtisanCabinetDashboard() {
   const [mediaUpload, setMediaUpload] = useState<ArtisanMediaUpload>(() =>
     artisanMediaUploadSchema.parse({}),
   );
-  const [photosPanel, setPhotosPanel] = useState<PhotosPanelState>(null);
+  const [aiDraftEnabled, setAiDraftEnabled] = useState(false);
+  const [openPhotosId, setOpenPhotosId] = useState<string | null>(null);
   const [uploadingIds, setUploadingIds] = useState<string[]>([]);
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -156,12 +209,40 @@ export function ArtisanCabinetDashboard() {
   const [listingForm, setListingForm] =
     useState<ListingFormState>(EMPTY_LISTING_FORM);
   const [listingErrors, setListingErrors] = useState<ListingFormErrors>({});
+  const [listingSubmitError, setListingSubmitError] = useState<string | null>(
+    null,
+  );
+  const [listingFormDirty, setListingFormDirty] = useState(false);
+  const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
+  const [draftPhotoNotice, setDraftPhotoNotice] = useState<string | null>(null);
+  const [aiNote, setAiNote] = useState("");
+  const [aiWarnings, setAiWarnings] = useState<string[]>([]);
+  const [aiError, setAiError] = useState<{
+    mode: AiMode;
+    message: string;
+  } | null>(null);
+  const [generatingAiMode, setGeneratingAiMode] = useState<AiMode | null>(null);
   const [isSavingListing, setIsSavingListing] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const draftPhotoUrlsRef = useRef(new Set<string>());
+  const aiRequestRef = useRef<symbol | null>(null);
+  const isGeneratingAi = generatingAiMode !== null;
+  const canGenerateDraft = draftPhotos.length > 0 || aiNote.trim() !== "";
+  const canImproveDescription =
+    listingForm.title.trim() !== "" || listingForm.description.trim() !== "";
+  const editorKind = editor?.kind;
+  const savedDraft = editor?.kind === "create" ? editor.savedDraft : undefined;
+  const vendorId = profileData?.vendor.id;
+  const draftPhotoLimit = Math.min(5, mediaUpload.max_files);
+  const uploadedDraftPhotoCount = savedDraft
+    ? (listings.find((listing) => listing.id === savedDraft.listingId)?.media
+        .length ?? 0)
+    : 0;
 
   useEffect(() => {
     let active = true;
@@ -176,6 +257,7 @@ export function ArtisanCabinetDashboard() {
         setProfileData(profile);
         setListings(cabinet.listings);
         setMediaUpload(cabinet.mediaUpload);
+        setAiDraftEnabled(cabinet.ai_draft?.enabled ?? false);
         setProfileForm({
           displayName: profile.profile.display_name,
           location: profile.profile.location ?? "",
@@ -208,14 +290,35 @@ export function ArtisanCabinetDashboard() {
   }, []);
 
   useEffect(() => {
-    if (editor) {
+    if (editorKind) {
       titleInputRef.current?.focus();
       return;
     }
     const trigger = editorTriggerRef.current;
     editorTriggerRef.current = null;
-    trigger?.focus();
-  }, [editor]);
+    if (trigger) {
+      (trigger.isConnected ? trigger : createButtonRef.current)?.focus();
+    }
+  }, [editorKind]);
+
+  useEffect(() => {
+    if (
+      editorKind === "create" &&
+      !savedDraft &&
+      vendorId &&
+      listingFormDirty
+    ) {
+      saveListingDraft(vendorId, listingForm);
+    }
+  }, [editorKind, savedDraft, vendorId, listingForm, listingFormDirty]);
+
+  useEffect(() => {
+    const urls = draftPhotoUrlsRef.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
 
   const visibleListings = listings.filter((listing) =>
     matchesFilter(listing.state, filter),
@@ -299,6 +402,7 @@ export function ArtisanCabinetDashboard() {
     value: ListingFormState[Field],
   ) {
     setListingForm((current) => ({ ...current, [field]: value }));
+    setListingFormDirty(true);
     setListingErrors((current) => {
       if (!current[field]) return current;
       const next = { ...current };
@@ -309,9 +413,30 @@ export function ArtisanCabinetDashboard() {
 
   function openCreateEditor(event: MouseEvent<HTMLButtonElement>) {
     editorTriggerRef.current = event.currentTarget;
+    const draft = vendorId ? loadListingDraft(vendorId) : null;
+    if (draft) {
+      startCreateEditor(draft, false);
+    } else {
+      const prefs = vendorId ? loadArtisanPrefs(vendorId) : null;
+      const newest = prefs ? undefined : getMostRecentListing(listings);
+      const defaults = prefs ?? (newest ? getListingPrefs(newest) : null);
+      startCreateEditor({ ...EMPTY_LISTING_FORM, ...defaults }, false);
+    }
+  }
+
+  function duplicateListing(listing: VendorListing) {
+    const trigger = document.activeElement;
+    editorTriggerRef.current =
+      trigger instanceof HTMLButtonElement ? trigger : createButtonRef.current;
+    startCreateEditor({ ...getListingForm(listing), title: "" }, true);
+  }
+
+  function startCreateEditor(form: ListingFormState, dirty: boolean) {
     setEditor({ kind: "create" });
-    setListingForm(EMPTY_LISTING_FORM);
+    setListingForm(form);
+    setListingFormDirty(dirty);
     setListingErrors({});
+    setListingSubmitError(null);
     setActionError(null);
     setStatusMessage(null);
   }
@@ -323,33 +448,169 @@ export function ArtisanCabinetDashboard() {
     if (!canEditOrSubmit(listing.state)) return;
     editorTriggerRef.current = event.currentTarget;
     setEditor({ kind: "edit", listingId: listing.id });
-    setListingForm({
-      type: listing.listing_type,
-      title: listing.title,
-      categorySlug:
-        listing.category_slug && isArtisanCategorySlug(listing.category_slug)
-          ? listing.category_slug
-          : "",
-      description: listing.description,
-      priceUah: listing.price_uah !== null ? String(listing.price_uah) : "",
-      serviceFormat: listing.service_format ?? "",
-      duration: listing.duration ?? "",
-    });
+    setListingForm(getListingForm(listing));
     setListingErrors({});
+    setListingSubmitError(null);
     setActionError(null);
     setStatusMessage(null);
   }
 
   function closeEditor() {
+    if (editorKind === "create" && !savedDraft && vendorId) {
+      clearListingDraft(vendorId);
+    }
+    resetEditor();
+  }
+
+  function resetEditor() {
+    aiRequestRef.current = null;
+    setGeneratingAiMode(null);
+    setAiNote("");
+    setAiWarnings([]);
+    setAiError(null);
     setEditor(null);
     setListingForm(EMPTY_LISTING_FORM);
+    setListingFormDirty(false);
     setListingErrors({});
-    setActionError(null);
+    setListingSubmitError(null);
+    setDraftPhotoNotice(null);
+    for (const url of draftPhotoUrlsRef.current) URL.revokeObjectURL(url);
+    draftPhotoUrlsRef.current.clear();
+    setDraftPhotos([]);
+  }
+
+  function addDraftPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    const additions: DraftPhoto[] = [];
+    let notice: string | null = null;
+    for (const file of files) {
+      if (
+        uploadedDraftPhotoCount + draftPhotos.length + additions.length >=
+        draftPhotoLimit
+      ) {
+        notice ??= `Максимум фото для цієї позиції: ${draftPhotoLimit}.`;
+        break;
+      }
+      if (
+        !DRAFT_PHOTO_ACCEPT.split(",").includes(file.type) ||
+        !DRAFT_PHOTO_EXTENSION.test(file.name)
+      ) {
+        notice ??= `«${file.name}»: оберіть фото у форматі JPEG, PNG, WebP, HEIC або HEIF.`;
+        continue;
+      }
+      if (file.size > MAX_PREVIEW_BYTES) {
+        notice ??= `«${file.name}»: ${tooLargeMessage(MAX_PREVIEW_BYTES)}`;
+        continue;
+      }
+      const url = URL.createObjectURL(file);
+      draftPhotoUrlsRef.current.add(url);
+      additions.push({ file, url });
+    }
+    setDraftPhotoNotice(notice);
+    setDraftPhotos((current) => [...current, ...additions]);
+  }
+
+  function removeDraftPhoto(url: string) {
+    if (draftPhotoUrlsRef.current.delete(url)) URL.revokeObjectURL(url);
+    setDraftPhotos((current) => current.filter((photo) => photo.url !== url));
+    setDraftPhotoNotice(null);
+  }
+
+  async function handleGenerateAi(mode: AiMode) {
+    if (!aiDraftEnabled || !editor || aiRequestRef.current || isSavingListing) {
+      return;
+    }
+    if (
+      mode === "draft"
+        ? editor.kind !== "create" || !canGenerateDraft
+        : !canImproveDescription
+    ) {
+      return;
+    }
+
+    const request = Symbol();
+    aiRequestRef.current = request;
+    setGeneratingAiMode(mode);
+    setAiError(null);
+
+    try {
+      const draft = await generateArtisanAiDraft(
+        mode === "draft"
+          ? {
+              mode,
+              note: aiNote,
+              files: draftPhotos.slice(0, 3).map((photo) => photo.file),
+              currentType: listingForm.type,
+            }
+          : {
+              mode,
+              currentTitle: listingForm.title,
+              currentDescription: listingForm.description,
+              currentType: listingForm.type,
+            },
+      );
+      // The artisan can cancel the editor while the request is in flight.
+      if (aiRequestRef.current !== request) return;
+
+      if (mode === "improve_description") {
+        updateListingField("description", draft.description);
+      } else {
+        setListingForm((current) => ({
+          ...current,
+          type: draft.listing_type,
+          title: draft.title,
+          description: draft.description,
+          categorySlug:
+            draft.category_slug && isArtisanCategorySlug(draft.category_slug)
+              ? draft.category_slug
+              : current.categorySlug,
+          priceUah:
+            draft.price_uah !== null
+              ? String(draft.price_uah)
+              : current.priceUah,
+          // The draft API does not suggest a duration; keep the artisan's entry.
+          serviceFormat:
+            draft.listing_type === "service"
+              ? (draft.service_format ?? current.serviceFormat)
+              : current.serviceFormat,
+        }));
+        setListingFormDirty(true);
+        setListingErrors({});
+      }
+      setAiWarnings(draft.compliance_warnings);
+    } catch (error) {
+      if (aiRequestRef.current !== request) return;
+      setAiError({
+        mode,
+        message:
+          error instanceof ArtisanApiError
+            ? error.message
+            : "Не вдалося отримати підказку. Спробуйте ще раз.",
+      });
+      if (
+        error instanceof ArtisanApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        setViewState("unauthenticated");
+      }
+    } finally {
+      if (aiRequestRef.current === request) {
+        aiRequestRef.current = null;
+        setGeneratingAiMode(null);
+      }
+    }
   }
 
   async function handleListingSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setActionError(null);
+    if (!editor || isSavingListing || aiRequestRef.current) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const submitIntent =
+      submitter instanceof HTMLButtonElement && submitter.value === "draft"
+        ? "draft"
+        : "submit";
+    setListingSubmitError(null);
     setStatusMessage(null);
 
     const parsed = artisanListingSchema.safeParse({
@@ -383,7 +644,7 @@ export function ArtisanCabinetDashboard() {
     setIsSavingListing(true);
 
     try {
-      if (editor?.kind === "edit") {
+      if (editor.kind === "edit") {
         const updated = await updateArtisanListing(
           editor.listingId,
           parsed.data,
@@ -391,25 +652,81 @@ export function ArtisanCabinetDashboard() {
         setListings((current) => replaceListing(current, updated));
         setStatusMessage("Зміни у чернетці збережено.");
       } else {
-        const created = await createArtisanListing(parsed.data);
-        setListings((current) => [created, ...current]);
-        if (mediaUpload.enabled) {
-          // Next step for a new draft is photos: move focus there instead of
-          // returning it to the button that opened the form.
-          editorTriggerRef.current = null;
-          setPhotosPanel({ listingId: created.id, justCreated: true });
-          setStatusMessage(
-            "Чернетку створено. Додайте фото, а коли позиція буде готова — надішліть її на модерацію.",
-          );
+        let listingId: string;
+        if (savedDraft) {
+          listingId = savedDraft.listingId;
+          if (savedDraft.form !== listingForm) {
+            const updated = await updateArtisanListing(listingId, parsed.data);
+            setListings((current) => replaceListing(current, updated));
+            setEditor({
+              kind: "create",
+              savedDraft: { listingId, form: listingForm },
+            });
+          }
         } else {
-          setStatusMessage(
-            "Чернетку створено. Коли позиція буде готова, надішліть її на модерацію.",
-          );
+          const created = await createArtisanListing(parsed.data);
+          listingId = created.id;
+          setListings((current) => [created, ...current]);
+          setFilter("all");
+          if (vendorId) {
+            saveArtisanPrefs(vendorId, {
+              type: parsed.data.type,
+              categorySlug: parsed.data.categorySlug,
+              serviceFormat:
+                parsed.data.type === "service"
+                  ? (parsed.data.serviceFormat ?? "")
+                  : "",
+              duration:
+                parsed.data.type === "service"
+                  ? (parsed.data.duration ?? "")
+                  : "",
+            });
+            clearListingDraft(vendorId);
+          }
+          setEditor({
+            kind: "create",
+            savedDraft: { listingId, form: listingForm },
+          });
+        }
+
+        for (const photo of draftPhotos) {
+          try {
+            const file = await fitPhotoToLimit(
+              photo.file,
+              mediaUpload.max_bytes,
+            );
+            if (!file) throw new Error(tooLargeMessage(mediaUpload.max_bytes));
+            const added = await uploadArtisanListingMedia(listingId, file);
+            updatePhotos(listingId, (media) => [...media, added]);
+            removeDraftPhoto(photo.url);
+          } catch (error) {
+            const reason = error instanceof Error ? ` ${error.message}` : "";
+            setListingSubmitError(
+              `Чернетку збережено, але не вдалося додати фото «${photo.file.name}».${reason} Спробуйте ще раз або приберіть це фото.`,
+            );
+            return;
+          }
+        }
+
+        if (submitIntent === "submit") {
+          try {
+            const submitted = await submitArtisanListing(listingId);
+            setListings((current) => replaceListing(current, submitted));
+            setStatusMessage("Позицію створено та надіслано на модерацію.");
+          } catch (error) {
+            const reason =
+              error instanceof ArtisanApiError ? ` ${error.message}` : "";
+            setListingSubmitError(
+              `Чернетку збережено, але не вдалося надіслати її на модерацію.${reason} Спробуйте ще раз.`,
+            );
+            return;
+          }
+        } else {
+          setStatusMessage("Позицію збережено як чернетку.");
         }
       }
       setFilter("all");
-      setEditor(null);
-      setListingForm(EMPTY_LISTING_FORM);
+      resetEditor();
     } catch (error) {
       if (
         error instanceof ArtisanApiError &&
@@ -417,9 +734,9 @@ export function ArtisanCabinetDashboard() {
       ) {
         setViewState("unauthenticated");
       } else if (error instanceof ArtisanApiError) {
-        setActionError(error.message);
+        setListingSubmitError(error.message);
       } else {
-        setActionError("Не вдалося зберегти позицію. Спробуйте ще раз.");
+        setListingSubmitError("Не вдалося зберегти позицію. Спробуйте ще раз.");
       }
     } finally {
       setIsSavingListing(false);
@@ -434,9 +751,7 @@ export function ArtisanCabinetDashboard() {
     try {
       const updated = await submitArtisanListing(listing.id);
       setListings((current) => replaceListing(current, updated));
-      setPhotosPanel((current) =>
-        current?.listingId === updated.id ? null : current,
-      );
+      setOpenPhotosId((current) => (current === updated.id ? null : current));
       setStatusMessage(
         `Позицію «${updated.title}» надіслано на модерацію. Публікація в каталозі відбувається лише після перевірки відповідності стандартам Life-MP.`,
       );
@@ -457,11 +772,7 @@ export function ArtisanCabinetDashboard() {
   }
 
   function togglePhotos(listingId: string) {
-    setPhotosPanel((current) =>
-      current?.listingId === listingId
-        ? null
-        : { listingId, justCreated: false },
-    );
+    setOpenPhotosId((current) => (current === listingId ? null : listingId));
   }
 
   function updatePhotos(
@@ -801,6 +1112,7 @@ export function ArtisanCabinetDashboard() {
         <section
           className="artisan-cabinet__workspace"
           aria-labelledby="artisan-listings-heading"
+          hidden={editor !== null}
         >
           <div className="artisan-cabinet__workspace-heading">
             <div>
@@ -810,6 +1122,7 @@ export function ArtisanCabinetDashboard() {
             <button
               type="button"
               className="button button--primary"
+              ref={createButtonRef}
               onClick={openCreateEditor}
             >
               Додати позицію
@@ -876,7 +1189,7 @@ export function ArtisanCabinetDashboard() {
               aria-label="Позиції майстерні"
             >
               {visibleListings.map((listing) => {
-                const photosOpen = photosPanel?.listingId === listing.id;
+                const photosOpen = openPhotosId === listing.id;
 
                 return (
                   <li className="artisan-cabinet__list-item" key={listing.id}>
@@ -886,8 +1199,9 @@ export function ArtisanCabinetDashboard() {
                       isSubmitting={submittingId === listing.id}
                       photosOpen={photosOpen}
                       photosBusy={uploadingIds.includes(listing.id)}
-                      justCreated={photosOpen && photosPanel.justCreated}
+                      justCreated={false}
                       onEdit={openEditEditor}
+                      onDuplicate={duplicateListing}
                       onSubmit={handleSubmitForModeration}
                       onTogglePhotos={togglePhotos}
                       onPhotoAdded={(listingId, photo) =>
@@ -917,21 +1231,21 @@ export function ArtisanCabinetDashboard() {
             <div className="artisan-cabinet__editor-heading">
               <div>
                 <p className="artisan-cabinet__eyebrow">
-                  {editor.kind === "edit"
+                  {editor.kind === "edit" || editor.savedDraft
                     ? "Редагування чернетки"
                     : "Нова позиція"}
                 </p>
                 <h2 id="artisan-listing-editor-title">
-                  {editor.kind === "edit"
+                  {editor.kind === "edit" || editor.savedDraft
                     ? "Редагувати позицію"
-                    : "Створити чернетку виробу чи послуги"}
+                    : "Створити виріб або послугу"}
                 </h2>
               </div>
               <p>
-                Нова позиція зберігається як чернетка і не з’являється у
-                відкритому каталозі до схвалення модерацією.
+                Позиція з’явиться у відкритому каталозі лише після схвалення
+                модерацією.
                 {editor.kind === "create" && mediaUpload.enabled
-                  ? " Фото можна буде додати одразу після збереження."
+                  ? " Додайте фото тут перед збереженням."
                   : ""}
               </p>
             </div>
@@ -939,10 +1253,14 @@ export function ArtisanCabinetDashboard() {
             <form
               className="artisan-cabinet__form"
               aria-label="Форма створення або редагування позиції"
+              aria-busy={isSavingListing || undefined}
               noValidate
               onSubmit={handleListingSubmit}
             >
-              <div className="artisan-cabinet__fields">
+              <fieldset
+                className="artisan-cabinet__fields artisan-cabinet__listing-fields"
+                disabled={isSavingListing || isGeneratingAi}
+              >
                 <div className="form-group artisan-cabinet__field-full">
                   <span className="artisan-cabinet__label">Тип позиції</span>
                   <div
@@ -1137,6 +1455,25 @@ export function ArtisanCabinetDashboard() {
                             : undefined
                         }
                       />
+                      <div
+                        className="artisan-quick-chips"
+                        role="group"
+                        aria-label="Швидкий вибір тривалості"
+                      >
+                        {DURATION_CHIPS.map((duration) => (
+                          <button
+                            key={duration}
+                            type="button"
+                            className="button button--secondary button--sm"
+                            aria-pressed={listingForm.duration === duration}
+                            onClick={() =>
+                              updateListingField("duration", duration)
+                            }
+                          >
+                            {duration}
+                          </button>
+                        ))}
+                      </div>
                       {listingErrors.duration ? (
                         <p
                           id="artisan-listing-duration-error"
@@ -1150,15 +1487,39 @@ export function ArtisanCabinetDashboard() {
                 ) : null}
 
                 <div className="form-group artisan-cabinet__field-full">
-                  <label
-                    htmlFor="artisan-listing-description"
-                    className="artisan-cabinet__label"
+                  <div
+                    className={
+                      aiDraftEnabled ? "artisan-cabinet__label-row" : undefined
+                    }
                   >
-                    {listingForm.type === "service"
-                      ? "Опис послуги або програми"
-                      : "Опис виробу"}{" "}
-                    <span className="artisan-cabinet__required">*</span>
-                  </label>
+                    <label
+                      htmlFor="artisan-listing-description"
+                      className="artisan-cabinet__label"
+                    >
+                      {listingForm.type === "service"
+                        ? "Опис послуги або програми"
+                        : "Опис виробу"}{" "}
+                      <span className="artisan-cabinet__required">*</span>
+                    </label>
+                    {aiDraftEnabled ? (
+                      <button
+                        type="button"
+                        className="button button--secondary button--sm"
+                        disabled={isGeneratingAi || !canImproveDescription}
+                        aria-busy={
+                          generatingAiMode === "improve_description" ||
+                          undefined
+                        }
+                        onClick={() =>
+                          void handleGenerateAi("improve_description")
+                        }
+                      >
+                        {generatingAiMode === "improve_description"
+                          ? "Покращуємо опис..."
+                          : "Покращити опис ✨"}
+                      </button>
+                    ) : null}
+                  </div>
                   <textarea
                     id="artisan-listing-description"
                     required
@@ -1184,6 +1545,11 @@ export function ArtisanCabinetDashboard() {
                       className="artisan-cabinet__field-error"
                     >
                       {listingErrors.description}
+                    </p>
+                  ) : null}
+                  {aiError?.mode === "improve_description" ? (
+                    <p className="artisan-cabinet__field-error" role="alert">
+                      {aiError.message}
                     </p>
                   ) : null}
                 </div>
@@ -1227,7 +1593,111 @@ export function ArtisanCabinetDashboard() {
                     </p>
                   ) : null}
                 </div>
-              </div>
+                {editor.kind === "create" && mediaUpload.enabled ? (
+                  <div className="form-group artisan-cabinet__field-full artisan-draft-photos">
+                    <label
+                      htmlFor="artisan-draft-photos"
+                      className="artisan-cabinet__label"
+                    >
+                      Фото позиції
+                    </label>
+                    <input
+                      id="artisan-draft-photos"
+                      className="artisan-cabinet__control"
+                      type="file"
+                      accept={DRAFT_PHOTO_ACCEPT}
+                      multiple
+                      disabled={
+                        uploadedDraftPhotoCount + draftPhotos.length >=
+                        draftPhotoLimit
+                      }
+                      aria-describedby="artisan-draft-photos-hint"
+                      onChange={addDraftPhotos}
+                    />
+                    <p
+                      id="artisan-draft-photos-hint"
+                      className="artisan-cabinet__hint"
+                    >
+                      Фото: {uploadedDraftPhotoCount + draftPhotos.length} з{" "}
+                      {draftPhotoLimit}. Перше фото стане обкладинкою.
+                    </p>
+                    {draftPhotos.length > 0 ? (
+                      <ul
+                        className="artisan-draft-photos__previews"
+                        aria-label="Вибрані фото"
+                      >
+                        {draftPhotos.map(({ file, url }) => (
+                          <li key={url}>
+                            <img src={url} alt={file.name} />
+                            <button
+                              type="button"
+                              className="button button--secondary button--sm"
+                              aria-label={`Прибрати фото: ${file.name}`}
+                              onClick={() => removeDraftPhoto(url)}
+                            >
+                              Прибрати
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {draftPhotoNotice ? (
+                      <p className="artisan-cabinet__field-error" role="alert">
+                        {draftPhotoNotice}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {editor.kind === "create" && aiDraftEnabled ? (
+                  <div className="form-group artisan-cabinet__field-full artisan-ai-box">
+                    <label
+                      htmlFor="artisan-ai-note"
+                      className="artisan-cabinet__label"
+                    >
+                      Нотатка для ШІ-помічника{" "}
+                      {draftPhotos.length > 0 ? "(необов’язково)" : ""}
+                    </label>
+                    <div className="artisan-ai-box__row">
+                      <input
+                        id="artisan-ai-note"
+                        type="text"
+                        className="artisan-cabinet__control"
+                        placeholder="Напр.: свічка з бджолиного воску, лаванда, 200 мл, 380 грн"
+                        maxLength={600}
+                        value={aiNote}
+                        onChange={(event) => setAiNote(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === "Enter" &&
+                            !event.nativeEvent.isComposing
+                          ) {
+                            event.preventDefault();
+                            void handleGenerateAi("draft");
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="button button--secondary button--sm"
+                        disabled={
+                          isGeneratingAi || isSavingListing || !canGenerateDraft
+                        }
+                        aria-busy={generatingAiMode === "draft" || undefined}
+                        onClick={() => void handleGenerateAi("draft")}
+                      >
+                        {generatingAiMode === "draft"
+                          ? "Готуємо чернетку..."
+                          : "Заповнити картку з фото / нотатки ✨"}
+                      </button>
+                    </div>
+                    {aiError?.mode === "draft" ? (
+                      <p className="artisan-cabinet__field-error" role="alert">
+                        {aiError.message}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </fieldset>
 
               {Object.keys(listingErrors).length > 0 ? (
                 <div className="notice notice--warning" role="alert">
@@ -1235,19 +1705,49 @@ export function ArtisanCabinetDashboard() {
                 </div>
               ) : null}
 
+              {listingSubmitError ? (
+                <div className="notice notice--warning" role="alert">
+                  <p>{listingSubmitError}</p>
+                </div>
+              ) : null}
+
+              {aiWarnings.length > 0 ? (
+                <div
+                  className="notice notice--warning artisan-cabinet__ai-warnings"
+                  role="status"
+                >
+                  <p>Перед збереженням перевірте ці підказки:</p>
+                  <ul>
+                    {aiWarnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               <div className="artisan-cabinet__form-actions">
                 <button
                   type="submit"
                   className="button button--primary"
-                  disabled={isSavingListing}
-                  aria-busy={isSavingListing || undefined}
+                  disabled={isSavingListing || isGeneratingAi}
+                  value="submit"
                 >
                   {isSavingListing
                     ? "Зберігаємо..."
                     : editor.kind === "edit"
                       ? "Зберегти зміни"
-                      : "Зберегти чернетку"}
+                      : "Зберегти і надіслати на модерацію"}
                 </button>
+                {editor.kind === "create" ? (
+                  <button
+                    type="submit"
+                    className="button button--secondary"
+                    disabled={isSavingListing || isGeneratingAi}
+                    value="draft"
+                  >
+                    Зберегти як чернетку
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="button button--secondary"

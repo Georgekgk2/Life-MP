@@ -55,72 +55,61 @@ export function isArtisanCategorySlug(
 
 const HANDLE_REGEX = /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/;
 
-export const artisanRegisterSchema = z
-  .object({
-    email: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .min(1, "Вкажіть електронну пошту")
-      .max(254, "Електронна пошта занадто довга")
-      .email("Вкажіть коректну адресу електронної пошти"),
-    password: z
-      .string()
-      .min(8, "Пароль має містити щонайменше 8 символів")
-      .max(128, "Пароль занадто довгий (максимум 128 символів)"),
-    passwordConfirm: z.string().min(1, "Підтвердіть пароль"),
-    workshopName: z
-      .string()
-      .trim()
-      .min(2, "Вкажіть назву майстерні (не менше 2 символів)")
-      .max(100, "Назва майстерні занадто довга (максимум 100 символів)"),
-    displayName: z
-      .string()
-      .trim()
-      .min(2, "Вкажіть ім’я майстра (не менше 2 символів)")
-      .max(100, "Ім’я занадто довге (максимум 100 символів)"),
-    handle: z
-      .string()
-      .trim()
-      .optional()
-      .transform((value) => (value ? value.toLowerCase() : undefined))
-      .refine(
-        (value) => value === undefined || HANDLE_REGEX.test(value),
-        "Коротка адреса має містити 3–60 символів: малі латинські літери, цифри та дефіс усередині",
-      ),
-    location: z
-      .string()
-      .trim()
-      .max(120, "Назва населеного пункту занадто довга (максимум 120 символів)")
-      .optional()
-      .transform((value) => (value ? value : undefined)),
-    summary: z
-      .string()
-      .trim()
-      .max(1000, "Опис майстерні занадто довгий (максимум 1000 символів)")
-      .optional()
-      .transform((value) => (value ? value : undefined)),
-    inviteCode: z
-      .string()
-      .trim()
-      .min(3, "Вкажіть код запрошення для закритої бети")
-      .max(128, "Код запрошення занадто довгий"),
-    acceptedTerms: z.literal(true, {
-      error: "Потрібно підтвердити правила спільноти майстрів Life-MP",
-    }),
-    acceptedPrivacy: z.literal(true, {
-      error: "Потрібно надати згоду на обробку персональних даних",
-    }),
-  })
-  .superRefine((data, ctx) => {
-    if (data.password !== data.passwordConfirm) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Паролі не збігаються",
-        path: ["passwordConfirm"],
-      });
-    }
-  });
+export const artisanRegisterSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Вкажіть електронну пошту")
+    .max(254, "Електронна пошта занадто довга")
+    .email("Вкажіть коректну адресу електронної пошти"),
+  password: z
+    .string()
+    .min(8, "Пароль має містити щонайменше 8 символів")
+    .max(128, "Пароль занадто довгий (максимум 128 символів)"),
+  workshopName: z
+    .string()
+    .trim()
+    .min(2, "Вкажіть назву майстерні (не менше 2 символів)")
+    .max(100, "Назва майстерні занадто довга (максимум 100 символів)"),
+  displayName: z
+    .string()
+    .trim()
+    .min(2, "Вкажіть ім’я майстра (не менше 2 символів)")
+    .max(100, "Ім’я занадто довге (максимум 100 символів)"),
+  handle: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value.toLowerCase() : undefined))
+    .refine(
+      (value) => value === undefined || HANDLE_REGEX.test(value),
+      "Коротка адреса має містити 3–60 символів: малі латинські літери, цифри та дефіс усередині",
+    ),
+  location: z
+    .string()
+    .trim()
+    .max(120, "Назва населеного пункту занадто довга (максимум 120 символів)")
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  summary: z
+    .string()
+    .trim()
+    .max(1000, "Опис майстерні занадто довгий (максимум 1000 символів)")
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  inviteCode: z
+    .string()
+    .trim()
+    .min(3, "Вкажіть код запрошення для закритої бети")
+    .max(128, "Код запрошення занадто довгий"),
+  acceptedTerms: z.literal(true, {
+    error: "Потрібно підтвердити правила спільноти майстрів Life-MP",
+  }),
+  acceptedPrivacy: z.literal(true, {
+    error: "Потрібно надати згоду на обробку персональних даних",
+  }),
+});
 
 export type ArtisanRegisterInput = z.infer<typeof artisanRegisterSchema>;
 

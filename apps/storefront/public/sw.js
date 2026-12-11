@@ -57,6 +57,7 @@ self.addEventListener("fetch", (event) => {
     !url.protocol.startsWith("http") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/admin/") ||
+    url.pathname === "/artisan" ||
     url.pathname.startsWith("/artisan/") ||
     url.pathname === "/team" ||
     url.pathname.startsWith("/team/") ||

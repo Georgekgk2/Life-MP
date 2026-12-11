@@ -61,6 +61,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/artisan/") ||
     url.pathname === "/team" ||
     url.pathname.startsWith("/team/") ||
+    url.pathname.startsWith("/showcase/api/") ||
     url.pathname.includes("webpack-hmr")
   ) {
     return;

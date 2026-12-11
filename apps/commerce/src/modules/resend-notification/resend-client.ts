@@ -10,6 +10,7 @@ export type ResendEmail = {
   subject: string;
   html: string;
   text: string;
+  replyTo?: string | undefined;
   idempotencyKey?: string | undefined;
 };
 
@@ -49,6 +50,7 @@ export async function sendResendEmail(
         subject: email.subject,
         html: email.html,
         text: email.text,
+        ...(email.replyTo ? { reply_to: email.replyTo } : {}),
       }),
       redirect: "error",
       signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),

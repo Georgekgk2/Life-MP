@@ -158,7 +158,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-8c2debc)**  | Сповіщення команди email про нову подачу (лістинг/заявка, `STAFF_NOTIFY_EMAIL`)  | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7248862)**  | Швидка 4-польна реєстрація, фото в формі створення, «Дублювати» та Gemini AI     | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-6dffd87)**  | 12 категорій, варіанти товарів із цінами, мультивибір форматів і учасники послуг | **Closed / Runtime-Verified (2026-12-11)**         |
-| **Scoped Demo Update (DEMO-UPDATE-a67750e)**  | Редагування/видалення карток, абзаци в описі та варіанти цін для послуг          | **Authorized Candidate / Pending Promotion**       |
+| **Scoped Demo Update (DEMO-UPDATE-a67750e)**  | Редагування/видалення карток, абзаци в описі та варіанти цін для послуг          | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

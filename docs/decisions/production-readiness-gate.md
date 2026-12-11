@@ -483,7 +483,7 @@ Public infrastructure accessibility не є application, legal, financial або
 ### DEMO-UPDATE-a67750e — редагування й видалення карток, абзаци та варіанти цін для послуг
 
 - **Дата запису:** 2026-12-11.
-- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Статус:** `CLOSED / RUNTIME-VERIFIED / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
 - **Ціль та межі:** редагування схвалених карток із поверненням на модерацію, видалення карток, збереження абзаців в описі, `price_variants` для послуг (PR #167). Нових міграцій та env-змінних немає.
 - **Незмінний release candidate:** merged source commit `a67750ed43482bbdea5162736a040f1bf360769a` (PR #167), [Release Container Images run 48843235751](https://github.com/Georgekgk2/Life-MP/actions/runs/48843235751), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`.
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:d6a90968e4c9ac37bac784a772c7a12b7d291228cdbbb937da763c291157f945`;

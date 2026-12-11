@@ -19,10 +19,12 @@ import {
 import {
   applyPublicIntakeCors,
   publicArtisanIntakeRateLimiter,
+  showcaseInquiryRateLimiter,
   vendorAuthLoginRateLimiter,
   vendorAuthRegistrationRateLimiter,
   vendorMarketplaceRegistrationRateLimiter,
 } from "../modules/marketplace/public-intake-middleware.js";
+import { isShowcaseEnabled } from "../modules/resend-notification/config.js";
 import type { AuthenticatedReq } from "../types/service-types.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
 import { validateBetaInviteCode } from "./vendor/marketplace/register/route.js";
@@ -293,6 +295,21 @@ export default defineMiddlewares({
           }
           next();
         },
+      ],
+    },
+    {
+      matcher: "/public/showcase/*",
+      middlewares: [
+        (
+          _req: MedusaRequest,
+          res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
+          if (isShowcaseEnabled()) return next();
+          res.status(404).json({ type: "not_found", message: "Not found." });
+        },
+        // Counts POST requests only, so browsing the showcase is not limited.
+        showcaseInquiryRateLimiter.middleware,
       ],
     },
     {

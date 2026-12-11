@@ -45,6 +45,11 @@ export function readInviteCode(env: Env = process.env): string | null {
   return readEnv(env, "ARTISAN_BETA_INVITE_CODE");
 }
 
+/** Public showcase of approved listings. Off unless exactly "true". */
+export function isShowcaseEnabled(env: Env = process.env): boolean {
+  return env["SHOWCASE_ENABLED"] === "true";
+}
+
 /** Team mailbox that receives "new submission" alerts. Optional. */
 export function readStaffNotifyEmail(env: Env = process.env): string | null {
   const raw = readEnv(env, "STAFF_NOTIFY_EMAIL");

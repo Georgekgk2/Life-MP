@@ -10,6 +10,8 @@ import {
 } from "@/components";
 import { events, people, stories } from "@/fixtures";
 import { getCatalogSnapshot } from "@/catalog/server";
+import { getShowcaseListings, isShowcaseEnabled } from "@/showcase/server";
+import { ShowcaseArtisanView } from "@/showcase/views";
 
 type PersonPageProps = Readonly<{
   params: Promise<{
@@ -25,6 +27,12 @@ export async function generateMetadata({
   params,
 }: PersonPageProps): Promise<Metadata> {
   const { slug } = await params;
+  if (isShowcaseEnabled()) {
+    const artisan = (await getShowcaseListings())?.find(
+      (listing) => listing.artisan.handle === slug,
+    )?.artisan;
+    return { title: artisan?.name ?? "Майстри" };
+  }
   const person = people.find((entry) => entry.slug === slug);
 
   if (!person) {
@@ -39,6 +47,8 @@ export async function generateMetadata({
 
 export default async function PersonPage({ params }: PersonPageProps) {
   const { slug } = await params;
+  if (isShowcaseEnabled()) return <ShowcaseArtisanView handle={slug} />;
+
   const person = people.find((entry) => entry.slug === slug);
 
   if (!person) {

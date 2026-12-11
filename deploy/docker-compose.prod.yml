@@ -118,6 +118,7 @@ services:
       STAFF_NOTIFY_EMAIL: ${STAFF_NOTIFY_EMAIL:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
+      SHOWCASE_ENABLED: ${SHOWCASE_ENABLED:-false}
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
     ports:
@@ -172,6 +173,7 @@ services:
       ALLOW_PUBLIC_DEMO_CATALOG: "true"
       ALLOW_SYNTHETIC_CATALOG: "false"
       TEAM_PORTAL_ENABLED: ${TEAM_PORTAL_ENABLED:-false}
+      SHOWCASE_ENABLED: ${SHOWCASE_ENABLED:-false}
     ports:
       - "127.0.0.1:${HOST_STOREFRONT_PORT:-3100}:3000"
     depends_on:

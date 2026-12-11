@@ -2,14 +2,21 @@ import type { Metadata } from "next";
 
 import { PersonCard, SectionHeading } from "@/components";
 import { people } from "@/fixtures";
+import { isShowcaseEnabled } from "@/showcase/server";
+import { ShowcasePeople } from "@/showcase/views";
 
-export const metadata: Metadata = {
-  title: "Люди спільноти",
-  description:
-    "Знайомство з людьми Life-MP та темами, якими вони діляться у демонстраційному прототипі.",
-};
+export function generateMetadata(): Metadata {
+  if (isShowcaseEnabled()) return { title: "Майстри" };
+  return {
+    title: "Люди спільноти",
+    description:
+      "Знайомство з людьми Life-MP та темами, якими вони діляться у демонстраційному прототипі.",
+  };
+}
 
 export default function PeoplePage() {
+  if (isShowcaseEnabled()) return <ShowcasePeople />;
+
   return (
     <>
       <section className="page-section page-section--spacious">

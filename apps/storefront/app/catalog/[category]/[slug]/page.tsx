@@ -12,6 +12,8 @@ import {
 } from "@/components";
 import { getProductReviews } from "@/reviews/server";
 import { getCatalogSnapshot } from "@/catalog/server";
+import { getShowcaseListings, isShowcaseEnabled } from "@/showcase/server";
+import { ShowcaseListingView } from "@/showcase/views";
 import { people, products as fixtureProducts } from "@/fixtures";
 import { formatHryvnia } from "@/formatters";
 
@@ -39,6 +41,15 @@ export async function generateMetadata({
   params,
 }: ProductDetailPageProps): Promise<Metadata> {
   const { category: categorySlug, slug: productSlug } = await params;
+  if (isShowcaseEnabled()) {
+    const listing = (await getShowcaseListings())?.find(
+      ({ id }) => id === productSlug,
+    );
+    return {
+      title: listing?.title ?? "Позицію не знайдено",
+      description: listing?.description.slice(0, 160),
+    };
+  }
   const catalogResult = await getCatalogSnapshot();
 
   if (catalogResult.kind === "unavailable") {
@@ -68,6 +79,10 @@ export default async function ProductDetailPage({
   params,
 }: ProductDetailPageProps) {
   const { category: categorySlug, slug: productSlug } = await params;
+  if (isShowcaseEnabled()) {
+    return <ShowcaseListingView category={categorySlug} id={productSlug} />;
+  }
+
   const catalogResult = await getCatalogSnapshot();
 
   if (catalogResult.kind === "unavailable") {

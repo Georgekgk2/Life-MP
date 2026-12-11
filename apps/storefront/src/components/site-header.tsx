@@ -19,7 +19,16 @@ const primaryNavigation: readonly NavigationItem[] = [
   { href: "/charity", label: "Підтримка" },
 ];
 
-export function SiteHeader() {
+const showcaseNavigation: readonly NavigationItem[] = [
+  { href: "/catalog", label: "Каталог" },
+  { href: "/people", label: "Майстри" },
+  { href: "/artisan/login", label: "Кабінет майстра" },
+];
+
+/** In showcase mode the demo-only tools (search, saved, cart) are hidden. */
+export function SiteHeader({
+  showcase = false,
+}: Readonly<{ showcase?: boolean }>) {
   const { count, isHydrated: isSavedHydrated } = useSaved();
   const { totalItems, isHydrated: isCartHydrated, toggleCart } = useCart();
   const [mounted, setMounted] = useState(false);
@@ -31,7 +40,7 @@ export function SiteHeader() {
     setMounted(true);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if (!showcase && (e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setIsSearchOpen((prev) => !prev);
       }
@@ -39,7 +48,7 @@ export function SiteHeader() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [showcase]);
 
   const savedCount = mounted && isSavedHydrated ? count : 0;
   const cartCount = mounted && isCartHydrated ? totalItems : 0;
@@ -62,7 +71,9 @@ export function SiteHeader() {
               Л
             </span>
             <span>Life-MP</span>
-            <span className="site-brand__descriptor">демо</span>
+            <span className="site-brand__descriptor">
+              {showcase ? "бета" : "демо"}
+            </span>
           </Link>
 
           <nav
@@ -71,29 +82,33 @@ export function SiteHeader() {
             className={`site-navigation${isMenuOpen ? " site-navigation--open" : ""}`}
           >
             <ul className="site-navigation__list">
-              {primaryNavigation.map(({ href, label }) => (
-                <li key={href}>
-                  <Link
-                    className="site-navigation__link"
-                    href={href}
-                    onClick={closeMenu}
-                  >
-                    {label}
-                  </Link>
-                </li>
-              ))}
+              {(showcase ? showcaseNavigation : primaryNavigation).map(
+                ({ href, label }) => (
+                  <li key={href}>
+                    <Link
+                      className="site-navigation__link"
+                      href={href}
+                      onClick={closeMenu}
+                    >
+                      {label}
+                    </Link>
+                  </li>
+                ),
+              )}
             </ul>
             <div className="site-navigation__mobile-actions">
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => {
-                  closeMenu();
-                  setShowProfileNotice(true);
-                }}
-              >
-                Особистий кабінет
-              </button>
+              {showcase ? null : (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => {
+                    closeMenu();
+                    setShowProfileNotice(true);
+                  }}
+                >
+                  Особистий кабінет
+                </button>
+              )}
               <Link
                 className="button button--primary"
                 href="/join-as-artisan"
@@ -105,55 +120,65 @@ export function SiteHeader() {
           </nav>
 
           <div className="site-header__actions">
-            <button
-              type="button"
-              onClick={() => setIsSearchOpen(true)}
-              className="site-header__action site-header__search-btn"
-              aria-label="Швидкий пошук (Cmd+K)"
-            >
-              <span aria-hidden="true">⌕</span>
-              <span className="site-header__action-label">Пошук</span>
-            </button>
-            <Link
-              href="/saved"
-              className="site-header__action site-header__saved-link"
-              aria-label={
-                savedCount > 0
-                  ? `Збережені товари: ${savedCount}`
-                  : "Збережені товари"
-              }
-            >
-              <span aria-hidden="true">♡</span>
-              <span className="site-header__action-label">Збережене</span>
-              {savedCount > 0 && (
-                <span className="site-header__saved-badge" aria-hidden="true">
-                  {savedCount}
-                </span>
-              )}
-            </Link>
-            <button
-              type="button"
-              onClick={toggleCart}
-              className="site-header__action site-header__cart-btn"
-              aria-label={cartCount > 0 ? `Кошик: ${cartCount}` : "Кошик"}
-            >
-              <span aria-hidden="true">🧺</span>
-              <span className="site-header__action-label">Кошик</span>
-              {cartCount > 0 && (
-                <span className="site-header__saved-badge" aria-hidden="true">
-                  {cartCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              className="site-header__action site-header__profile-link"
-              aria-label="Особистий кабінет покупця (у розробці)"
-              onClick={() => setShowProfileNotice((prev) => !prev)}
-            >
-              <span aria-hidden="true">◯</span>
-              <span className="site-header__action-label">Профіль</span>
-            </button>
+            {showcase ? null : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(true)}
+                  className="site-header__action site-header__search-btn"
+                  aria-label="Швидкий пошук (Cmd+K)"
+                >
+                  <span aria-hidden="true">⌕</span>
+                  <span className="site-header__action-label">Пошук</span>
+                </button>
+                <Link
+                  href="/saved"
+                  className="site-header__action site-header__saved-link"
+                  aria-label={
+                    savedCount > 0
+                      ? `Збережені товари: ${savedCount}`
+                      : "Збережені товари"
+                  }
+                >
+                  <span aria-hidden="true">♡</span>
+                  <span className="site-header__action-label">Збережене</span>
+                  {savedCount > 0 && (
+                    <span
+                      className="site-header__saved-badge"
+                      aria-hidden="true"
+                    >
+                      {savedCount}
+                    </span>
+                  )}
+                </Link>
+                <button
+                  type="button"
+                  onClick={toggleCart}
+                  className="site-header__action site-header__cart-btn"
+                  aria-label={cartCount > 0 ? `Кошик: ${cartCount}` : "Кошик"}
+                >
+                  <span aria-hidden="true">🧺</span>
+                  <span className="site-header__action-label">Кошик</span>
+                  {cartCount > 0 && (
+                    <span
+                      className="site-header__saved-badge"
+                      aria-hidden="true"
+                    >
+                      {cartCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="site-header__action site-header__profile-link"
+                  aria-label="Особистий кабінет покупця (у розробці)"
+                  onClick={() => setShowProfileNotice((prev) => !prev)}
+                >
+                  <span aria-hidden="true">◯</span>
+                  <span className="site-header__action-label">Профіль</span>
+                </button>
+              </>
+            )}
             <Link
               href="/join-as-artisan"
               className="button button--primary button--sm site-header__artisan-btn"

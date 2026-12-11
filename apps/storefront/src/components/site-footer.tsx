@@ -16,7 +16,20 @@ const footerNavigation: readonly NavigationItem[] = [
   { href: "/artisan/login", label: "Вхід для майстрів" },
 ];
 
-export function SiteFooter() {
+const showcaseFooterPaths = [
+  "/catalog",
+  "/people",
+  "/artisan/register",
+  "/artisan/login",
+];
+
+export function SiteFooter({
+  showcase = false,
+}: Readonly<{ showcase?: boolean }>) {
+  const navigation = showcase
+    ? footerNavigation.filter(({ href }) => showcaseFooterPaths.includes(href))
+    : footerNavigation;
+
   return (
     <footer className="site-footer">
       <div className="site-footer__inner">
@@ -30,10 +43,14 @@ export function SiteFooter() {
               Л
             </span>
             <span>Life-MP</span>
-            <span className="site-brand__descriptor">демо</span>
+            <span className="site-brand__descriptor">
+              {showcase ? "бета" : "демо"}
+            </span>
           </Link>
           <p className="site-footer__description">
-            Демонстраційна вітрина локальних виробів, майстрів та історій.
+            {showcase
+              ? "Вироби та послуги українських майстрів."
+              : "Демонстраційна вітрина локальних виробів, майстрів та історій."}
           </p>
         </div>
         <nav
@@ -42,7 +59,7 @@ export function SiteFooter() {
         >
           <p className="site-footer__heading">Розділи</p>
           <ul className="site-footer__list">
-            {footerNavigation.map(({ href, label }) => (
+            {navigation.map(({ href, label }) => (
               <li key={href}>
                 <Link className="site-footer__link" href={href}>
                   {label}
@@ -52,8 +69,9 @@ export function SiteFooter() {
           </ul>
         </nav>
         <p className="site-footer__legal">
-          Демо-режим: оплату та доставку не виконують; персональні дані
-          обробляються лише за окремою згодою в анкеті майстра.
+          {showcase
+            ? "Бета-режим: ЛАЙФ не приймає оплату. Про оплату й доставку ви домовляєтеся з майстром напряму."
+            : "Демо-режим: оплату та доставку не виконують; персональні дані обробляються лише за окремою згодою в анкеті майстра."}
         </p>
       </div>
     </footer>

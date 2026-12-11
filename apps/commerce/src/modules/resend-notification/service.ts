@@ -6,7 +6,11 @@ import {
   AbstractNotificationProviderService,
   MedusaError,
 } from "@medusajs/framework/utils";
-import { readArtisanEmailConfig, readInviteCode } from "./config.js";
+import {
+  isShowcaseEnabled,
+  readArtisanEmailConfig,
+  readInviteCode,
+} from "./config.js";
 import { sendResendEmail } from "./resend-client.js";
 import { isArtisanEmailTemplate, renderArtisanEmail } from "./templates.js";
 
@@ -46,6 +50,7 @@ export class ResendNotificationProviderService extends AbstractNotificationProvi
       ...renderArtisanEmail(notification.template, notification.data ?? {}, {
         storefrontUrl: config.storefrontUrl,
         inviteCode: readInviteCode(),
+        showcaseEnabled: isShowcaseEnabled(),
       }),
       idempotencyKey: idempotencyKey ?? undefined,
     });

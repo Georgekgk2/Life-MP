@@ -6,6 +6,10 @@ import { useRouter } from "next/navigation";
 
 import { ArtisanApiError, registerArtisan } from "@/lib/artisan-api";
 import {
+  focusFirstInvalidField,
+  VALIDATION_SUMMARY_MESSAGE,
+} from "@/lib/form-validation-scroll";
+import {
   artisanRegisterSchema,
   type ArtisanRegisterInput,
 } from "@/schema/artisan-cabinet";
@@ -17,7 +21,6 @@ type RegisterFormState = {
   passwordConfirm: string;
   workshopName: string;
   displayName: string;
-  handle: string;
   location: string;
   summary: string;
   acceptedTerms: boolean;
@@ -26,6 +29,19 @@ type RegisterFormState = {
 
 type RegisterFormErrors = Partial<Record<keyof RegisterFormState, string>>;
 
+const REGISTER_FIELD_ORDER = [
+  { field: "inviteCode", id: "artisan-register-invite-code" },
+  { field: "email", id: "artisan-reg-email" },
+  { field: "password", id: "artisan-reg-password" },
+  { field: "passwordConfirm", id: "artisan-reg-password-confirm" },
+  { field: "workshopName", id: "artisan-reg-workshop" },
+  { field: "displayName", id: "artisan-reg-display-name" },
+  { field: "location", id: "artisan-reg-location" },
+  { field: "summary", id: "artisan-reg-summary" },
+  { field: "acceptedTerms", id: "artisan-reg-terms" },
+  { field: "acceptedPrivacy", id: "artisan-reg-privacy" },
+] as const;
+
 const INITIAL_STATE: RegisterFormState = {
   inviteCode: "",
   email: "",
@@ -33,7 +49,6 @@ const INITIAL_STATE: RegisterFormState = {
   passwordConfirm: "",
   workshopName: "",
   displayName: "",
-  handle: "",
   location: "",
   summary: "",
   acceptedTerms: false,
@@ -64,6 +79,9 @@ export function ArtisanRegisterForm() {
     if (field === "email") {
       pendingRegistrationRef.current = null;
     }
+    if (submitError === VALIDATION_SUMMARY_MESSAGE) {
+      setSubmitError(null);
+    }
     setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => {
       if (!current[field]) return current;
@@ -87,6 +105,12 @@ export function ArtisanRegisterForm() {
         }
       }
       setErrors(nextErrors);
+      setSubmitError(VALIDATION_SUMMARY_MESSAGE);
+      focusFirstInvalidField(
+        event.currentTarget,
+        nextErrors,
+        REGISTER_FIELD_ORDER,
+      );
       return;
     }
 
@@ -176,6 +200,14 @@ export function ArtisanRegisterForm() {
                       : "artisan-register-invite-code-hint"
                   }
                 />
+                {errors.inviteCode ? (
+                  <p
+                    id="artisan-register-invite-code-error"
+                    className="artisan-cabinet__field-error"
+                  >
+                    {errors.inviteCode}
+                  </p>
+                ) : null}
                 <p
                   id="artisan-register-invite-code-hint"
                   className="artisan-cabinet__hint"
@@ -187,14 +219,6 @@ export function ArtisanRegisterForm() {
                   </Link>
                   .
                 </p>
-                {errors.inviteCode ? (
-                  <p
-                    id="artisan-register-invite-code-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.inviteCode}
-                  </p>
-                ) : null}
               </div>
 
               <div className="form-group artisan-auth__full">
@@ -365,45 +389,6 @@ export function ArtisanRegisterForm() {
                     className="artisan-cabinet__field-error"
                   >
                     {errors.displayName}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="form-group">
-                <label
-                  htmlFor="artisan-reg-handle"
-                  className="artisan-cabinet__label"
-                >
-                  Коротка адреса майстерні (необов’язково)
-                </label>
-                <input
-                  id="artisan-reg-handle"
-                  type="text"
-                  maxLength={60}
-                  className="artisan-cabinet__control"
-                  placeholder="hlyna-ta-svitlo"
-                  value={form.handle}
-                  onChange={(e) => updateField("handle", e.target.value)}
-                  aria-invalid={errors.handle ? "true" : undefined}
-                  aria-describedby={
-                    errors.handle
-                      ? "artisan-reg-handle-error"
-                      : "artisan-reg-handle-hint"
-                  }
-                />
-                <p
-                  id="artisan-reg-handle-hint"
-                  className="artisan-cabinet__hint"
-                >
-                  Латинські малі літери, цифри та дефіс. Якщо не вказати —
-                  створиться автоматично.
-                </p>
-                {errors.handle ? (
-                  <p
-                    id="artisan-reg-handle-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.handle}
                   </p>
                 ) : null}
               </div>

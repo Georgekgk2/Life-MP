@@ -4034,12 +4034,17 @@
 
   .artisan-cabinet__control[aria-invalid="true"] {
     border-color: var(--color-danger);
+    border-width: 2px;
+    background-color: rgb(165 59 53 / 6%);
+    box-shadow: 0 0 0 3px rgb(165 59 53 / 14%);
   }
 
   .artisan-cabinet__field-error {
-    margin-top: var(--space-1);
+    margin-top: var(--space-2);
     color: var(--color-danger);
     font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: var(--leading-snug);
   }
 
   .artisan-cabinet__checkbox {

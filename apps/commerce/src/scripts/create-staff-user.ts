@@ -2,7 +2,10 @@ import type { ExecArgs } from "@medusajs/framework/types";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import { createUsersWorkflow } from "@medusajs/core-flows";
 import { z } from "zod";
-import { MARKETPLACE_MODULE, staffRoles } from "../modules/marketplace/constants";
+import {
+  MARKETPLACE_MODULE,
+  staffRoles,
+} from "../modules/marketplace/constants";
 
 /**
  * Creates one staff account for moderation. Run with `medusa exec`:
@@ -91,21 +94,16 @@ export default async function createStaffUser({ container }: ExecArgs) {
   }
   const { email, role } = env.data;
 
-  const authService = container.resolve(
-    Modules.AUTH,
-  ) as unknown as AuthService;
-  const userService = container.resolve(
-    Modules.USER,
-  ) as unknown as UserService;
+  const authService = container.resolve(Modules.AUTH) as unknown as AuthService;
+  const userService = container.resolve(Modules.USER) as unknown as UserService;
 
   const [existingUser] = await userService.listUsers({ email });
   const [providerIdentity] = await authService.listProviderIdentities(
     { entity_id: email, provider: PROVIDER },
     { relations: ["auth_identity"] },
   );
-  const linkedUserId = providerIdentity?.auth_identity?.app_metadata?.[
-    "user_id"
-  ];
+  const linkedUserId =
+    providerIdentity?.auth_identity?.app_metadata?.["user_id"];
   // An identity that belongs to an artisan, or that someone else registered
   // with a password we do not know, must never become a staff login.
   if (providerIdentity && (!existingUser || linkedUserId !== existingUser.id)) {

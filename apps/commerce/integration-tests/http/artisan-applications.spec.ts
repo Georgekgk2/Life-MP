@@ -410,7 +410,9 @@ medusaIntegrationTestRunner({
         const marketplaceService = getContainer().resolve(
           MARKETPLACE_MODULE,
         ) as {
-          createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
+          createAuditEvents: (
+            data: Record<string, unknown>,
+          ) => Promise<unknown>;
           listArtisanApplications: (
             filters: Record<string, unknown>,
           ) => Promise<Array<{ id: string; email: string }>>;

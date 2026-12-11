@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils";
+import { resendNotificationModules } from "./src/modules/resend-notification/config.js";
 
 export const MARKETPLACE_MODULE = "marketplace";
 
@@ -71,5 +72,6 @@ export default defineConfig({
     {
       resolve: "./src/modules/marketplace",
     },
+    ...resendNotificationModules(),
   ],
 });

@@ -53,7 +53,7 @@ export function enforceProductionAdminPathPolicy(
   if (
     isLocalRuntime() ||
     isProductionAdminPathAllowed(
-      req.originalUrl,
+      req.originalUrl || req.url,
       isArtisanCabinetClosedBetaMode(),
     )
   ) {
@@ -71,7 +71,7 @@ export function enforceProductionAuthPathPolicy(
     isLocalRuntime() ||
     isProductionAuthRequestAllowed(
       req.method,
-      req.originalUrl,
+      req.originalUrl || req.url,
       isArtisanCabinetClosedBetaMode(),
     )
   ) {
@@ -83,10 +83,11 @@ export function enforceProductionAuthPathPolicy(
 /** Staff moderation routes open in closed beta; the rest stays local-only. */
 export function assertAdminMarketplaceAccess(req: {
   originalUrl?: string;
+  url?: string;
 }): void {
   if (
     isProductionAdminPathAllowed(
-      req.originalUrl,
+      req.originalUrl || req.url,
       isArtisanCabinetClosedBetaMode(),
     )
   ) {
@@ -134,13 +135,15 @@ export function validatePasswordUpdateBody(
   res: MedusaResponse,
   next: MedusaNextFunction,
 ): void {
-  if (!passwordUpdateSchema.safeParse(req.body).success) {
+  const parsed = passwordUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
     res.status(400).json({
       type: "invalid_data",
       message: "Пароль має містити від 8 до 128 символів.",
     });
     return;
   }
+  req.body = { password: parsed.data.password };
   return next();
 }
 

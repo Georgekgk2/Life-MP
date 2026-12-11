@@ -44,7 +44,8 @@ type AuthService = {
 function logEmailFailure(event: string, error: unknown): void {
   const message = error instanceof Error ? error.message : "";
   const code =
-    /\bresend_(?:http_\d{3}|[a-z_]+)\b/.exec(message)?.[0] ?? "unexpected_error";
+    /\bresend_(?:http_\d{3}|[a-z_]+)\b/.exec(message)?.[0] ??
+    "unexpected_error";
   console.warn(`[artisan-email] ${event} failed: ${code}`);
 }
 
@@ -159,9 +160,9 @@ async function listVendorMemberEmails(
     auth_identity_id: authIdentityIds,
     provider: "emailpass",
   });
-  return [
-    ...new Set(identities.map((identity) => identity.entity_id)),
-  ].filter(isDeliverableEmail);
+  return [...new Set(identities.map((identity) => identity.entity_id))].filter(
+    isDeliverableEmail,
+  );
 }
 
 export function notifyApplicationDecision(

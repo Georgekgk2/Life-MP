@@ -1,14 +1,22 @@
-import type {
-  ArtisanListingInput,
-  ArtisanListingState,
-  ArtisanListingType,
-  ArtisanLoginInput,
-  ArtisanProfileUpdateInput,
-  ArtisanRegisterInput,
-  ArtisanServiceFormat,
+import {
+  artisanListingExtrasSchema,
+  artisanListingMediaSchema,
+  artisanMediaUploadSchema,
+  type ArtisanListingDecision,
+  type ArtisanListingInput,
+  type ArtisanListingMedia,
+  type ArtisanListingState,
+  type ArtisanListingType,
+  type ArtisanLoginInput,
+  type ArtisanMediaUpload,
+  type ArtisanProfileUpdateInput,
+  type ArtisanRegisterInput,
+  type ArtisanServiceFormat,
 } from "@/schema/artisan-cabinet";
 
 const REQUEST_TIMEOUT_MS = 10_000;
+// A photo of several megabytes needs time on a slow mobile connection.
+const UPLOAD_TIMEOUT_MS = 120_000;
 const ARTISAN_API_BASE = "/artisan/api";
 
 export type ArtisanApiErrorCode =
@@ -18,6 +26,11 @@ export type ArtisanApiErrorCode =
   | "conflict"
   | "validation"
   | "rate_limited"
+  | "not_found"
+  | "payload_too_large"
+  | "unsupported_media_type"
+  | "media_unavailable"
+  | "invalid_token"
   | "network"
   | "server";
 
@@ -74,6 +87,16 @@ export type VendorListing = {
   synthetic?: boolean;
   submitted_at?: string | null;
   published_at?: string | null;
+  media: ArtisanListingMedia[];
+  latest_decision: ArtisanListingDecision | null;
+};
+
+type VendorListingResponse = Omit<VendorListing, "media" | "latest_decision"> &
+  Partial<Pick<VendorListing, "media" | "latest_decision">>;
+
+export type ArtisanListingsResponse = {
+  listings: VendorListing[];
+  mediaUpload: ArtisanMediaUpload;
 };
 
 export function getArtisanApiBase(): string {
@@ -83,12 +106,13 @@ export function getArtisanApiBase(): string {
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<Response> {
   try {
     return await fetch(url, {
       ...init,
       credentials: "include",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new ArtisanApiError(
@@ -107,9 +131,54 @@ async function safeJson<T>(response: Response): Promise<T | null> {
   }
 }
 
+function mapMediaError(status: number): ArtisanApiError | null {
+  switch (status) {
+    case 400:
+    case 422:
+      return new ArtisanApiError(
+        status,
+        "validation",
+        "Не вдалося прочитати зображення. Можливо, файл пошкоджений — оберіть інше фото.",
+      );
+    case 404:
+      return new ArtisanApiError(
+        status,
+        "not_found",
+        "Позицію або фото не знайдено. Оновіть сторінку та спробуйте ще раз.",
+      );
+    case 409:
+      return new ArtisanApiError(
+        status,
+        "conflict",
+        "Фото не змінено: до позиції можна додати не більше 5 фото й лише до надсилання на модерацію. Оновіть сторінку, щоб побачити актуальний стан.",
+      );
+    case 413:
+      return new ArtisanApiError(
+        status,
+        "payload_too_large",
+        "Фото завелике. Оберіть зображення до 8 МБ і до 40 мегапікселів.",
+      );
+    case 415:
+      return new ArtisanApiError(
+        status,
+        "unsupported_media_type",
+        "Цей формат не підтримується. Оберіть фото у форматі JPEG, PNG або WebP.",
+      );
+    case 503:
+      return new ArtisanApiError(
+        status,
+        "media_unavailable",
+        "Сховище фото тимчасово недоступне. Ваша позиція збережена — поверніться до фото трохи згодом.",
+      );
+    default:
+      return null;
+  }
+}
+
 async function mapResponseToError(
   response: Response,
-  context: "register" | "login" | "session" | "cabinet",
+  context:
+    "register" | "login" | "session" | "cabinet" | "media" | "password-reset",
 ): Promise<ArtisanApiError> {
   const status = response.status;
   const body = await safeJson<{ code?: unknown }>(response);
@@ -165,6 +234,19 @@ async function mapResponseToError(
         "Неправильна електронна пошта або пароль. Перевірте дані та спробуйте ще раз.",
       );
     }
+  }
+
+  if (context === "media") {
+    const mediaError = mapMediaError(status);
+    if (mediaError) return mediaError;
+  }
+
+  if (context === "password-reset" && status === 401) {
+    return new ArtisanApiError(
+      401,
+      "invalid_token",
+      "Посилання для зміни пароля недійсне або застаріло.",
+    );
   }
 
   if (status === 401) {
@@ -353,7 +435,38 @@ export async function updateArtisanProfile(
   return data;
 }
 
-export async function getArtisanListings(): Promise<VendorListing[]> {
+function normalizeListing(
+  listing: VendorListingResponse,
+  previous?: VendorListing,
+): VendorListing {
+  const extras = artisanListingExtrasSchema.parse({
+    media: listing.media ?? previous?.media ?? [],
+    latest_decision:
+      listing.latest_decision === undefined
+        ? (previous?.latest_decision ?? null)
+        : listing.latest_decision,
+  });
+  return {
+    ...listing,
+    media: [...extras.media].sort((a, b) => a.position - b.position),
+    latest_decision: extras.latest_decision,
+  };
+}
+
+/**
+ * Applies a saved listing to the list. Responses that carry only the listing
+ * itself keep the photos and moderation decision already loaded.
+ */
+export function replaceListing(
+  listings: VendorListing[],
+  updated: VendorListingResponse,
+): VendorListing[] {
+  return listings.map((listing) =>
+    listing.id === updated.id ? normalizeListing(updated, listing) : listing,
+  );
+}
+
+export async function getArtisanListings(): Promise<ArtisanListingsResponse> {
   const apiBase = getArtisanApiBase();
   const res = await fetchWithTimeout(`${apiBase}/listings`, {
     method: "GET",
@@ -363,7 +476,10 @@ export async function getArtisanListings(): Promise<VendorListing[]> {
     throw await mapResponseToError(res, "cabinet");
   }
 
-  const data = await safeJson<{ listings?: VendorListing[] }>(res);
+  const data = await safeJson<{
+    listings?: VendorListingResponse[];
+    media_upload?: unknown;
+  }>(res);
   if (!data || !Array.isArray(data.listings)) {
     throw new ArtisanApiError(
       500,
@@ -372,7 +488,10 @@ export async function getArtisanListings(): Promise<VendorListing[]> {
     );
   }
 
-  return data.listings;
+  return {
+    listings: data.listings.map((listing) => normalizeListing(listing)),
+    mediaUpload: artisanMediaUploadSchema.parse(data.media_upload ?? {}),
+  };
 }
 
 function buildListingPayload(
@@ -408,7 +527,7 @@ export async function createArtisanListing(
     throw await mapResponseToError(res, "cabinet");
   }
 
-  const data = await safeJson<{ listing?: VendorListing }>(res);
+  const data = await safeJson<{ listing?: VendorListingResponse }>(res);
   if (!data?.listing) {
     throw new ArtisanApiError(
       500,
@@ -417,13 +536,13 @@ export async function createArtisanListing(
     );
   }
 
-  return data.listing;
+  return normalizeListing(data.listing);
 }
 
 export async function updateArtisanListing(
   id: string,
   input: ArtisanListingInput,
-): Promise<VendorListing> {
+): Promise<VendorListingResponse> {
   const apiBase = getArtisanApiBase();
   const res = await fetchWithTimeout(
     `${apiBase}/listings/${encodeURIComponent(id)}`,
@@ -438,7 +557,7 @@ export async function updateArtisanListing(
     throw await mapResponseToError(res, "cabinet");
   }
 
-  const data = await safeJson<{ listing?: VendorListing }>(res);
+  const data = await safeJson<{ listing?: VendorListingResponse }>(res);
   if (!data?.listing) {
     throw new ArtisanApiError(
       500,
@@ -450,7 +569,9 @@ export async function updateArtisanListing(
   return data.listing;
 }
 
-export async function submitArtisanListing(id: string): Promise<VendorListing> {
+export async function submitArtisanListing(
+  id: string,
+): Promise<VendorListingResponse> {
   const apiBase = getArtisanApiBase();
   const res = await fetchWithTimeout(
     `${apiBase}/listings/${encodeURIComponent(id)}/submit`,
@@ -465,7 +586,7 @@ export async function submitArtisanListing(id: string): Promise<VendorListing> {
     throw await mapResponseToError(res, "cabinet");
   }
 
-  const data = await safeJson<{ listing?: VendorListing }>(res);
+  const data = await safeJson<{ listing?: VendorListingResponse }>(res);
   if (!data?.listing) {
     throw new ArtisanApiError(
       500,
@@ -475,4 +596,91 @@ export async function submitArtisanListing(id: string): Promise<VendorListing> {
   }
 
   return data.listing;
+}
+
+function listingMediaUrl(listingId: string, mediaId?: string): string {
+  const base = `${getArtisanApiBase()}/listings/${encodeURIComponent(listingId)}/media`;
+  return mediaId ? `${base}/${encodeURIComponent(mediaId)}` : base;
+}
+
+export function getListingPhotoUrl(listingId: string, mediaId: string): string {
+  return listingMediaUrl(listingId, mediaId);
+}
+
+export async function uploadListingPhoto(
+  listingId: string,
+  photo: File,
+): Promise<ArtisanListingMedia> {
+  const body = new FormData();
+  body.append("file", photo);
+
+  const res = await fetchWithTimeout(
+    listingMediaUrl(listingId),
+    { method: "POST", body },
+    UPLOAD_TIMEOUT_MS,
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "media");
+  }
+
+  const data = await safeJson<{ media?: unknown }>(res);
+  const media = artisanListingMediaSchema.safeParse(data?.media);
+  if (!media.success) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
+  }
+
+  return media.data;
+}
+
+export async function deleteListingPhoto(
+  listingId: string,
+  mediaId: string,
+): Promise<void> {
+  const res = await fetchWithTimeout(listingMediaUrl(listingId, mediaId), {
+    method: "DELETE",
+  });
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "media");
+  }
+}
+
+export async function requestArtisanPasswordReset(
+  email: string,
+): Promise<void> {
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/password-reset/request`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    },
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "password-reset");
+  }
+}
+
+export async function confirmArtisanPasswordReset(
+  token: string,
+  password: string,
+): Promise<void> {
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/password-reset/confirm`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, password }),
+    },
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "password-reset");
+  }
 }

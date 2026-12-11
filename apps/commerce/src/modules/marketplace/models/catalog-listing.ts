@@ -1,5 +1,6 @@
 import { model } from "@medusajs/framework/utils";
 import { Vendor } from "./vendor.js";
+import { ListingMedia } from "./listing-media.js";
 import { ModerationDecision } from "./moderation-decision.js";
 import { ProductClaim } from "./product-claim.js";
 
@@ -36,6 +37,9 @@ export const CatalogListing = model.define("catalog_listing", {
   submitted_at: model.dateTime().nullable(),
   published_at: model.dateTime().nullable(),
   moderation_decisions: model.hasMany(() => ModerationDecision, {
+    mappedBy: "listing",
+  }),
+  media: model.hasMany(() => ListingMedia, {
     mappedBy: "listing",
   }),
   claims: model.hasMany(() => ProductClaim, {

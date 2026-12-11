@@ -63,17 +63,17 @@ type StaffAssignmentRecord = {
   role: "platform_admin" | "compliance_reviewer";
 };
 
+export function isLocalRuntime(): boolean {
+  const env = process.env["NODE_ENV"];
+  return env === "development" || env === "test";
+}
+
 export function isArtisanCabinetClosedBetaMode(): boolean {
   return process.env["ARTISAN_CABINET_MODE"] === "closed-beta";
 }
 
 export function assertArtisanCabinetAccess(): void {
-  const env = process.env["NODE_ENV"];
-  if (
-    env === "development" ||
-    env === "test" ||
-    isArtisanCabinetClosedBetaMode()
-  ) {
+  if (isLocalRuntime() || isArtisanCabinetClosedBetaMode()) {
     return;
   }
   throw new MedusaError(
@@ -83,8 +83,7 @@ export function assertArtisanCabinetAccess(): void {
 }
 
 export function assertMarketplaceCoreLocalMode(): void {
-  const env = process.env["NODE_ENV"];
-  if (env !== "development" && env !== "test") {
+  if (!isLocalRuntime()) {
     throw new MedusaError(
       MedusaError.Types.NOT_ALLOWED,
       "Приватні маршрути marketplace core заборонені в production-режимі.",
@@ -155,7 +154,7 @@ export async function assertStaffRole(
 
   if (!assignment) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.FORBIDDEN,
       `Для користувача ${userId} не призначено роль staff.`,
     );
   }
@@ -165,7 +164,7 @@ export async function assertStaffRole(
     assignment.role !== requiredRole
   ) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.FORBIDDEN,
       `Для користувача потрібна роль ${requiredRole}.`,
     );
   }

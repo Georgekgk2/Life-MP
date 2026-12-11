@@ -2,25 +2,41 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError } from "@medusajs/framework/utils";
 import { z } from "zod";
 import {
-  listingStates,
-  MARKETPLACE_MODULE,
-} from "../../../../../../modules/marketplace/constants";
+  isRationaleRequired,
+  staffModerationTargetStates,
+} from "../../../../../../modules/marketplace/moderation-policy.js";
+import { MARKETPLACE_MODULE } from "../../../../../../modules/marketplace/constants.js";
 import {
   assertStaffRole,
   assertReviewerMayDecide,
-} from "../../../../../../modules/marketplace/authorization";
-import { decideCatalogListingWorkflow } from "../../../../../../workflows/decide-catalog-listing";
+} from "../../../../../../modules/marketplace/authorization.js";
+import { decideCatalogListingWorkflow } from "../../../../../../workflows/decide-catalog-listing.js";
 import type {
   AuthenticatedReq,
   MarketplaceServiceType,
-} from "../../../../../../types/service-types";
+} from "../../../../../../types/service-types.js";
+import { notifyListingDecision } from "../../../../../../utils/artisan-email.js";
 
 const moderationSchema = z
   .object({
-    target_state: z.enum(listingStates),
+    target_state: z.enum(staffModerationTargetStates),
     rationale: z.string().max(2000).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (data) => {
+      if (isRationaleRequired(data.target_state)) {
+        return (
+          typeof data.rationale === "string" && data.rationale.trim().length > 0
+        );
+      }
+      return true;
+    },
+    {
+      message: "Необхідно вказати обґрунтування рішення.",
+      path: ["rationale"],
+    },
+  );
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const reqWithAuth = req as unknown as AuthenticatedReq;
@@ -73,12 +89,21 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       reviewerId,
       reviewerRole: staffAssignment.role,
       targetState: parseResult.data.target_state,
-      rationale: parseResult.data.rationale,
+      rationale: parseResult.data.rationale?.trim() || undefined,
     },
+  });
+
+  const notification = await notifyListingDecision(req.scope, {
+    decisionId: (result.decision as { id: string }).id,
+    vendorId: typedListing.vendor_id,
+    listingTitle: String(listing["title"] ?? ""),
+    targetState: parseResult.data.target_state,
+    rationale: parseResult.data.rationale?.trim() || null,
   });
 
   res.status(200).json({
     listing: result.listing,
     decision: result.decision,
+    notification,
   });
 }

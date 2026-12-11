@@ -16,6 +16,9 @@ node_modules
 **/build
 **/.turbo
 
+# Local listing photos
+**/.local-media
+
 # Environment & secrets
 .env
 .env.*

@@ -136,6 +136,42 @@ export const artisanLoginSchema = z.object({
 
 export type ArtisanLoginInput = z.infer<typeof artisanLoginSchema>;
 
+export const artisanForgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Вкажіть електронну пошту")
+    .max(254, "Електронна пошта занадто довга")
+    .email("Вкажіть коректну адресу електронної пошти"),
+});
+
+const newPasswordSchema = z
+  .string()
+  .min(8, "Пароль має містити щонайменше 8 символів")
+  .max(128, "Пароль занадто довгий (максимум 128 символів)");
+
+export const artisanResetPasswordSchema = z
+  .object({
+    password: newPasswordSchema,
+    passwordConfirm: z.string().min(1, "Повторіть новий пароль"),
+  })
+  .refine((data) => data.password === data.passwordConfirm, {
+    message: "Паролі не збігаються",
+    path: ["passwordConfirm"],
+  });
+
+/** Payload accepted by the password reset BFF route. The token is a JWT. */
+export const artisanPasswordResetConfirmSchema = z
+  .object({
+    token: z
+      .string()
+      .max(4096)
+      .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
+    password: newPasswordSchema,
+  })
+  .strict();
+
 export const artisanProfileUpdateSchema = z.object({
   displayName: z
     .string()
@@ -211,3 +247,44 @@ export const artisanListingSchema = z
   });
 
 export type ArtisanListingInput = z.infer<typeof artisanListingSchema>;
+
+export const artisanListingMediaSchema = z.object({
+  id: z.string().min(1),
+  position: z.number().catch(0),
+  width: z.number().positive().nullable().catch(null),
+  height: z.number().positive().nullable().catch(null),
+});
+
+export type ArtisanListingMedia = z.infer<typeof artisanListingMediaSchema>;
+
+export const artisanListingDecisionSchema = z.object({
+  to_state: z.string(),
+  rationale: z.string().nullable().catch(null),
+  created_at: z.string().nullable().catch(null),
+});
+
+export type ArtisanListingDecision = z.infer<
+  typeof artisanListingDecisionSchema
+>;
+
+/** Photo limits. Uploads stay off until the backend explicitly enables them. */
+export const artisanMediaUploadSchema = z.object({
+  enabled: z.boolean().catch(false),
+  max_files: z.number().int().positive().catch(5),
+  max_bytes: z.number().int().positive().catch(8_388_608),
+  mime_types: z
+    .array(z.string())
+    .nonempty()
+    .catch(["image/jpeg", "image/png", "image/webp"]),
+});
+
+export type ArtisanMediaUpload = z.infer<typeof artisanMediaUploadSchema>;
+
+/**
+ * Photo and moderation fields are newer than the listing itself. A backend
+ * that does not send them must not break the cabinet.
+ */
+export const artisanListingExtrasSchema = z.object({
+  media: z.array(artisanListingMediaSchema).catch([]),
+  latest_decision: artisanListingDecisionSchema.nullable().catch(null),
+});

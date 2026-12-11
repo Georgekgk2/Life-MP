@@ -4,6 +4,7 @@ export * from "./vendor-profile.js";
 export * from "./vendor-verification.js";
 export * from "./compliance-document.js";
 export * from "./catalog-listing.js";
+export * from "./listing-media.js";
 export * from "./product-claim.js";
 export * from "./moderation-decision.js";
 export * from "./staff-role-assignment.js";

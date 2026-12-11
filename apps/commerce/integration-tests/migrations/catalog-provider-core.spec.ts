@@ -4,6 +4,7 @@ const EXPECTED_TABLES = [
   "vendor",
   "vendor_member",
   "catalog_listing",
+  "listing_media",
   "moderation_decision",
   "audit_event",
   "parent_order",
@@ -20,6 +21,8 @@ const EXPECTED_CONSTRAINTS = [
   "CK_product_review_mode",
   "CK_catalog_listing_type",
   "CK_catalog_listing_service_format",
+  "FK_listing_media_listing_id",
+  "FK_listing_media_vendor_id",
   "FK_order_line_child_order_id",
   "FK_order_line_parent_order_id",
   "FK_order_line_vendor_id",
@@ -31,6 +34,8 @@ const EXPECTED_CONSTRAINTS = [
 ] as const;
 
 const EXPECTED_INDEXES = [
+  "IDX_listing_media_listing_id",
+  "UQ_listing_media_active_listing_position",
   "UQ_parent_order_order_number",
   "UQ_review_moderation_decision_review_id",
   "UQ_vendor_member_active_auth_identity_id",
@@ -111,6 +116,41 @@ describe("Migration contract (catalog-provider-core)", () => {
         "service_format",
       ]);
 
+      const mediaColumns = await client.query<{ column_name: string }>(
+        `
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'listing_media'
+          AND column_name = ANY($1::text[])
+        ORDER BY column_name;
+      `,
+        [
+          [
+            "id",
+            "listing_id",
+            "vendor_id",
+            "storage_key",
+            "mime_type",
+            "width",
+            "height",
+            "size_bytes",
+            "position",
+          ],
+        ],
+      );
+      expect(mediaColumns.rows.map((row) => row.column_name)).toEqual([
+        "height",
+        "id",
+        "listing_id",
+        "mime_type",
+        "position",
+        "size_bytes",
+        "storage_key",
+        "vendor_id",
+        "width",
+      ]);
+
       const constraints = await client.query<{ conname: string }>(
         `
         SELECT conname
@@ -160,6 +200,28 @@ describe("Migration contract (catalog-provider-core)", () => {
       expect(membershipIndex.rows[0]?.indisunique).toBe(true);
       expect(membershipIndex.rows[0]?.predicate).toMatch(
         /active\s*=\s*true.*deleted_at\s+IS\s+NULL/,
+      );
+
+      const mediaPositionIndex = await client.query<{
+        indisunique: boolean;
+        predicate: string | null;
+      }>(
+        `
+        SELECT
+          index_class.relname AS indexname,
+          pg_index.indisunique,
+          pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+        FROM pg_index
+        INNER JOIN pg_class AS index_class
+          ON index_class.oid = pg_index.indexrelid
+        WHERE index_class.relname = 'UQ_listing_media_active_listing_position';
+      `,
+      );
+
+      expect(mediaPositionIndex.rows).toHaveLength(1);
+      expect(mediaPositionIndex.rows[0]?.indisunique).toBe(true);
+      expect(mediaPositionIndex.rows[0]?.predicate).toMatch(
+        /deleted_at\s+IS\s+NULL/,
       );
     } finally {
       await client.end();

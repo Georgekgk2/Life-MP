@@ -1,0 +1,183 @@
+export type EmailContent = { subject: string; html: string; text: string };
+
+/** Templates that may go through the Medusa Notification module (and its DB). */
+export const artisanEmailTemplates = [
+  "artisan-application-approved",
+  "artisan-application-rejected",
+  "artisan-listing-approved",
+  "artisan-listing-changes-requested",
+  "artisan-listing-rejected",
+] as const;
+export type ArtisanEmailTemplate = (typeof artisanEmailTemplates)[number];
+
+export function isArtisanEmailTemplate(
+  value: unknown,
+): value is ArtisanEmailTemplate {
+  return (artisanEmailTemplates as readonly unknown[]).includes(value);
+}
+
+export type ArtisanEmailRenderContext = {
+  storefrontUrl: string;
+  inviteCode: string | null;
+};
+
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+export function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
+}
+
+type EmailLayout = {
+  subject: string;
+  paragraphs: string[];
+  /** Highlighted block, e.g. a moderator comment or an invite code. */
+  highlight?: { label: string; value: string };
+  action?: { label: string; url: string };
+  footer: string;
+};
+
+const ARTISAN_FOOTER =
+  "Ви отримали цей лист, бо подавали заявку майстра або маєте кабінет майстра на ЛАЙФ.";
+
+/** Single place where values become markup, so nothing is interpolated raw. */
+function renderLayout(layout: EmailLayout): EmailContent {
+  const htmlText = (value: string) =>
+    escapeHtml(value).replace(/\r?\n/g, "<br>");
+
+  const blocks = layout.paragraphs.map((text) => `<p>${htmlText(text)}</p>`);
+  const textBlocks = [...layout.paragraphs];
+
+  if (layout.highlight) {
+    const { label, value } = layout.highlight;
+    blocks.push(
+      `<p style="padding:12px 16px;background:#f4f1ea;border-radius:8px"><strong>${htmlText(label)}</strong><br>${htmlText(value)}</p>`,
+    );
+    textBlocks.push(`${label}\n${value}`);
+  }
+  if (layout.action) {
+    const { label, url } = layout.action;
+    blocks.push(
+      `<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 20px;background:#2f5d3a;color:#ffffff;border-radius:8px;text-decoration:none">${htmlText(label)}</a></p>`,
+      `<p style="font-size:13px;color:#555555">Якщо кнопка не працює, скопіюйте посилання: ${escapeHtml(url)}</p>`,
+    );
+    textBlocks.push(`${label}: ${url}`);
+  }
+  textBlocks.push("—", `ЛАЙФ\n${layout.footer}`);
+
+  const html = [
+    '<!doctype html><html lang="uk"><head><meta charset="utf-8"></head>',
+    '<body style="margin:0;padding:24px;font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#222222">',
+    '<div style="max-width:560px;margin:0 auto">',
+    ...blocks,
+    `<p style="font-size:13px;color:#555555">ЛАЙФ<br>${htmlText(layout.footer)}</p>`,
+    "</div></body></html>",
+  ].join("");
+
+  return { subject: layout.subject, html, text: textBlocks.join("\n\n") };
+}
+
+export function renderPasswordResetEmail(resetUrl: string): EmailContent {
+  return renderLayout({
+    subject: "ЛАЙФ: відновлення пароля",
+    paragraphs: [
+      "Вітаємо!",
+      "Ми отримали запит на відновлення пароля до кабінету майстра. Щоб задати новий пароль, відкрийте посилання нижче. Воно діє 15 хвилин і спрацює лише один раз.",
+      "Якщо ви не надсилали цей запит, просто проігноруйте лист: ваш пароль не зміниться.",
+    ],
+    action: { label: "Задати новий пароль", url: resetUrl },
+    footer:
+      "Ви отримали цей лист, бо для цієї адреси надіслали запит на відновлення пароля.",
+  });
+}
+
+function stringField(data: Record<string, unknown>, key: string): string {
+  const value = data[key];
+  return typeof value === "string" ? value : "";
+}
+
+export function renderArtisanEmail(
+  template: ArtisanEmailTemplate,
+  data: Record<string, unknown>,
+  context: ArtisanEmailRenderContext,
+): EmailContent {
+  const cabinetAction = {
+    label: "Відкрити кабінет майстра",
+    url: `${context.storefrontUrl}/artisan/cabinet`,
+  };
+  const listing = `«${stringField(data, "listing_title")}»`;
+  const rationale = stringField(data, "rationale");
+  const moderatorComment = rationale
+    ? { highlight: { label: "Коментар модератора:", value: rationale } }
+    : {};
+
+  switch (template) {
+    case "artisan-application-approved":
+      if (!context.inviteCode) {
+        return renderLayout({
+          subject: "ЛАЙФ: вашу заявку майстра схвалено",
+          paragraphs: [
+            "Вітаємо!",
+            "Вашу заявку на участь у закритій беті ЛАЙФ схвалено. Команда ЛАЙФ зв’яжеться з вами щодо реєстрації кабінету майстра.",
+          ],
+          footer: ARTISAN_FOOTER,
+        });
+      }
+      return renderLayout({
+        subject: "ЛАЙФ: вашу заявку майстра схвалено",
+        paragraphs: [
+          "Вітаємо!",
+          "Вашу заявку на участь у закритій беті ЛАЙФ схвалено. Зареєструйте кабінет майстра за посиланням нижче та вкажіть код запрошення. Будь ласка, не передавайте код іншим.",
+        ],
+        highlight: { label: "Код запрошення:", value: context.inviteCode },
+        action: {
+          label: "Зареєструвати кабінет",
+          url: `${context.storefrontUrl}/artisan/register`,
+        },
+        footer: ARTISAN_FOOTER,
+      });
+    case "artisan-application-rejected":
+      return renderLayout({
+        subject: "ЛАЙФ: рішення щодо вашої заявки майстра",
+        paragraphs: [
+          "Вітаємо!",
+          "Дякуємо за інтерес до ЛАЙФ. Наразі ми не можемо підтвердити вашу участь у закритій беті. Будемо раді, якщо ви подасте нову заявку пізніше.",
+        ],
+        footer: ARTISAN_FOOTER,
+      });
+    case "artisan-listing-approved":
+      return renderLayout({
+        subject: "ЛАЙФ: позицію схвалено модерацією",
+        paragraphs: [
+          "Вітаємо!",
+          `Вашу позицію ${listing} схвалено модерацією. Під час закритої бети вона ще не з’являється у відкритому каталозі.`,
+        ],
+        action: cabinetAction,
+        footer: ARTISAN_FOOTER,
+      });
+    case "artisan-listing-changes-requested":
+      return renderLayout({
+        subject: "ЛАЙФ: потрібні зміни у вашій позиції",
+        paragraphs: [
+          "Вітаємо!",
+          `Модератор просить доопрацювати позицію ${listing}. Внесіть зміни в кабінеті та надішліть її на модерацію ще раз.`,
+        ],
+        ...moderatorComment,
+        action: cabinetAction,
+        footer: ARTISAN_FOOTER,
+      });
+    case "artisan-listing-rejected":
+      return renderLayout({
+        subject: "ЛАЙФ: позицію не схвалено",
+        paragraphs: ["Вітаємо!", `Позицію ${listing} не схвалено модерацією.`],
+        ...moderatorComment,
+        action: cabinetAction,
+        footer: ARTISAN_FOOTER,
+      });
+  }
+}

@@ -8,6 +8,8 @@ import {
   serviceFormats,
 } from "../../../../modules/marketplace/constants";
 import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
+import { getMediaUploadInfo } from "../../../../modules/marketplace/listing-media";
+import { presentListings } from "../../../../modules/marketplace/listing-presenter";
 import type {
   AuthenticatedReq,
   MarketplaceServiceType,
@@ -67,7 +69,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     vendor_id: membership.vendor_id,
   });
 
-  res.status(200).json({ listings });
+  res.status(200).json({
+    listings: await presentListings(listings, marketplaceService),
+    media_upload: getMediaUploadInfo(),
+  });
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -142,5 +147,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     },
   });
 
-  res.status(201).json({ listing, product_id: product["id"] });
+  const [presentedListing] = await presentListings(
+    [listing],
+    marketplaceService,
+  );
+  res
+    .status(201)
+    .json({ listing: presentedListing, product_id: product["id"] });
 }

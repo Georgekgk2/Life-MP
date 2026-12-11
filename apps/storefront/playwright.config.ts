@@ -35,6 +35,7 @@ export default defineConfig({
       ALLOW_PUBLIC_DEMO_CATALOG: "true",
       ALLOW_SYNTHETIC_CATALOG: "false",
       LIFE_E2E: "true",
+      TEAM_PORTAL_ENABLED: "true",
     },
   },
 });

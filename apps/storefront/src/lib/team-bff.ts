@@ -163,11 +163,27 @@ export async function readTeamBody<Schema extends z.ZodType>(
   return parsed.success ? parsed.data : null;
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if ((code >= 0 && code <= 31) || code === 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Returns only whitelisted query parameters, or null when one is invalid. */
 export function readTeamQuery(
   request: NextRequest,
-  schema: z.ZodObject,
+  schema: z.ZodObject<z.ZodRawShape>,
 ): URLSearchParams | null {
+  for (const [key, value] of request.nextUrl.searchParams.entries()) {
+    if (hasControlChar(key) || hasControlChar(value)) {
+      return null;
+    }
+  }
+
   const raw: Record<string, string> = {};
   for (const key of Object.keys(schema.shape)) {
     const value = request.nextUrl.searchParams.get(key);

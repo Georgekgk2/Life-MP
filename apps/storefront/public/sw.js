@@ -49,12 +49,14 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Skip non-GET requests, chrome-extensions, and API/Admin routes
+  // Skip non-GET requests, chrome-extensions, and API/Admin/Team/Artisan-API routes
   if (
     request.method !== "GET" ||
     !url.protocol.startsWith("http") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/admin/") ||
+    url.pathname.startsWith("/team") ||
+    url.pathname.startsWith("/artisan/api") ||
     url.pathname.includes("webpack-hmr")
   ) {
     return;

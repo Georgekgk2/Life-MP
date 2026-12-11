@@ -2,16 +2,28 @@ import type { Metadata } from "next";
 
 import { CatalogBrowser, CategoryCard, SectionHeading } from "@/components";
 import { getCatalogSnapshot } from "@/catalog/server";
+import { isShowcaseEnabled } from "@/showcase/server";
+import { ShowcaseCatalog } from "@/showcase/views";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Тематичні добірки",
-  description:
-    "Інформаційний каталог тематичних матеріалів Life-MP у демонстраційному прототипі.",
-};
+export function generateMetadata(): Metadata {
+  if (isShowcaseEnabled()) {
+    return {
+      title: "Каталог",
+      description: "Вироби та послуги українських майстрів.",
+    };
+  }
+  return {
+    title: "Тематичні добірки",
+    description:
+      "Інформаційний каталог тематичних матеріалів Life-MP у демонстраційному прототипі.",
+  };
+}
 
 export default async function CatalogPage() {
+  if (isShowcaseEnabled()) return <ShowcaseCatalog />;
+
   const catalogResult = await getCatalogSnapshot();
 
   const isCatalogReady = catalogResult.kind === "ready";

@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 
 import { CatalogBrowser, EmptyState, SectionHeading } from "@/components";
 import { getCatalogSnapshot } from "@/catalog/server";
+import { getCategoryLabel, isShowcaseEnabled } from "@/showcase/server";
+import { ShowcaseCatalog } from "@/showcase/views";
 import { categories as fixtureCategories } from "@/fixtures";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +28,9 @@ export async function generateMetadata({
   params,
 }: CategoryPageProps): Promise<Metadata> {
   const { category: categorySlug } = await params;
+  if (isShowcaseEnabled()) {
+    return { title: getCategoryLabel(categorySlug) ?? "Каталог" };
+  }
   const catalogResult = await getCatalogSnapshot();
 
   if (catalogResult.kind === "unavailable") {
@@ -50,6 +55,8 @@ export async function generateMetadata({
 
 export default async function CategoryPage({ params }: CategoryPageProps) {
   const { category: categorySlug } = await params;
+  if (isShowcaseEnabled()) return <ShowcaseCatalog category={categorySlug} />;
+
   const catalogResult = await getCatalogSnapshot();
 
   if (catalogResult.kind === "unavailable") {

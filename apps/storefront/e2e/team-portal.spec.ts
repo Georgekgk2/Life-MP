@@ -447,7 +447,7 @@ test.describe("Team Moderation Portal E2E", () => {
 
     // Closed beta and medical claims compliance reminders
     await expect(
-      page.getByText("Закрита бета: схвалення ще не публікує позицію"),
+      page.getByText("Схвалені позиції показуємо покупцям"),
     ).toBeVisible();
     await expect(
       page.getByText("Перед схваленням перевірте обіцянки про здоров’я"),

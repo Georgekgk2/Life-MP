@@ -7,8 +7,11 @@ import {
 } from "../modules/resend-notification/config.js";
 import { sendResendEmail } from "../modules/resend-notification/resend-client.js";
 import {
+  renderInquiryEmail,
   renderPasswordResetEmail,
   type ArtisanEmailTemplate,
+  type InquiryAudience,
+  type InquiryEmailInput,
 } from "../modules/resend-notification/templates.js";
 import { MARKETPLACE_MODULE } from "../modules/marketplace/constants.js";
 
@@ -243,4 +246,68 @@ export function notifyStaffOfSubmission(
     data: { listing_title: input.title },
     idempotencyKey: `staff-submission/${input.kind}/${input.id}/${input.submittedKey}`,
   });
+}
+
+/**
+ * Sends a buyer inquiry to the artisan, with a copy to the team. Unlike the
+ * other emails it is awaited, because the buyer must learn about a failure.
+ * The idempotency key is derived from the content, so a double submit or a
+ * retry does not produce a second email.
+ */
+export async function sendListingInquiry(
+  container: ContainerScope,
+  input: Omit<InquiryEmailInput, "listingUrl"> & {
+    listingId: string;
+    listingPath: string;
+    vendorId: string;
+  },
+): Promise<"sent" | "unavailable" | "failed"> {
+  const config = readArtisanEmailConfig();
+  if (!config) return "unavailable";
+
+  const artisanEmails = await listVendorMemberEmails(container, input.vendorId);
+  const staffEmail = readStaffNotifyEmail();
+  const key = createHash("sha256")
+    .update(
+      JSON.stringify([input.listingId, input.name, input.email, input.message]),
+    )
+    .digest("hex");
+  const content = {
+    ...input,
+    listingUrl: `${config.storefrontUrl}${input.listingPath}`,
+  };
+  const send = (to: string, audience: InquiryAudience, slot: string) =>
+    sendResendEmail({
+      apiKey: config.apiKey,
+      from: config.from,
+      to,
+      replyTo: input.email,
+      ...renderInquiryEmail(audience, content),
+      idempotencyKey: `inquiry/${key}/${slot}`,
+    });
+
+  const deliver = async (mails: Promise<unknown>[]) => {
+    const results = await Promise.allSettled(mails);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        logEmailFailure("inquiry", result.reason);
+      }
+    }
+    return results.some((result) => result.status === "fulfilled");
+  };
+
+  const artisanReached = await deliver(
+    artisanEmails.map((to, index) => send(to, "artisan", `artisan-${index}`)),
+  );
+  // Second, so the copy can say that the artisan still has to be told.
+  const staffReached = await deliver(
+    staffEmail
+      ? [
+          artisanReached
+            ? send(staffEmail, "staff", "staff")
+            : send(staffEmail, "staff-undelivered", "staff-undelivered"),
+        ]
+      : [],
+  );
+  return artisanReached || staffReached ? "sent" : "failed";
 }

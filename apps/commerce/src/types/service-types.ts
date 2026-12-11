@@ -166,6 +166,7 @@ export type MarketplaceServiceType = {
   ) => Promise<Record<string, unknown>>;
   listCatalogListings: (
     query: Record<string, unknown>,
+    config?: Record<string, unknown>,
   ) => Promise<Record<string, unknown>[]>;
   retrieveCatalogListing: (
     id: string,

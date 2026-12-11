@@ -21,6 +21,8 @@ export function isArtisanEmailTemplate(
 export type ArtisanEmailRenderContext = {
   storefrontUrl: string;
   inviteCode: string | null;
+  /** Approved listings are already visible to buyers. */
+  showcaseEnabled?: boolean;
 };
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -101,6 +103,53 @@ export function renderPasswordResetEmail(resetUrl: string): EmailContent {
   });
 }
 
+export type InquiryEmailInput = {
+  listingTitle: string;
+  listingUrl: string;
+  workshopName: string;
+  name: string;
+  email: string;
+  message: string;
+};
+
+export type InquiryAudience = "artisan" | "staff" | "staff-undelivered";
+
+/**
+ * Buyer inquiry from the public showcase. Like the reset email, it bypasses
+ * the Notification module, which would store the buyer's contacts.
+ */
+export function renderInquiryEmail(
+  audience: InquiryAudience,
+  input: InquiryEmailInput,
+): EmailContent {
+  const buyer = `${input.name} (${input.email})`;
+  return renderLayout({
+    subject:
+      audience === "artisan"
+        ? `ЛАЙФ: запит про «${input.listingTitle}»`
+        : audience === "staff"
+          ? `ЛАЙФ: копія запиту про «${input.listingTitle}»`
+          : `ЛАЙФ: майстер не отримав запит про «${input.listingTitle}»`,
+    paragraphs:
+      audience === "artisan"
+        ? [
+            "Вітаємо!",
+            `Вам написали про позицію «${input.listingTitle}».`,
+            `Від кого: ${buyer}`,
+            "Щоб відповісти, просто дайте відповідь на цей лист. Людина побачить вашу адресу пошти.",
+          ]
+        : [
+            audience === "staff"
+              ? `Майстерня «${input.workshopName}» отримала запит про позицію «${input.listingTitle}».`
+              : `Лист майстерні «${input.workshopName}» не надіслано. Передайте їй запит про позицію «${input.listingTitle}».`,
+            `Від кого: ${buyer}`,
+          ],
+    highlight: { label: "Повідомлення:", value: input.message },
+    action: { label: "Відкрити позицію", url: input.listingUrl },
+    footer: audience === "artisan" ? ARTISAN_FOOTER : STAFF_FOOTER,
+  });
+}
+
 function stringField(data: Record<string, unknown>, key: string): string {
   const value = data[key];
   return typeof value === "string" ? value : "";
@@ -164,7 +213,9 @@ export function renderArtisanEmail(
         subject: "ЛАЙФ: позицію схвалено модерацією",
         paragraphs: [
           "Вітаємо!",
-          `Вашу позицію ${listing} схвалено модерацією. Під час закритої бети вона ще не з’являється у відкритому каталозі.`,
+          context.showcaseEnabled
+            ? `Вашу позицію ${listing} схвалено модерацією. Покупці вже можуть побачити її в каталозі та написати вам.`
+            : `Вашу позицію ${listing} схвалено модерацією. Вона з’явиться в каталозі, коли ми відкриємо вітрину для покупців.`,
         ],
         action: cabinetAction,
         footer: ARTISAN_FOOTER,

@@ -12,16 +12,81 @@ import {
 } from "@/components";
 import { charityProjects, events, partners, people, stories } from "@/fixtures";
 import { getCatalogSnapshot } from "@/catalog/server";
+import { isShowcaseEnabled } from "@/showcase/server";
+import { ShowcaseHome } from "@/showcase/views";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Life-MP — демонстраційна вітрина спільноти",
-  description:
-    "Демонстраційна вітрина Life-MP: знайомтеся з майстрами, виробами та історіями локальної спільноти.",
-};
+export function generateMetadata(): Metadata {
+  if (isShowcaseEnabled()) {
+    return {
+      title: { absolute: "ЛАЙФ — вироби та послуги українських майстрів" },
+      description:
+        "Знаходьте вироби й послуги українських майстрів та пишіть їм напряму.",
+    };
+  }
+  return {
+    title: "Life-MP — демонстраційна вітрина спільноти",
+    description:
+      "Демонстраційна вітрина Life-MP: знайомтеся з майстрами, виробами та історіями локальної спільноти.",
+  };
+}
+
+function HomeHero() {
+  return (
+    <section className="hero-section" aria-labelledby="hero-title">
+      <div className="page-shell hero-section__layout">
+        <div className="hero-section__copy page-intro">
+          <p className="page-intro__eyebrow">Life-MP · локальне поруч</p>
+          <h1 id="hero-title">
+            Речі з історією. Люди, яких хочеться підтримати.
+          </h1>
+          <p className="page-intro__lead">
+            Знаходьте українські вироби, знайомтеся з майстрами та долучайтеся
+            до спільноти, що створює тепло навколо.
+          </p>
+          <div className="hero-section__actions">
+            <Link href="/catalog" className="button button--primary button--lg">
+              Переглянути вироби
+            </Link>
+            <Link
+              href="/people"
+              className="button button--secondary button--lg"
+            >
+              Познайомитися з майстрами
+            </Link>
+            <Link
+              href="/artisan/register"
+              className="button button--secondary button--lg"
+            >
+              Зареєструвати кабінет майстра
+            </Link>
+          </div>
+        </div>
+        <div className="hero-section__media">
+          <img
+            src="/images/hero/hero-marketplace.webp"
+            alt="Українські крафтові вироби на дерев’яному столі в горах"
+            width="1584"
+            height="672"
+            fetchPriority="high"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default async function HomePage() {
+  if (isShowcaseEnabled()) {
+    return (
+      <>
+        <HomeHero />
+        <ShowcaseHome />
+      </>
+    );
+  }
+
   const catalogResult = await getCatalogSnapshot();
 
   const isCatalogReady = catalogResult.kind === "ready";
@@ -30,49 +95,7 @@ export default async function HomePage() {
 
   return (
     <>
-      <section className="hero-section" aria-labelledby="hero-title">
-        <div className="page-shell hero-section__layout">
-          <div className="hero-section__copy page-intro">
-            <p className="page-intro__eyebrow">Life-MP · локальне поруч</p>
-            <h1 id="hero-title">
-              Речі з історією. Люди, яких хочеться підтримати.
-            </h1>
-            <p className="page-intro__lead">
-              Знаходьте українські вироби, знайомтеся з майстрами та долучайтеся
-              до спільноти, що створює тепло навколо.
-            </p>
-            <div className="hero-section__actions">
-              <Link
-                href="/catalog"
-                className="button button--primary button--lg"
-              >
-                Переглянути вироби
-              </Link>
-              <Link
-                href="/people"
-                className="button button--secondary button--lg"
-              >
-                Познайомитися з майстрами
-              </Link>
-              <Link
-                href="/artisan/register"
-                className="button button--secondary button--lg"
-              >
-                Зареєструвати кабінет майстра
-              </Link>
-            </div>
-          </div>
-          <div className="hero-section__media">
-            <img
-              src="/images/hero/hero-marketplace.webp"
-              alt="Українські крафтові вироби на дерев’яному столі в горах"
-              width="1584"
-              height="672"
-              fetchPriority="high"
-            />
-          </div>
-        </div>
-      </section>
+      <HomeHero />
 
       <section
         className="page-section page-section--notice"

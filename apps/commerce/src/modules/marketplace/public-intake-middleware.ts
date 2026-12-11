@@ -244,6 +244,14 @@ export const publicArtisanIntakeRateLimiter = createPublicIntakeRateLimiter({
   windowMs: 15 * 60 * 1000,
 });
 
+/** Each accepted inquiry sends real emails, so the limits are tight. */
+export const showcaseInquiryRateLimiter = createPublicIntakeRateLimiter({
+  maxRequests: 5,
+  globalMaxRequests: 60,
+  windowMs: 15 * 60 * 1000,
+  rejectionMessage: "Забагато запитів. Будь ласка, спробуйте пізніше.",
+});
+
 export const vendorMarketplaceRegistrationRateLimitOptions = {
   maxRequests: 15,
   globalMaxRequests: 200,

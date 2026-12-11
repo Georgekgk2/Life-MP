@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import {
@@ -11,6 +12,7 @@ import {
 import { CartProvider } from "@/context/cart-context";
 import { SavedProvider } from "@/context/saved-context";
 import { ProfileProvider } from "@/context/profile-context";
+import { isShowcaseEnabled } from "@/showcase/server";
 
 import "./globals.css";
 
@@ -21,7 +23,7 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
-export const metadata: Metadata = {
+const demoMetadata: Metadata = {
   title: {
     default: "Life-MP — демонстраційна вітрина спільноти",
     template: "%s | Life-MP",
@@ -50,11 +52,25 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export function generateMetadata(): Metadata {
+  if (!isShowcaseEnabled()) return demoMetadata;
+  return {
+    ...demoMetadata,
+    title: { default: "ЛАЙФ", template: "%s | ЛАЙФ" },
+    description:
+      "Знаходьте вироби й послуги українських майстрів та пишіть їм напряму.",
+  };
+}
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: ReactNode;
 }>) {
+  // Read the flag on each request, not once at build time.
+  await connection();
+  const showcase = isShowcaseEnabled();
+
   return (
     <html lang="uk">
       <body>
@@ -62,13 +78,13 @@ export default function RootLayout({
         <ProfileProvider>
           <SavedProvider>
             <CartProvider>
-              <SiteHeader />
-              <CartDrawer />
+              <SiteHeader showcase={showcase} />
+              {showcase ? null : <CartDrawer />}
               <main id="main-content" tabIndex={-1}>
                 {children}
               </main>
-              <SiteFooter />
-              <ChatBotWidget />
+              <SiteFooter showcase={showcase} />
+              {showcase ? null : <ChatBotWidget />}
             </CartProvider>
           </SavedProvider>
         </ProfileProvider>

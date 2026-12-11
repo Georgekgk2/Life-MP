@@ -4567,3 +4567,65 @@
     }
   }
 }
+
+/* Public showcase of real listings */
+@layer components {
+  .showcase-stack {
+    display: grid;
+    gap: var(--space-6);
+  }
+
+  .showcase-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  }
+
+  .showcase-clamp {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .showcase-text {
+    line-height: var(--leading-relaxed);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .showcase-price {
+    color: var(--color-primary-strong);
+    font-size: var(--text-xl);
+    font-weight: var(--weight-bold);
+  }
+
+  .showcase-photos {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+  }
+
+  .showcase-photos img {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-md);
+  }
+
+  .showcase-consent {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-3);
+    align-items: start;
+    font-size: var(--text-sm);
+  }
+
+  .showcase-honeypot {
+    position: absolute;
+    left: -9999px;
+  }
+
+  .chip[aria-current="page"] {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: var(--color-surface);
+  }
+}

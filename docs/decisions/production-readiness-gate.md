@@ -478,7 +478,7 @@ Public infrastructure accessibility не є application, legal, financial або
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:47c6c5bff667d3c3e7e54917546b84d0ed92eefda16725ff785ed84e261df115`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:33fcd38413c3c68d8b47e9aef00963305116d480064dbd5dca2b4539a0ac8c58`.
 - **Promotion scope:** виконано canonical `discovery`, `promote` і `verify` (grant PR #166 `2f09b3d`); обидва контейнери `Healthy`, міграцію `Migration20261211180000` застосовано. Живий браузерний прохід нових контролів не виконувався.
-- **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.
+- **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести; контейнери `Healthy`, вітрина увімкнена, 10 реальних схвалених позицій у каталозі.
 
 ### DEMO-UPDATE-a67750e — редагування й видалення карток, абзаци та варіанти цін для послуг
 
@@ -543,3 +543,53 @@ Public infrastructure accessibility не є application, legal, financial або
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4`.
 - **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`11a5dd5d654d8a99e2f116df5311f8d7e8ea00349898d0e62620d40c86d3d437`); pre-cutover backup у `/var/backups/life-mp/demo-ed69438`.
 - **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести (commerce `sha256:5d31b0a8...`, storefront `sha256:76b9eab7...`). Живий смоук: створено тимчасову позицію з фото → авто-апрув `system:auto-approve` → видалення фото через кабінет (`DELETE 200`) → стан перейшов у `draft` для повторної ШІ-перевірки при наступному поданні; смоук-дані повністю прибрано (SQL cleanup 0 rows left). Вітрина працює (`SHOWCASE_ENABLED=true`), 10 реальних схвалених позицій у каталозі.
+
+---
+
+## Live State Summary — 2026-12-12 (post-docs closeout)
+
+**Active release on `https://life-mp.pp.ua`**: `DEMO-UPDATE-ed69438` (main `414848e`)
+
+- **Commerce**: `ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4`
+- **Storefront**: `ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4`
+- **Promote script SHA-256**: `11a5dd5d654d8a99e2f116df5311f8d7e8ea00349898d0e62620d40c86d3d437`
+
+**Enabled feature flags on host (`/opt/life-mp/current/deploy/.env.production`)**:
+
+```
+ARTISAN_CABINET_MODE=closed-beta
+ARTISAN_BETA_INVITE_CODE=LIFE-BETA-2ECB02F1
+PUBLIC_INTAKE_TRUST_PROXY=true
+TEAM_PORTAL_ENABLED=true
+SHOWCASE_ENABLED=true
+AUTO_APPROVE_LISTINGS=true
+GEMINI_MODEL=gemini-flash-lite-latest
+GEMINI_MODERATION_MODEL=gemini-4-hydrogen
+STOREFRONT_PUBLIC_URL=https://life-mp.pp.ua
+R2_ACCOUNT_ID=1919205e0bfdfc1302a83b86e96513ed
+R2_BUCKET_NAME=life-mp-media
+ARTISAN_EMAIL_FROM="ЛАЙФ <noreply@life.jorvis.app>"
+STAFF_NOTIFY_EMAIL=georgekgk@gmail.com
+```
+
+**Live verified flows (2026-12-11)**:
+
+- Artisan register → login → cabinet → create listing with photos → submit → auto-approve (`system:auto-approve`) → showcase visible
+- Edit approved listing: photo add/remove → transitions to draft → re-submit → auto-approve (smoke test passed)
+- Resend emails: password reset request (`200`), staff notification on new submissions (verified Inbox receipt `signed-by: life.jorvis.app`)
+- R2 private media: upload WebP (`201`), serve (`200 image/webp nosniff`), delete (`200`)
+- `/team` portal: redirect to `/team/login` (`307`), authenticated access working
+- Daily artisan application check cron: `0 15 * * * Europe/Kyiv` (automation `aut_25b327c700016iRk8mmmB48UKa`)
+
+**Backups**: daily encrypted `pg_dump` → R2 `life-mp-media/db-backups/life-mp-YYYY-MM-DD.dump.gpg` (retention >35d deletion); weekly housekeeping Sun 03:00 UTC (keep in-use+2 newest images, dumps >30d keep 3 newest, disk >85% staff alert); restore drill passed (167 tables).
+
+**Known gaps / blockers for commercial launch**:
+
+- `CAT-1..6` categories evidence review — unresolved
+- `COM-1..8` legal seller, acquirer, fiscalization, commission, split, returns — unresolved
+- `LOG-1..7` fulfillment / Nova Poshta — unresolved
+- `EVT-1..7`, `AFF-1..2` — unresolved
+- ADR 0004 production server isolation — not started
+- Repository remains `PRIVATE`; GitHub Actions minutes quota exhausted → CI requires temporary `PUBLIC` windows
+
+_*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up to and including `ed69438`.

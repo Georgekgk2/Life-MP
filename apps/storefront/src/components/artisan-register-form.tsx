@@ -6,6 +6,10 @@ import { useRouter } from "next/navigation";
 
 import { ArtisanApiError, registerArtisan } from "@/lib/artisan-api";
 import {
+  focusFirstInvalidField,
+  VALIDATION_SUMMARY_MESSAGE,
+} from "@/lib/form-validation-scroll";
+import {
   artisanRegisterSchema,
   type ArtisanRegisterInput,
 } from "@/schema/artisan-cabinet";
@@ -25,6 +29,20 @@ type RegisterFormState = {
 };
 
 type RegisterFormErrors = Partial<Record<keyof RegisterFormState, string>>;
+
+const REGISTER_FIELD_ORDER = [
+  { field: "inviteCode", id: "artisan-register-invite-code" },
+  { field: "email", id: "artisan-reg-email" },
+  { field: "password", id: "artisan-reg-password" },
+  { field: "passwordConfirm", id: "artisan-reg-password-confirm" },
+  { field: "workshopName", id: "artisan-reg-workshop" },
+  { field: "displayName", id: "artisan-reg-display-name" },
+  { field: "handle", id: "artisan-reg-handle" },
+  { field: "location", id: "artisan-reg-location" },
+  { field: "summary", id: "artisan-reg-summary" },
+  { field: "acceptedTerms", id: "artisan-reg-terms" },
+  { field: "acceptedPrivacy", id: "artisan-reg-privacy" },
+] as const;
 
 const INITIAL_STATE: RegisterFormState = {
   inviteCode: "",
@@ -64,6 +82,9 @@ export function ArtisanRegisterForm() {
     if (field === "email") {
       pendingRegistrationRef.current = null;
     }
+    if (submitError === VALIDATION_SUMMARY_MESSAGE) {
+      setSubmitError(null);
+    }
     setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => {
       if (!current[field]) return current;
@@ -87,6 +108,12 @@ export function ArtisanRegisterForm() {
         }
       }
       setErrors(nextErrors);
+      setSubmitError(VALIDATION_SUMMARY_MESSAGE);
+      focusFirstInvalidField(
+        event.currentTarget,
+        nextErrors,
+        REGISTER_FIELD_ORDER,
+      );
       return;
     }
 

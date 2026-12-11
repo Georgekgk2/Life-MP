@@ -3,6 +3,10 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  focusFirstInvalidField,
+  VALIDATION_SUMMARY_MESSAGE,
+} from "../lib/form-validation-scroll";
+import {
   artisanApplicationSchema,
   categoryOptions,
   type ArtisanApplicationInput,
@@ -10,6 +14,18 @@ import {
 } from "../schema/artisan-application";
 
 type FormErrors = Partial<Record<keyof ArtisanApplicationInput, string>>;
+
+const APPLICATION_FIELD_ORDER = [
+  { field: "name", id: "artisan-name" },
+  { field: "workshopName", id: "artisan-workshop" },
+  { field: "category", id: "artisan-category" },
+  { field: "description", id: "artisan-desc" },
+  { field: "email", id: "artisan-email" },
+  { field: "phone", id: "artisan-phone" },
+  { field: "portfolioUrl", id: "artisan-portfolio" },
+  { field: "acceptedTerms", id: "artisan-terms" },
+  { field: "acceptedPrivacy", id: "artisan-privacy" },
+] as const;
 
 export function ArtisanForm() {
   const [formData, setFormData] = useState<{
@@ -45,6 +61,9 @@ export function ArtisanForm() {
     field: keyof typeof formData,
     value: string | boolean,
   ) => {
+    if (submitError === VALIDATION_SUMMARY_MESSAGE) {
+      setSubmitError(null);
+    }
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) {
       setErrors((prev) => {
@@ -70,6 +89,12 @@ export function ArtisanForm() {
         }
       }
       setErrors(fieldErrors);
+      setSubmitError(VALIDATION_SUMMARY_MESSAGE);
+      focusFirstInvalidField(
+        e.currentTarget,
+        fieldErrors,
+        APPLICATION_FIELD_ORDER,
+      );
       return;
     }
 

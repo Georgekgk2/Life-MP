@@ -28,6 +28,10 @@ import {
   type VendorListing,
 } from "@/lib/artisan-api";
 import {
+  focusFirstInvalidField,
+  VALIDATION_SUMMARY_MESSAGE,
+} from "@/lib/form-validation-scroll";
+import {
   artisanListingSchema,
   artisanMediaUploadSchema,
   artisanProfileUpdateSchema,
@@ -69,6 +73,22 @@ type ListingEditorState =
   { kind: "create" } | { kind: "edit"; listingId: string } | null;
 
 type PhotosPanelState = { listingId: string; justCreated: boolean } | null;
+
+const PROFILE_FIELD_ORDER = [
+  { field: "displayName", id: "artisan-profile-display-name" },
+  { field: "location", id: "artisan-profile-location" },
+  { field: "summary", id: "artisan-profile-summary" },
+] as const;
+
+const LISTING_FIELD_ORDER = [
+  { field: "type", id: "artisan-listing-type-product" },
+  { field: "title", id: "artisan-listing-title" },
+  { field: "categorySlug", id: "artisan-listing-category" },
+  { field: "serviceFormat", id: "artisan-listing-format" },
+  { field: "duration", id: "artisan-listing-duration" },
+  { field: "description", id: "artisan-listing-description" },
+  { field: "priceUah", id: "artisan-listing-price" },
+] as const;
 
 const EMPTY_LISTING_FORM: ListingFormState = {
   type: "product",
@@ -242,6 +262,11 @@ export function ArtisanCabinetDashboard() {
         }
       }
       setProfileErrors(nextErrors);
+      focusFirstInvalidField(
+        event.currentTarget,
+        nextErrors,
+        PROFILE_FIELD_ORDER,
+      );
       return;
     }
 
@@ -346,6 +371,11 @@ export function ArtisanCabinetDashboard() {
         }
       }
       setListingErrors(nextErrors);
+      focusFirstInvalidField(
+        event.currentTarget,
+        nextErrors,
+        LISTING_FIELD_ORDER,
+      );
       return;
     }
 
@@ -739,6 +769,12 @@ export function ArtisanCabinetDashboard() {
                 </div>
               </div>
 
+              {Object.keys(profileErrors).length > 0 ? (
+                <div className="notice notice--warning" role="alert">
+                  <p>{VALIDATION_SUMMARY_MESSAGE}</p>
+                </div>
+              ) : null}
+
               <div className="artisan-cabinet__form-actions">
                 <button
                   type="submit"
@@ -916,6 +952,7 @@ export function ArtisanCabinetDashboard() {
                   >
                     <label className="artisan-cabinet__type-option">
                       <input
+                        id="artisan-listing-type-product"
                         type="radio"
                         name="artisan-listing-type"
                         value="product"
@@ -1191,6 +1228,12 @@ export function ArtisanCabinetDashboard() {
                   ) : null}
                 </div>
               </div>
+
+              {Object.keys(listingErrors).length > 0 ? (
+                <div className="notice notice--warning" role="alert">
+                  <p>{VALIDATION_SUMMARY_MESSAGE}</p>
+                </div>
+              ) : null}
 
               <div className="artisan-cabinet__form-actions">
                 <button

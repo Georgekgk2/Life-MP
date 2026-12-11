@@ -254,31 +254,40 @@ const listingFields = z.object({
     .max(5000, "Опис занадто довгий (максимум 5000 символів)"),
 });
 
+const listingPricingFields = {
+  priceUah: z.unknown().optional(),
+  priceVariants: z
+    .array(
+      z.object({ label: variantLabelSchema, priceUah: listingPriceSchema }),
+    )
+    .max(MAX_ARTISAN_PRICE_VARIANTS, "Можна додати до 10 варіантів")
+    .optional(),
+};
+
+function requirePriceOrVariants(
+  data: { priceUah?: unknown; priceVariants?: unknown[] | undefined },
+  ctx: z.RefinementCtx,
+) {
+  if (data.priceVariants?.length) return;
+  const price = listingPriceSchema.safeParse(data.priceUah);
+  if (!price.success) {
+    for (const issue of price.error.issues) {
+      ctx.addIssue({ ...issue, path: ["priceUah"] });
+    }
+  }
+}
+
 const productListingSchema = listingFields
   .extend({
     type: z.literal("product"),
-    priceUah: z.unknown().optional(),
-    priceVariants: z
-      .array(
-        z.object({ label: variantLabelSchema, priceUah: listingPriceSchema }),
-      )
-      .max(MAX_ARTISAN_PRICE_VARIANTS, "Можна додати до 10 варіантів")
-      .optional(),
+    ...listingPricingFields,
   })
-  .superRefine((data, ctx) => {
-    if (data.priceVariants?.length) return;
-    const price = listingPriceSchema.safeParse(data.priceUah);
-    if (!price.success) {
-      for (const issue of price.error.issues) {
-        ctx.addIssue({ ...issue, path: ["priceUah"] });
-      }
-    }
-  });
+  .superRefine(requirePriceOrVariants);
 
 const serviceListingSchema = listingFields
   .extend({
     type: z.literal("service"),
-    priceUah: listingPriceSchema,
+    ...listingPricingFields,
     serviceFormats: z
       .array(artisanServiceFormatSchema)
       .min(1, "Оберіть хоча б один формат проведення")
@@ -295,6 +304,7 @@ const serviceListingSchema = listingFields
     priceUnit: artisanServicePriceUnitSchema.optional(),
   })
   .superRefine((data, ctx) => {
+    requirePriceOrVariants(data, ctx);
     if (
       data.minParticipants !== undefined &&
       data.maxParticipants !== undefined &&
@@ -319,16 +329,12 @@ export const artisanListingSchema = z
         : value,
     z.discriminatedUnion("type", [productListingSchema, serviceListingSchema]),
   )
-  .transform((data) =>
-    data.type === "service"
-      ? data
-      : {
-          ...data,
-          priceUah: data.priceVariants?.length
-            ? Math.min(...data.priceVariants.map(({ priceUah }) => priceUah))
-            : (data.priceUah as number), // Validated by the product refinement.
-        },
-  );
+  .transform((data) => ({
+    ...data,
+    priceUah: data.priceVariants?.length
+      ? Math.min(...data.priceVariants.map(({ priceUah }) => priceUah))
+      : (data.priceUah as number), // Validated by requirePriceOrVariants.
+  }));
 
 export type ArtisanListingInput = z.infer<typeof artisanListingSchema>;
 

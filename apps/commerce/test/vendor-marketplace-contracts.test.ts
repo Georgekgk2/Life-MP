@@ -298,7 +298,7 @@ describe("vendor listing product and service contract", () => {
     { min_participants: 5, max_participants: 4 },
     { price_unit: "hour" },
     { service_participation: ["online"] },
-    { price_variants: [{ label: "Мала", price_uah: 150 }] },
+    { price_variants: [{ label: "", price_uah: 150 }] },
   ])("rejects invalid service details: %j", (details) => {
     expect(
       VendorListingCreateInput.safeParse({
@@ -307,6 +307,29 @@ describe("vendor listing product and service contract", () => {
         ...details,
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts service price variants and derives the starting price", () => {
+    const price_variants = [
+      { label: "3 місяці", price_uah: 2700 },
+      { label: "1 місяць", price_uah: 1000 },
+    ];
+    expect(
+      VendorListingCreateInput.parse({
+        ...service,
+        service_format: "online",
+        price_uah: undefined,
+        price_variants,
+      }),
+    ).toMatchObject({ price_uah: 1000, price_variants });
+    const cleared = resolveVendorListingUpdate(
+      { price_uah: 900, price_variants: null },
+      { ...service, service_format: "online", price_variants },
+    );
+    expect(cleared).toMatchObject({
+      success: true,
+      data: { price_uah: 900, price_variants: null },
+    });
   });
 
   it("validates a patched participant bound against the stored other bound", () => {

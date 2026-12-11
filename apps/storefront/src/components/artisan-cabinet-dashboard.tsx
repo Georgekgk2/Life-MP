@@ -162,12 +162,10 @@ function getListingForm(listing: VendorListing): ListingFormState {
     description: listing.description,
     priceUah: listing.price_uah === null ? "" : String(listing.price_uah),
     priceVariants:
-      listing.listing_type === "product"
-        ? (listing.price_variants?.map(({ label, price_uah }) => ({
-            label,
-            priceUah: String(price_uah),
-          })) ?? [])
-        : [],
+      listing.price_variants?.map(({ label, price_uah }) => ({
+        label,
+        priceUah: String(price_uah),
+      })) ?? [],
     serviceParticipation: listing.service_participation ?? [],
     minParticipants: String(listing.min_participants ?? ""),
     maxParticipants: String(listing.max_participants ?? ""),
@@ -297,8 +295,7 @@ export function ArtisanCabinetDashboard() {
     editor?.kind === "edit" &&
     listings.find((item) => item.id === editor.listingId)?.state === "approved";
   const hasGroup = listingForm.serviceParticipation.includes("group");
-  const hasVariants =
-    listingForm.type === "product" && listingForm.priceVariants.length > 0;
+  const hasVariants = listingForm.priceVariants.length > 0;
   const variantPrices = listingForm.priceVariants.map(({ priceUah }) =>
     Number(priceUah),
   );
@@ -704,15 +701,12 @@ export function ArtisanCabinetDashboard() {
       categorySlug: listingForm.categorySlug,
       description: listingForm.description,
       priceUah: hasVariants ? undefined : optionalNumber(listingForm.priceUah),
+      priceVariants: listingForm.priceVariants.map(({ label, priceUah }) => ({
+        label,
+        priceUah: Number(priceUah),
+      })),
       ...(listingForm.type === "product"
-        ? {
-            priceVariants: listingForm.priceVariants.map(
-              ({ label, priceUah }) => ({
-                label,
-                priceUah: Number(priceUah),
-              }),
-            ),
-          }
+        ? {}
         : {
             serviceFormats: listingForm.serviceFormats,
             duration: listingForm.duration,
@@ -1920,132 +1914,136 @@ export function ArtisanCabinetDashboard() {
                   ) : null}
                 </div>
 
-                {listingForm.type === "product" ? (
-                  <div
-                    className="form-group artisan-cabinet__field-full artisan-variants"
-                    role="group"
-                    aria-labelledby="artisan-listing-variants-label"
-                  >
-                    <div className="artisan-cabinet__label-row">
-                      <span
-                        id="artisan-listing-variants-label"
-                        className="artisan-cabinet__label"
-                      >
-                        Варіанти (об’єм, розмір, вага)
-                      </span>
+                <div
+                  className="form-group artisan-cabinet__field-full artisan-variants"
+                  role="group"
+                  aria-labelledby="artisan-listing-variants-label"
+                >
+                  <div className="artisan-cabinet__label-row">
+                    <span
+                      id="artisan-listing-variants-label"
+                      className="artisan-cabinet__label"
+                    >
+                      {listingForm.type === "service"
+                        ? "Варіанти (період участі, вид практики)"
+                        : "Варіанти (об’єм, розмір, вага)"}
+                    </span>
+                    <button
+                      id="artisan-listing-add-variant"
+                      type="button"
+                      className="button button--secondary button--sm"
+                      disabled={
+                        listingForm.priceVariants.length >=
+                        MAX_ARTISAN_PRICE_VARIANTS
+                      }
+                      onClick={() =>
+                        updateListingField("priceVariants", [
+                          ...listingForm.priceVariants,
+                          { label: "", priceUah: "" },
+                        ])
+                      }
+                    >
+                      + Додати варіант
+                    </button>
+                  </div>
+                  {listingForm.priceVariants.map((variant, index) => (
+                    <div
+                      // Rows are controlled and the field IDs reflect their current position.
+                      key={index}
+                      className="artisan-variants__row"
+                      role="group"
+                      aria-label={`Варіант ${index + 1}`}
+                    >
+                      {(["label", "priceUah"] as const).map((field) => {
+                        const id = `artisan-listing-variant-${index}-${field}`;
+                        const error =
+                          listingErrors[`priceVariants.${index}.${field}`];
+                        const isPrice = field === "priceUah";
+                        return (
+                          <div key={field}>
+                            <input
+                              id={id}
+                              className="artisan-cabinet__control"
+                              aria-label={
+                                isPrice ? "Ціна, ₴" : "Назва варіанта"
+                              }
+                              placeholder={
+                                isPrice
+                                  ? "Ціна, ₴"
+                                  : listingForm.type === "service"
+                                    ? "Назва, напр. 1 місяць"
+                                    : "Назва, напр. 10 мл"
+                              }
+                              type={isPrice ? "number" : "text"}
+                              {...(isPrice
+                                ? {
+                                    min: 1,
+                                    max: 100_000,
+                                    step: 1,
+                                    inputMode: "numeric",
+                                  }
+                                : { maxLength: 60 })}
+                              value={variant[field]}
+                              onChange={(event) =>
+                                updateListingField(
+                                  "priceVariants",
+                                  listingForm.priceVariants.map(
+                                    (row, rowIndex) =>
+                                      rowIndex === index
+                                        ? {
+                                            ...row,
+                                            [field]: event.target.value,
+                                          }
+                                        : row,
+                                  ),
+                                )
+                              }
+                              aria-invalid={error ? true : undefined}
+                              aria-describedby={
+                                error ? `${id}-error` : undefined
+                              }
+                            />
+                            {error ? (
+                              <p
+                                id={`${id}-error`}
+                                className="artisan-cabinet__field-error"
+                              >
+                                {error}
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                       <button
-                        id="artisan-listing-add-variant"
                         type="button"
                         className="button button--secondary button--sm"
-                        disabled={
-                          listingForm.priceVariants.length >=
-                          MAX_ARTISAN_PRICE_VARIANTS
-                        }
+                        aria-label={`Прибрати варіант ${index + 1}`}
                         onClick={() =>
-                          updateListingField("priceVariants", [
-                            ...listingForm.priceVariants,
-                            { label: "", priceUah: "" },
-                          ])
+                          updateListingField(
+                            "priceVariants",
+                            listingForm.priceVariants.filter(
+                              (_, rowIndex) => rowIndex !== index,
+                            ),
+                          )
                         }
                       >
-                        + Додати варіант
+                        ×
                       </button>
                     </div>
-                    {listingForm.priceVariants.map((variant, index) => (
-                      <div
-                        // Rows are controlled and the field IDs reflect their current position.
-                        key={index}
-                        className="artisan-variants__row"
-                        role="group"
-                        aria-label={`Варіант ${index + 1}`}
-                      >
-                        {(["label", "priceUah"] as const).map((field) => {
-                          const id = `artisan-listing-variant-${index}-${field}`;
-                          const error =
-                            listingErrors[`priceVariants.${index}.${field}`];
-                          const isPrice = field === "priceUah";
-                          return (
-                            <div key={field}>
-                              <input
-                                id={id}
-                                className="artisan-cabinet__control"
-                                aria-label={
-                                  isPrice ? "Ціна, ₴" : "Назва варіанта"
-                                }
-                                placeholder={
-                                  isPrice ? "Ціна, ₴" : "Назва, напр. 10 мл"
-                                }
-                                type={isPrice ? "number" : "text"}
-                                {...(isPrice
-                                  ? {
-                                      min: 1,
-                                      max: 100_000,
-                                      step: 1,
-                                      inputMode: "numeric",
-                                    }
-                                  : { maxLength: 60 })}
-                                value={variant[field]}
-                                onChange={(event) =>
-                                  updateListingField(
-                                    "priceVariants",
-                                    listingForm.priceVariants.map(
-                                      (row, rowIndex) =>
-                                        rowIndex === index
-                                          ? {
-                                              ...row,
-                                              [field]: event.target.value,
-                                            }
-                                          : row,
-                                    ),
-                                  )
-                                }
-                                aria-invalid={error ? true : undefined}
-                                aria-describedby={
-                                  error ? `${id}-error` : undefined
-                                }
-                              />
-                              {error ? (
-                                <p
-                                  id={`${id}-error`}
-                                  className="artisan-cabinet__field-error"
-                                >
-                                  {error}
-                                </p>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          className="button button--secondary button--sm"
-                          aria-label={`Прибрати варіант ${index + 1}`}
-                          onClick={() =>
-                            updateListingField(
-                              "priceVariants",
-                              listingForm.priceVariants.filter(
-                                (_, rowIndex) => rowIndex !== index,
-                              ),
-                            )
-                          }
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                    {listingErrors.priceVariants ? (
-                      <p className="artisan-cabinet__field-error">
-                        {listingErrors.priceVariants}
-                      </p>
-                    ) : null}
-                    {hasVariants ? (
-                      <p className="artisan-cabinet__hint" aria-live="polite">
-                        {startingPrice === null
-                          ? "Стартова ціна з’явиться після заповнення цін варіантів."
-                          : `Стартова ціна: від ${formatHryvnia(startingPrice)}`}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
+                  ))}
+                  {listingErrors.priceVariants ? (
+                    <p className="artisan-cabinet__field-error">
+                      {listingErrors.priceVariants}
+                    </p>
+                  ) : null}
+                  {hasVariants ? (
+                    <p className="artisan-cabinet__hint" aria-live="polite">
+                      {startingPrice === null
+                        ? "Стартова ціна з’явиться після заповнення цін варіантів."
+                        : `Стартова ціна: від ${formatHryvnia(startingPrice)}`}
+                    </p>
+                  ) : null}
+                </div>
 
                 {!hasVariants ? (
                   <div className="form-group">

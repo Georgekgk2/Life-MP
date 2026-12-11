@@ -13,28 +13,24 @@ type ListingMetadata = ArtisanListingDetails & {
 };
 
 export function formatListingPrice(listing: ListingMetadata): string | null {
-  if (listing.listing_type === "product" && listing.price_variants?.length) {
-    const startingPrice = Math.min(
-      ...listing.price_variants.map(({ price_uah }) => price_uah),
-    );
-    return `від ${formatHryvnia(startingPrice)}`;
-  }
-  if (listing.price_uah === null) return null;
+  const startingPrice = listing.price_variants?.length
+    ? Math.min(...listing.price_variants.map(({ price_uah }) => price_uah))
+    : null;
+  const amount = startingPrice ?? listing.price_uah;
+  if (amount === null) return null;
 
-  const price = formatHryvnia(listing.price_uah);
+  const price = `${startingPrice === null ? "" : "від "}${formatHryvnia(amount)}`;
   return listing.listing_type === "service" && listing.price_unit
     ? `${price} / ${artisanServicePriceUnitLabels[listing.price_unit].toLocaleLowerCase("uk-UA")}`
     : price;
 }
 
 export function formatListingVariants(listing: ListingMetadata): string {
-  return listing.listing_type === "product"
-    ? (listing.price_variants
-        ?.map(
-          ({ label, price_uah }) => `${label} — ${formatHryvnia(price_uah)}`,
-        )
-        .join(" · ") ?? "")
-    : "";
+  return (
+    listing.price_variants
+      ?.map(({ label, price_uah }) => `${label} — ${formatHryvnia(price_uah)}`)
+      .join(" · ") ?? ""
+  );
 }
 
 export function formatListingServiceFormats(listing: ListingMetadata): string {

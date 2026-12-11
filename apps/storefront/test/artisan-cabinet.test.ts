@@ -29,6 +29,11 @@ import {
   ARTISAN_SESSION_COOKIE,
   buildForwardedIpHeaders,
 } from "../src/lib/artisan-bff";
+import { formatHryvnia } from "../src/formatters";
+import {
+  formatListingPrice,
+  formatListingVariants,
+} from "../src/lib/artisan-listing-display";
 import {
   artisanListingSchema,
   artisanListingStateLabels,
@@ -611,7 +616,7 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       max_participants: 6,
       price_unit: "per_person",
     });
-    expect(payloads[1]).not.toHaveProperty("price_variants");
+    expect(payloads[1]?.["price_variants"]).toBeNull();
 
     const submitted = await submitArtisanListing("lst_1");
     expect(submitted.state).toBe("submitted");
@@ -663,6 +668,48 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       price_variants: variants,
     });
     expect(saved.price_variants).toEqual(variants);
+  });
+
+  it("sends and displays service price variants", async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) =>
+        jsonResponse({
+          listing: { id: "lst_training", ...JSON.parse(String(init?.body)) },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const input = {
+      type: "service",
+      title: "Онлайн-тренування",
+      categorySlug: "maisteria",
+      description: "Регулярні онлайн-тренування у невеликій групі.",
+      serviceFormats: ["online"],
+      duration: "1 година",
+      priceUnit: "per_person",
+    };
+    expect(artisanListingSchema.safeParse(input).success).toBe(false);
+
+    const saved = await createArtisanListing(
+      artisanListingSchema.parse({
+        ...input,
+        priceVariants: [
+          { label: "3 місяці", priceUah: 2700 },
+          { label: "1 місяць", priceUah: 1000 },
+        ],
+      }),
+    );
+    expect(saved).toMatchObject({
+      price_uah: 1000,
+      price_variants: [
+        { label: "3 місяці", price_uah: 2700 },
+        { label: "1 місяць", price_uah: 1000 },
+      ],
+    });
+    expect(formatListingPrice(saved)).toBe(
+      `від ${formatHryvnia(1000)} / за 1 людину`,
+    );
+    expect(formatListingVariants(saved)).toContain("3 місяці — ");
   });
 
   it("prefers service_formats arrays, including empty arrays, and falls back to the legacy format", async () => {

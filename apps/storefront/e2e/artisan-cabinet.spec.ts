@@ -31,7 +31,7 @@ function listingDetails(body: Partial<MockListing>) {
   const isService = body.listing_type === "service";
   return {
     listing_type: isService ? ("service" as const) : ("product" as const),
-    price_variants: isService ? null : (body.price_variants ?? null),
+    price_variants: body.price_variants ?? null,
     service_format: isService ? (body.service_format ?? null) : null,
     service_formats: isService ? (body.service_formats ?? null) : null,
     service_participation: isService

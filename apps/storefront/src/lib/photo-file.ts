@@ -12,7 +12,7 @@ export const UNSUPPORTED_TYPE_MESSAGE =
 
 export function formatMegabytes(bytes: number): string {
   const megabytes = Math.round((bytes / (1024 * 1024)) * 10) / 10;
-  return `${String(megabytes).replace(".", ",")} МБ`;
+  return `${String(megabytes).replace(".", ",")}\u00a0МБ`;
 }
 
 export function tooLargeMessage(maxBytes: number): string {

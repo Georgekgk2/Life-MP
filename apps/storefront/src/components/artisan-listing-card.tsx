@@ -41,8 +41,8 @@ function getStateBadgeModifier(state: ArtisanListingState): string {
 
 function formatPriceUah(priceUah: number | null): string {
   if (priceUah === null) return "Ціну не вказано";
-  const grouped = String(priceUah).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${grouped} ₴`;
+  const grouped = String(priceUah).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+  return `${grouped}\u00a0₴`;
 }
 
 function getCategoryLabel(categorySlug: string | null): string {

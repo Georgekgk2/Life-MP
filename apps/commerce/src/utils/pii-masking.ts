@@ -49,12 +49,16 @@ export function sanitizeLogPayload<T extends Record<string, unknown>>(
       } else if (lowerKey.includes("address")) {
         result[key] = "[PROTECTED_ADDRESS]";
       }
-    } else if (
-      val &&
-      typeof val === "object" &&
-      !Array.isArray(val) &&
-      !(val instanceof Date)
-    ) {
+    } else if (Array.isArray(val)) {
+      result[key] = val.map((item) =>
+        item &&
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        !(item instanceof Date)
+          ? sanitizeLogPayload(item as Record<string, unknown>)
+          : item,
+      );
+    } else if (val && typeof val === "object" && !(val instanceof Date)) {
       result[key] = sanitizeLogPayload(val as Record<string, unknown>);
     }
   }

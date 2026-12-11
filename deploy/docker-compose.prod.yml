@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:33f633ba475081f48bf58e0e1bf7141a57a27a840f89b2b58ca2909306f4156e
+    image: ghcr.io/georgekgk2/life-commerce@sha256:ae09649d96e587d2fe8b494ad43ae82a8c35c06e8d402fd981cbc0c8f245a6f4
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -107,6 +107,14 @@ services:
       ARTISAN_CABINET_MODE: ${ARTISAN_CABINET_MODE:-}
       ARTISAN_BETA_INVITE_CODE: ${ARTISAN_BETA_INVITE_CODE:-}
       PUBLIC_INTAKE_TRUST_PROXY: ${PUBLIC_INTAKE_TRUST_PROXY:-true}
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://life-mp.pp.ua}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ARTISAN_EMAIL_FROM: ${ARTISAN_EMAIL_FROM:-}
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
     ports:
@@ -147,7 +155,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:86b67b3e5ad3ad4f355669175fdc4a832a3e5f16cdb28bd9ad6e41690cde198b
+    image: ghcr.io/georgekgk2/life-storefront@sha256:f28db79dd87cb3c4023c0093234954cd84de0ff3d7c4a18c510b7c45cf00bc4b
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production
@@ -160,6 +168,7 @@ services:
       CATALOG_SOURCE: fixtures
       ALLOW_PUBLIC_DEMO_CATALOG: "true"
       ALLOW_SYNTHETIC_CATALOG: "false"
+      TEAM_PORTAL_ENABLED: ${TEAM_PORTAL_ENABLED:-false}
     ports:
       - "127.0.0.1:${HOST_STOREFRONT_PORT:-3100}:3000"
     depends_on:

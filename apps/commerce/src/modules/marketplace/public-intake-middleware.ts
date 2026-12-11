@@ -18,6 +18,8 @@ export type RateLimiterOptions = {
    * cannot spoof rate-limit buckets.
    */
   trustProxy?: boolean;
+  /** Overrides the default Ukrainian 429 message. */
+  message?: string;
   now?: () => number;
 };
 
@@ -176,6 +178,7 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
     res.status(429).json({
       type: "rate_limit_exceeded",
       message:
+        options.message ??
         "Забагато спроб надсилання заявки. Будь ласка, спробуйте пізніше.",
     });
   }

@@ -1,0 +1,218 @@
+import { createHash } from "node:crypto";
+import { Modules } from "@medusajs/framework/utils";
+import {
+  isDeliverableEmail,
+  readArtisanEmailConfig,
+} from "../modules/resend-notification/config.js";
+import { sendResendEmail } from "../modules/resend-notification/resend-client.js";
+import {
+  renderPasswordResetEmail,
+  type ArtisanEmailTemplate,
+} from "../modules/resend-notification/templates.js";
+import { MARKETPLACE_MODULE } from "../modules/marketplace/constants.js";
+
+export type EmailOutcome = "queued" | "skipped";
+
+type ContainerScope = { resolve: (key: string) => unknown };
+
+type NotificationService = {
+  createNotifications: (data: Record<string, unknown>) => Promise<unknown>;
+};
+
+type MemberService = {
+  listVendorMembers: (
+    query: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
+};
+
+type ProviderIdentity = {
+  entity_id?: string;
+  auth_identity?: { app_metadata?: Record<string, unknown> | null } | null;
+};
+
+type AuthService = {
+  listProviderIdentities: (
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ) => Promise<ProviderIdentity[]>;
+};
+
+/**
+ * Logs our own short error code only. The error itself can carry a recipient,
+ * a token or a provider response, so its message never reaches the log.
+ */
+function logEmailFailure(event: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : "";
+  const code =
+    /\bresend_(?:http_\d{3}|[a-z_]+)\b/.exec(message)?.[0] ?? "unexpected_error";
+  console.warn(`[artisan-email] ${event} failed: ${code}`);
+}
+
+/** Runs in the background: email must never fail or slow down the caller. */
+function runInBackground(event: string, task: () => Promise<unknown>): void {
+  void Promise.resolve()
+    .then(task)
+    .catch((error: unknown) => logEmailFailure(event, error));
+}
+
+export type ArtisanEmailInput = {
+  to: unknown;
+  template: ArtisanEmailTemplate;
+  data?: Record<string, unknown>;
+  idempotencyKey: string;
+};
+
+/**
+ * Queues one email through the Medusa Notification module. `to` and `data`
+ * are persisted there, so never pass tokens or invite codes in `data`.
+ */
+export function sendArtisanEmail(
+  container: ContainerScope,
+  input: ArtisanEmailInput,
+): EmailOutcome {
+  if (!readArtisanEmailConfig() || !isDeliverableEmail(input.to)) {
+    return "skipped";
+  }
+
+  let service: NotificationService;
+  try {
+    service = container.resolve(Modules.NOTIFICATION) as NotificationService;
+  } catch (error) {
+    logEmailFailure(input.template, error);
+    return "skipped";
+  }
+
+  runInBackground(input.template, () =>
+    service.createNotifications({
+      to: input.to,
+      channel: "email",
+      template: input.template,
+      data: input.data ?? {},
+      idempotency_key: input.idempotencyKey,
+    }),
+  );
+  return "queued";
+}
+
+/**
+ * Sends the reset link directly through Resend. It bypasses the Notification
+ * module on purpose: that module would store the link (and the token) in the
+ * database. The token travels in the URL fragment so proxies never log it.
+ */
+export function sendPasswordResetEmail(
+  container: ContainerScope,
+  input: { identifier: string; token: string },
+): EmailOutcome {
+  const config = readArtisanEmailConfig();
+  if (!config || !isDeliverableEmail(input.identifier)) {
+    return "skipped";
+  }
+
+  runInBackground("password-reset", async () => {
+    if (await isNonVendorIdentity(container, input.identifier)) return;
+    const resetUrl = `${config.storefrontUrl}/artisan/reset-password#token=${encodeURIComponent(input.token)}`;
+    await sendResendEmail({
+      apiKey: config.apiKey,
+      from: config.from,
+      to: input.identifier,
+      ...renderPasswordResetEmail(resetUrl),
+      idempotencyKey: `password-reset/${createHash("sha256").update(input.token).digest("hex")}`,
+    });
+  });
+  return "queued";
+}
+
+/**
+ * Emailpass identities are shared between actor types, so the vendor reset
+ * route also issues tokens for staff and customer emails. Those accounts must
+ * not be recoverable through the artisan flow.
+ */
+async function isNonVendorIdentity(
+  container: ContainerScope,
+  identifier: string,
+): Promise<boolean> {
+  const authService = container.resolve(Modules.AUTH) as AuthService;
+  const [identity] = await authService.listProviderIdentities(
+    { entity_id: identifier, provider: "emailpass" },
+    { relations: ["auth_identity"] },
+  );
+  const metadata = identity?.auth_identity?.app_metadata ?? {};
+  return Boolean(metadata["user_id"] || metadata["customer_id"]);
+}
+
+async function listVendorMemberEmails(
+  container: ContainerScope,
+  vendorId: string,
+): Promise<string[]> {
+  const marketplaceService = container.resolve(
+    MARKETPLACE_MODULE,
+  ) as MemberService;
+  const members = await marketplaceService.listVendorMembers({
+    vendor_id: vendorId,
+    active: true,
+  });
+  const authIdentityIds = members.map((member) => member["auth_identity_id"]);
+  if (authIdentityIds.length === 0) return [];
+
+  const authService = container.resolve(Modules.AUTH) as AuthService;
+  const identities = await authService.listProviderIdentities({
+    auth_identity_id: authIdentityIds,
+    provider: "emailpass",
+  });
+  return [
+    ...new Set(identities.map((identity) => identity.entity_id)),
+  ].filter(isDeliverableEmail);
+}
+
+export function notifyApplicationDecision(
+  container: ContainerScope,
+  application: { id: string; email: unknown; status: string },
+): EmailOutcome {
+  if (application.status !== "approved" && application.status !== "rejected") {
+    return "skipped";
+  }
+  return sendArtisanEmail(container, {
+    to: application.email,
+    template: `artisan-application-${application.status}`,
+    idempotencyKey: `artisan-application/${application.id}/${application.status}`,
+  });
+}
+
+const listingDecisionTemplates: Record<string, ArtisanEmailTemplate> = {
+  approved: "artisan-listing-approved",
+  changes_requested: "artisan-listing-changes-requested",
+  rejected: "artisan-listing-rejected",
+};
+
+export async function notifyListingDecision(
+  container: ContainerScope,
+  input: {
+    decisionId: string;
+    vendorId: string;
+    listingTitle: string;
+    targetState: string;
+    rationale: string | null;
+  },
+): Promise<EmailOutcome> {
+  const template = listingDecisionTemplates[input.targetState];
+  if (!template || !readArtisanEmailConfig()) return "skipped";
+
+  try {
+    const emails = await listVendorMemberEmails(container, input.vendorId);
+    const outcomes = emails.map((to, index) =>
+      sendArtisanEmail(container, {
+        to,
+        template,
+        data: {
+          listing_title: input.listingTitle,
+          ...(input.rationale ? { rationale: input.rationale } : {}),
+        },
+        idempotencyKey: `listing-decision/${input.decisionId}/${index}`,
+      }),
+    );
+    return outcomes.includes("queued") ? "queued" : "skipped";
+  } catch (error) {
+    logEmailFailure(template, error);
+    return "skipped";
+  }
+}

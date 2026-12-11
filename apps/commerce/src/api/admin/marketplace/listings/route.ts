@@ -1,0 +1,71 @@
+import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
+import { z } from "zod";
+import { presentAdminListings } from "../../../../modules/marketplace/admin-listing-presenter.js";
+import {
+  adminPaginationFields,
+  parseAdminQuery,
+} from "../../../../modules/marketplace/admin-query.js";
+import { assertStaffRole } from "../../../../modules/marketplace/authorization.js";
+import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants.js";
+import { reviewableListingStates } from "../../../../modules/marketplace/moderation-policy.js";
+import type { AuthenticatedReq } from "../../../../types/service-types.js";
+
+const listingsQuerySchema = z
+  .object({
+    state: z.enum([...reviewableListingStates, "rejected"]).optional(),
+    ...adminPaginationFields,
+  })
+  .strict();
+
+type ListingService = Parameters<typeof presentAdminListings>[1] & {
+  listAndCountCatalogListings: (
+    filter: Record<string, unknown>,
+    config: Record<string, unknown>,
+  ) => Promise<[Record<string, unknown>[], number]>;
+  listVendors: (
+    query: Record<string, unknown>,
+    config: Record<string, unknown>,
+  ) => Promise<{ id: string; name: string }[]>;
+};
+
+export async function GET(req: MedusaRequest, res: MedusaResponse) {
+  await assertStaffRole(
+    (req as unknown as AuthenticatedReq).auth_context,
+    "compliance_reviewer",
+    req.scope,
+  );
+  const query = parseAdminQuery(listingsQuerySchema, req.query);
+  const marketplaceService = req.scope.resolve(
+    MARKETPLACE_MODULE,
+  ) as unknown as ListingService;
+
+  const [listings, count] =
+    await marketplaceService.listAndCountCatalogListings(
+      { state: query.state ?? [...reviewableListingStates] },
+      {
+        order: { submitted_at: "DESC", id: "DESC" },
+        take: query.limit,
+        skip: query.offset,
+      },
+    );
+
+  const vendorIds = listings.map((listing) => listing["vendor_id"]);
+  const vendors = vendorIds.length
+    ? await marketplaceService.listVendors(
+        { id: vendorIds },
+        { select: ["id", "name"] },
+      )
+    : [];
+  const vendorById = new Map(
+    vendors.map(({ id, name }) => [id as unknown, { id, name }]),
+  );
+
+  const presented = await presentAdminListings(listings, marketplaceService);
+  res.status(200).json({
+    listings: presented.map((listing) => ({
+      ...listing,
+      vendor: vendorById.get(listing["vendor_id"]) ?? null,
+    })),
+    count,
+  });
+}

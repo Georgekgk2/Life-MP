@@ -8,7 +8,13 @@ type MockListing = {
   listing_type: "product" | "service";
   category_slug: string | null;
   price_uah: number | null;
-  price_variants: { label: string; price_uah: number }[] | null;
+  price_variants:
+    | {
+        label: string;
+        price_uah: number;
+        description?: string | null;
+      }[]
+    | null;
   service_format: "offline_studio" | "online" | "on_site" | null;
   service_formats: NonNullable<MockListing["service_format"]>[] | null;
   service_participation: ("individual" | "group")[] | null;
@@ -16,6 +22,7 @@ type MockListing = {
   max_participants: number | null;
   price_unit: "per_person" | "per_session" | null;
   duration: string | null;
+  media?: { id: string; position: number }[];
   state:
     | "draft"
     | "submitted"
@@ -427,6 +434,12 @@ test.describe("Real Artisan Cabinet E2E", () => {
     });
     await firstVariant.getByLabel("Назва варіанта").fill("500 мл");
     await firstVariant.getByLabel("Ціна, ₴").fill("780");
+    const variantDescription = firstVariant.getByLabel(
+      "Опис варіанта (необов’язково)",
+    );
+    await expect(variantDescription).toHaveAttribute("rows", "3");
+    await expect(variantDescription).toHaveAttribute("maxlength", "500");
+    await variantDescription.fill("Велика свічка для великих кімнат");
     await addVariant.click();
     const secondVariant = page.getByRole("group", {
       name: "Варіант 2",
@@ -456,16 +469,36 @@ test.describe("Real Artisan Cabinet E2E", () => {
       category_slug: "keramika-i-posud",
       price_uah: 500,
       price_variants: [
-        { label: "500 мл", price_uah: 780 },
-        { label: "250 мл", price_uah: 500 },
+        {
+          label: "500 мл",
+          price_uah: 780,
+          description: "Велика свічка для великих кімнат",
+        },
+        { label: "250 мл", price_uah: 500, description: null },
       ],
     });
     await expect(
       page.getByText("Кераміка та посуд", { exact: true }),
     ).toBeVisible();
+    const createdVariants = page.getByRole("list", {
+      name: "Варіанти та ціни",
+    });
+    await expect(createdVariants.getByRole("listitem")).toHaveCount(2);
+    await expect(createdVariants.getByRole("listitem").nth(0)).toContainText(
+      "500 мл — 780 ₴",
+    );
+    await expect(createdVariants.getByRole("listitem").nth(0)).toContainText(
+      "Велика свічка для великих кімнат",
+    );
     await expect(
-      page.getByText("500 мл — 780 ₴ · 250 мл — 500 ₴"),
-    ).toBeVisible();
+      createdVariants
+        .getByRole("listitem")
+        .nth(1)
+        .locator(".artisan-cabinet__variant-description"),
+    ).toHaveCount(0);
+    await expect(createdVariants.getByRole("listitem").nth(1)).toContainText(
+      "250 мл — 500 ₴",
+    );
 
     // 6. Create a service draft with format & duration
     await page.getByRole("button", { name: "Додати позицію" }).click();
@@ -703,6 +736,164 @@ test.describe("Real Artisan Cabinet E2E", () => {
       "submit",
     ]);
     expect(backend.getCreatePayloads()).toHaveLength(1);
+  });
+
+  test("adds and removes photos while editing an existing listing", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, true);
+    backend.setListings([
+      {
+        id: "lst_edit_photos",
+        vendor_id: "vnd_e2e_01",
+        title: "Свічник із фото",
+        description: "Керамічний свічник ручної роботи.",
+        listing_type: "product",
+        category_slug: "dim",
+        price_uah: 450,
+        price_variants: null,
+        service_format: null,
+        service_formats: null,
+        service_participation: null,
+        min_participants: null,
+        max_participants: null,
+        price_unit: null,
+        duration: null,
+        media: [{ id: "photo-existing-1", position: 1 }],
+        state: "approved",
+      },
+    ]);
+    await backend.registerRoutes();
+
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAJzQnCgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const deletedPhotos: string[] = [];
+    let uploadCount = 0;
+    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deletedPhotos.push(new URL(route.request().url()).pathname);
+        await route.fulfill({ status: 200, json: { deleted: true } });
+        return;
+      }
+      await route.fulfill({ contentType: "image/png", body: png });
+    });
+    await page.route("**/artisan/api/listings/*/media", async (route) => {
+      uploadCount += 1;
+      await route.fulfill({
+        status: 201,
+        json: {
+          media: {
+            id: `photo-new-${uploadCount}`,
+            position: uploadCount + 1,
+          },
+        },
+      });
+    });
+
+    await page.goto("/artisan/login");
+    await page.getByLabel(/Електронна пошта/).fill("photo-edit@craft.ua");
+    await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+
+    await page
+      .getByRole("button", { name: "Редагувати: Свічник із фото" })
+      .click();
+    const editor = page.getByRole("region", { name: "Редагувати позицію" });
+    await expect(
+      editor
+        .getByRole("list", { name: "Наявні фото позиції" })
+        .getByRole("img"),
+    ).toHaveCount(1);
+    await expect(editor.getByText(/Фото: 1 з 5/)).toBeVisible();
+
+    // Adding a new photo in edit mode previews it next to the existing one.
+    await editor.locator("#artisan-draft-photos").setInputFiles({
+      name: "new-photo.png",
+      mimeType: "image/png",
+      buffer: png,
+    });
+    await expect(
+      editor.getByRole("list", { name: "Вибрані фото" }).getByRole("img"),
+    ).toHaveCount(1);
+    await expect(editor.getByText(/Фото: 2 з 5/)).toBeVisible();
+
+    // Saving the edit uploads the queued photo.
+    await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією.",
+    );
+    expect(uploadCount).toBe(1);
+
+    // Re-opening the editor shows both photos; removing one asks for confirm.
+    await page
+      .getByRole("button", { name: "Редагувати: Свічник із фото" })
+      .click();
+    const reopened = page.getByRole("region", { name: "Редагувати позицію" });
+    await expect(
+      reopened
+        .getByRole("list", { name: "Наявні фото позиції" })
+        .getByRole("img"),
+    ).toHaveCount(2);
+    await reopened.getByRole("button", { name: "Прибрати фото 1" }).click();
+    await expect(
+      reopened.getByRole("group", { name: "Підтвердження видалення фото" }),
+    ).toContainText("Прибрати фото 1?");
+    await reopened.getByRole("button", { name: "Так, видалити" }).click();
+    await expect(
+      reopened
+        .getByRole("list", { name: "Наявні фото позиції" })
+        .getByRole("img"),
+    ).toHaveCount(1);
+    expect(deletedPhotos).toHaveLength(1);
+    expect(deletedPhotos[0]).toMatch(
+      /\/listings\/lst_edit_photos\/media\/photo-existing-1$/,
+    );
+  });
+
+  test("renders price variants as a vertical list on the listing card", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page);
+    backend.setListings([
+      {
+        id: "lst_variants_1",
+        vendor_id: "vnd_e2e_01",
+        title: "Свічка з варіантами",
+        description: "Свічка з бджолиного воску ручної роботи.",
+        listing_type: "product",
+        category_slug: "dim",
+        price_uah: 250,
+        price_variants: [
+          { label: "10 мл", price_uah: 250 },
+          { label: "30 мл", price_uah: 500 },
+        ],
+        service_format: null,
+        service_formats: null,
+        service_participation: null,
+        min_participants: null,
+        max_participants: null,
+        price_unit: null,
+        duration: null,
+        state: "draft",
+      },
+    ]);
+    await backend.registerRoutes();
+
+    await page.goto("/artisan/login");
+    await page.getByLabel(/Електронна пошта/).fill("variants@craft.ua");
+    await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+
+    const variants = page.getByRole("list", { name: "Варіанти та ціни" });
+    await expect(variants.getByRole("listitem")).toHaveCount(2);
+    await expect(variants.getByRole("listitem").nth(0)).toContainText(
+      "10 мл —",
+    );
+    await expect(variants.getByRole("listitem").nth(1)).toContainText(
+      "30 мл —",
+    );
   });
 
   test("shows invalid invite code (403) error and retries with use_pending_registration", async ({

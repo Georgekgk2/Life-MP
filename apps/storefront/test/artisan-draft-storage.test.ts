@@ -127,8 +127,8 @@ describe("artisan draft storage", () => {
       duration: "",
       priceUah: "",
       priceVariants: [
-        { label: "10 мл", priceUah: "" },
-        { label: "", priceUah: "500" },
+        { label: "10 мл", priceUah: "", description: "" },
+        { label: "", priceUah: "500", description: "" },
       ],
       serviceFormats: [],
       serviceParticipation: [],

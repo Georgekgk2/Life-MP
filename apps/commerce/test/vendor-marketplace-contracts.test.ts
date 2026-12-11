@@ -299,6 +299,11 @@ describe("vendor listing product and service contract", () => {
     { price_unit: "hour" },
     { service_participation: ["online"] },
     { price_variants: [{ label: "", price_uah: 150 }] },
+    {
+      price_variants: [
+        { label: "Велика", price_uah: 150, description: "а".repeat(501) },
+      ],
+    },
   ])("rejects invalid service details: %j", (details) => {
     expect(
       VendorListingCreateInput.safeParse({
@@ -314,6 +319,24 @@ describe("vendor listing product and service contract", () => {
       { label: "3 місяці", price_uah: 2700 },
       { label: "1 місяць", price_uah: 1000 },
     ];
+    const description = "а".repeat(500);
+    expect(
+      VendorListingCreateInput.parse({
+        ...service,
+        service_format: "online",
+        price_uah: undefined,
+        price_variants: [
+          { ...price_variants[0]!, description: ` ${description} ` },
+          { ...price_variants[1]!, description: "  " },
+        ],
+      }),
+    ).toMatchObject({
+      price_uah: 1000,
+      price_variants: [
+        { label: "3 місяці", price_uah: 2700, description },
+        { label: "1 місяць", price_uah: 1000, description: null },
+      ],
+    });
     expect(
       VendorListingCreateInput.parse({
         ...service,
@@ -776,7 +799,10 @@ describe("vendor listing route tenant and publish-state guards", () => {
       expect.objectContaining({
         id: "listing_1",
         price_uah: 500,
-        price_variants,
+        price_variants: price_variants.map((variant) => ({
+          ...variant,
+          description: null,
+        })),
       }),
     );
     expect(res.status()).toBe(200);

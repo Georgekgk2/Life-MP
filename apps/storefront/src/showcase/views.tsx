@@ -498,14 +498,21 @@ export async function ShowcaseListingView({
             </p>
             {listing.price_variants?.length ? (
               <dl className="data-list" aria-label="Варіанти та ціни">
-                {listing.price_variants.map(({ label, price_uah }, index) => (
-                  <div className="data-list__item" key={index}>
-                    <dt className="data-list__label">{label}</dt>
-                    <dd className="data-list__value">
-                      {formatHryvnia(price_uah)}
-                    </dd>
-                  </div>
-                ))}
+                {listing.price_variants.map(
+                  ({ label, price_uah, description }, index) => (
+                    <div className="data-list__item" key={index}>
+                      <dt className="data-list__label">{label}</dt>
+                      <dd className="data-list__value">
+                        {formatHryvnia(price_uah)}
+                        {description?.trim() ? (
+                          <span className="artisan-cabinet__variant-description">
+                            {description.trim()}
+                          </span>
+                        ) : null}
+                      </dd>
+                    </div>
+                  ),
+                )}
               </dl>
             ) : null}
             {details.length > 0 ? (

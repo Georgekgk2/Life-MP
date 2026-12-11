@@ -15,7 +15,7 @@ import {
   formatListingParticipation,
   formatListingPrice,
   formatListingServiceFormats,
-  formatListingVariants,
+  formatListingVariantDetails,
 } from "@/lib/artisan-listing-display";
 import { getTeamListings, moderateTeamListing } from "@/lib/team-api";
 import { useTeamDecision, useTeamList } from "@/lib/team-hooks";
@@ -261,7 +261,7 @@ function ListingCard({
     )?.label ?? "не вказано";
   const formats = formatListingServiceFormats(listing);
   const participation = formatListingParticipation(listing);
-  const variants = formatListingVariants(listing);
+  const variants = formatListingVariantDetails(listing);
   const submitted = formatTeamDate(listing.submitted_at);
   const decided = formatTeamDate(listing.latest_decision?.created_at ?? null);
   const actions = teamListingActions(listing.state);
@@ -304,10 +304,26 @@ function ListingCard({
           <dt>Категорія</dt>
           <dd>{categoryLabel}</dd>
         </div>
-        {variants ? (
+        {variants.length > 0 ? (
           <div>
             <dt>Варіанти</dt>
-            <dd>{variants}</dd>
+            <dd>
+              <ul
+                className="artisan-cabinet__variants"
+                aria-label="Варіанти та ціни"
+              >
+                {variants.map((variant, index) => (
+                  <li key={`${index}-${variant.priceText}`}>
+                    {variant.priceText}
+                    {variant.description ? (
+                      <span className="artisan-cabinet__variant-description">
+                        {variant.description}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </dd>
           </div>
         ) : null}
         {listing.listing_type === "service" ? (

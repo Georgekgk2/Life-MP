@@ -127,6 +127,9 @@ describe("presentListings", () => {
       ...emptyListingFields,
       price_variants: variants,
     });
+    expect(product?.["price_variants"]).toEqual([
+      { label: "Стандарт", price_uah: 200, description: null },
+    ]);
   });
 
   it("never leaks storage keys or reviewers from loaded relations", async () => {

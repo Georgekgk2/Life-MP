@@ -25,11 +25,27 @@ export function formatListingPrice(listing: ListingMetadata): string | null {
     : price;
 }
 
-export function formatListingVariants(listing: ListingMetadata): string {
+export function formatListingVariantItems(listing: ListingMetadata): string[] {
   return (
-    listing.price_variants
-      ?.map(({ label, price_uah }) => `${label} — ${formatHryvnia(price_uah)}`)
-      .join(" · ") ?? ""
+    listing.price_variants?.map(
+      ({ label, price_uah }) => `${label} — ${formatHryvnia(price_uah)}`,
+    ) ?? []
+  );
+}
+
+export function formatListingVariants(listing: ListingMetadata): string {
+  return formatListingVariantItems(listing).join(" · ");
+}
+
+export function formatListingVariantDetails(
+  listing: ListingMetadata,
+): Array<{ label: string; priceText: string; description: string | null }> {
+  return (
+    listing.price_variants?.map(({ label, price_uah, description }) => ({
+      label,
+      priceText: `${label} — ${formatHryvnia(price_uah)}`,
+      description: description?.trim() ? description.trim() : null,
+    })) ?? []
   );
 }
 

@@ -42,7 +42,13 @@ const draftSchema = storedPrefsSchema
     description: z.string().max(5000),
     priceUah: z.string(),
     priceVariants: z
-      .array(z.object({ label: z.string().max(60), priceUah: z.string() }))
+      .array(
+        z.object({
+          label: z.string().max(60),
+          priceUah: z.string(),
+          description: z.string().max(500).default(""),
+        }),
+      )
       .max(MAX_ARTISAN_PRICE_VARIANTS)
       .default([]),
     serviceParticipation: z

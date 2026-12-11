@@ -31,6 +31,7 @@ import {
 } from "../src/lib/artisan-bff";
 import { formatHryvnia } from "../src/formatters";
 import {
+  formatListingVariantItems,
   formatListingPrice,
   formatListingVariants,
 } from "../src/lib/artisan-listing-display";
@@ -250,6 +251,7 @@ describe("artisan cabinet schemas", () => {
       [{ ...first, priceUah: 0 }],
       [{ ...first, priceUah: 1.5 }],
       [{ ...first, priceUah: 100_001 }],
+      [{ ...first, description: "а".repeat(501) }],
       Array.from({ length: 11 }, () => first),
     ]) {
       expect(
@@ -257,6 +259,12 @@ describe("artisan cabinet schemas", () => {
           .success,
       ).toBe(false);
     }
+    expect(
+      artisanListingSchema.parse({
+        ...listing,
+        priceVariants: [{ ...first, description: "а".repeat(500) }],
+      }).priceVariants,
+    ).toEqual([{ ...first, description: "а".repeat(500) }]);
   });
 
   it("requires a service price, formats and duration, with optional group settings", () => {
@@ -657,8 +665,8 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
     });
     const saved = await createArtisanListing(product);
     const variants = [
-      { label: "30 мл", price_uah: 500 },
-      { label: "10 мл", price_uah: 250 },
+      { label: "30 мл", price_uah: 500, description: null },
+      { label: "10 мл", price_uah: 250, description: null },
     ];
     expect(
       JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)),
@@ -710,6 +718,10 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       `від ${formatHryvnia(1000)} / за 1 людину`,
     );
     expect(formatListingVariants(saved)).toContain("3 місяці — ");
+    expect(formatListingVariantItems(saved)).toEqual([
+      `3 місяці — ${formatHryvnia(2700)}`,
+      `1 місяць — ${formatHryvnia(1000)}`,
+    ]);
   });
 
   it("prefers service_formats arrays, including empty arrays, and falls back to the legacy format", async () => {

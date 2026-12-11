@@ -489,3 +489,13 @@ Public infrastructure accessibility не є application, legal, financial або
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:d6a90968e4c9ac37bac784a772c7a12b7d291228cdbbb937da763c291157f945`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:d1a001ae8bea279984bc47df4937859f6e9b2be2ecf701552837f55eef0fae36`.
 - **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`3fbf3eb0e7e1ac715efb26ac65a0e87a33915ca330330a43137fb5082a3689e4`); pre-cutover backup у `/var/backups/life-mp/demo-a67750e`.
+
+### DEMO-UPDATE-20ccfcb — публічна вітрина та форма «Написати майстру» за прапорцем
+
+- **Дата запису:** 2026-12-11.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** публічна вітрина схвалених карток і форма запиту майстру з копією команді, контакти майстрів приховані (PR #169). Нова env-змінна `SHOWCASE_ENABLED` (за замовчуванням `false`): промоут виконується з вимкненою вітриною; вмикання — окреме рішення власника. Нових міграцій немає.
+- **Незмінний release candidate:** merged source commit `20ccfcbb1064a1b791fa04eb52de78c50ee1111c` (PR #169), [Release Container Images run 48853745426](https://github.com/Georgekgk2/Life-MP/actions/runs/48853745426), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `65004aa7ad28749168675133875e3987400d171f222f6d52868ae612e89a9e64`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:9500ed3eb2b4277e3bd6af07eb8a1dfb5c555c4fa0a7226274c7a71b71b6ea4b`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:847d861c6d37949838f0ba6add23d33f609a5ac2f7544a5aeaa88a9f8047df28`.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`13ff1a022ef64f21250e1da0b39f94c07f02368d7e0a86c6bd832ce543e73e7e`); pre-cutover backup у `/var/backups/life-mp/demo-20ccfcb`.

@@ -1,8 +1,13 @@
+import type { Person, StorefrontCatalogProduct } from "@life/types";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CardImage } from "@/components/card-image";
 import { EmptyState } from "@/components/empty-state";
+import { PersonCard } from "@/components/person-card";
 import { SectionHeading } from "@/components/section-heading";
+import { getCatalogSnapshot } from "@/catalog/server";
+import { people as fixturePeople } from "@/fixtures";
 import {
   formatListingParticipation,
   formatListingPrice,
@@ -115,6 +120,104 @@ function ListingGrid({ listings }: { listings: ShowcaseListing[] }) {
   );
 }
 
+/** Demo-only fixtures shown below the real approved listings. */
+export const DEMO_NOTICE =
+  "Демо-оголошення — приклади для перегляду структури вітрини. Це не реальні товари майстрів, замовлення та оплата недоступні. Приберемо їх перед комерційним запуском.";
+
+/**
+ * Fixture products come from the catalog snapshot and are always synthetic.
+ * A missing or unavailable snapshot never breaks the real showcase.
+ */
+export async function getDemoProducts(): Promise<StorefrontCatalogProduct[]> {
+  const result = await getCatalogSnapshot().catch(() => null);
+  if (!result || result.kind !== "ready") return [];
+  return result.snapshot.products.filter((product) => product.isSynthetic);
+}
+
+function demoProductHref({ categorySlug, slug }: StorefrontCatalogProduct) {
+  return `/catalog/${categorySlug}/${slug}` as const;
+}
+
+function DemoProductCard({ product }: { product: StorefrontCatalogProduct }) {
+  const href = demoProductHref(product);
+
+  return (
+    <article className="card product-card" data-demo-product>
+      <Link
+        href={href}
+        className="card__visual card__visual-link"
+        tabIndex={-1}
+        aria-hidden="true"
+      >
+        <CardImage src={product.imageSrc} alt="" />
+      </Link>
+      <div className="card__content">
+        <p className="card__eyebrow">Демо · приклад</p>
+        <h3 className="card__title">
+          <Link className="card__title-link" href={href}>
+            {product.name}
+          </Link>
+        </h3>
+        <p className="card__description showcase-clamp">
+          {product.description}
+        </p>
+        <div className="card__meta">
+          <strong>{formatHryvnia(product.priceUah)}</strong>
+          <span>{product.provider.name}</span>
+        </div>
+        <p>
+          <span className="badge badge--demo">Демо-оголошення</span>
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function DemoProductsSection({
+  products,
+  title = "Демо-оголошення",
+}: {
+  products: StorefrontCatalogProduct[];
+  title?: string;
+}) {
+  if (products.length === 0) return null;
+
+  return (
+    <section className="showcase-stack" aria-label={title} data-demo-products>
+      <SectionHeading eyebrow="Демо" title={title} description={DEMO_NOTICE} />
+      <div className="content-grid showcase-grid">
+        {products.map((product) => (
+          <DemoProductCard
+            key={`${product.categorySlug}-${product.slug}`}
+            product={product}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function DemoPeopleSection({ people }: { people: readonly Person[] }) {
+  return (
+    <section
+      className="showcase-stack"
+      aria-label="Демо-майстри"
+      data-demo-people
+    >
+      <SectionHeading
+        eyebrow="Демо"
+        title="Демо-майстри"
+        description={DEMO_NOTICE}
+      />
+      <div className="content-grid showcase-grid">
+        {people.map((person) => (
+          <PersonCard key={person.slug} person={person} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ArtisanCard({
   artisan,
   listings,
@@ -173,7 +276,10 @@ function BetaNotice() {
 }
 
 export async function ShowcaseHome() {
-  const listings = await getShowcaseListings();
+  const [listings, demoProducts] = await Promise.all([
+    getShowcaseListings(),
+    getDemoProducts(),
+  ]);
 
   return (
     <>
@@ -219,6 +325,18 @@ export async function ShowcaseHome() {
           </div>
         </section>
       ) : null}
+      {demoProducts.length > 0 ? (
+        <div className="page-section page-section--muted">
+          <div className="page-shell">
+            <DemoProductsSection products={demoProducts.slice(0, 4)} />
+          </div>
+        </div>
+      ) : null}
+      <div className="page-section">
+        <div className="page-shell">
+          <DemoPeopleSection people={fixturePeople.slice(0, 3)} />
+        </div>
+      </div>
     </>
   );
 }
@@ -227,7 +345,13 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
   const label = category ? getCategoryLabel(category) : null;
   if (category && !label) notFound();
 
-  const listings = await getShowcaseListings();
+  const [listings, demoProducts] = await Promise.all([
+    getShowcaseListings(),
+    getDemoProducts(),
+  ]);
+  const visibleDemoProducts = category
+    ? demoProducts.filter(({ categorySlug }) => categorySlug === category)
+    : demoProducts;
   const categories = vendorCategoryOptions
     .map((option) => ({
       ...option,
@@ -272,18 +396,30 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
           </nav>
         ) : null}
         {listings ? (
-          <ListingGrid
-            listings={
-              category
-                ? listings.filter(
-                    ({ category_slug }) => category_slug === category,
-                  )
-                : listings
-            }
-          />
+          <>
+            <SectionHeading
+              eyebrow="Реальні оголошення"
+              title={
+                category
+                  ? "Схвалені позиції в цій категорії"
+                  : "Схвалені позиції майстрів"
+              }
+              description="Ці позиції опублікували реальні майстри. Можна надіслати запит напряму."
+            />
+            <ListingGrid
+              listings={
+                category
+                  ? listings.filter(
+                      ({ category_slug }) => category_slug === category,
+                    )
+                  : listings
+              }
+            />
+          </>
         ) : (
           <Unavailable />
         )}
+        <DemoProductsSection products={visibleDemoProducts} />
       </div>
     </section>
   );
@@ -424,6 +560,7 @@ export async function ShowcasePeople() {
             description="Перші майстри вже готують свої сторінки."
           />
         )}
+        <DemoPeopleSection people={fixturePeople} />
       </div>
     </section>
   );
@@ -459,5 +596,57 @@ export async function ShowcaseArtisanView({ handle }: { handle: string }) {
         )}
       </div>
     </section>
+  );
+}
+
+export async function ShowcaseDemoListingView({
+  category,
+  id,
+}: {
+  category: string;
+  id: string;
+}) {
+  const demoProducts = await getDemoProducts();
+  const product = demoProducts.find(
+    (item) => item.slug === id && item.categorySlug === category,
+  );
+  if (!product) notFound();
+
+  return (
+    <article className="page-section page-section--spacious">
+      <div className="page-shell">
+        <p>
+          <Link className="text-link" href={`/catalog/${category}`}>
+            ← {getCategoryLabel(category) ?? category}
+          </Link>
+        </p>
+        <div className="product-detail-layout">
+          <div className="product-detail-media">
+            {product.imageSrc ? (
+              <img src={product.imageSrc} alt={product.name} loading="eager" />
+            ) : (
+              <div className="card__image-fallback">Фото ще немає</div>
+            )}
+          </div>
+
+          <div className="product-detail-info showcase-stack">
+            <div>
+              <p className="card__eyebrow">Демо · приклад</p>
+              <h1>{product.name}</h1>
+              <p>{product.provider.name}</p>
+            </div>
+            <p className="showcase-price">{formatHryvnia(product.priceUah)}</p>
+            <p className="showcase-text">{product.description}</p>
+            <p>
+              <span className="badge badge--demo">Демо-оголошення</span>
+            </p>
+            <aside className="notice notice--warning" aria-label="Демо">
+              <h2 className="notice__title">Демо-оголошення</h2>
+              <p>{DEMO_NOTICE}</p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </article>
   );
 }

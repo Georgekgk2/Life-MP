@@ -5,18 +5,38 @@ const DEMO_URL = "http://127.0.0.1:3100";
 test.use({ baseURL: "http://127.0.0.1:3101" });
 
 test.describe("public showcase", () => {
-  test("shows real listings and hides demo content", async ({ page }) => {
+  test("shows real listings first and keeps labeled demo examples", async ({
+    page,
+  }) => {
     await page.goto("/catalog");
     await expect(
       page.getByRole("heading", { name: "Вироби та послуги майстрів" }),
     ).toBeVisible();
-    await expect(page.locator("main article")).toHaveCount(2);
+    await expect(
+      page.locator("main article:not([data-demo-product])"),
+    ).toHaveCount(2);
     await expect(page.getByText("від 350")).toBeVisible();
     await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
 
+    const demo = page.locator("[data-demo-products]");
+    await expect(demo).toBeVisible();
+    await expect(
+      demo.getByRole("heading", { name: "Демо-оголошення" }),
+    ).toBeVisible();
+    await expect(
+      demo.getByText(/приклади для перегляду структури вітрини/),
+    ).toBeVisible();
+    await expect(demo.getByText("Футболка «Світло»")).toBeVisible();
+
     await page.getByRole("link", { name: "Кераміка та посуд (1)" }).click();
     await expect(page).toHaveURL(/keramika-i-posud$/);
-    await expect(page.locator("main article")).toHaveCount(1);
+    await expect(
+      page.locator("main article:not([data-demo-product])"),
+    ).toHaveCount(1);
+    await expect(page.locator("main article[data-demo-product]")).toHaveCount(
+      0,
+    );
+    await expect(page.getByText("Демо-оголошення")).toHaveCount(0);
 
     const overflow = await page.evaluate(
       () =>
@@ -29,8 +49,11 @@ test.describe("public showcase", () => {
   test("home and artisan pages list the same artisans", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Демонстраційний режим")).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Демо-майстри" }),
+    ).toBeVisible();
     await page
-      .getByRole("region", { name: "Майстри" })
+      .getByRole("region", { name: "Майстри", exact: true })
       .getByRole("link", { name: "Майстерня Глина" })
       .click();
     await expect(
@@ -75,6 +98,31 @@ test.describe("public showcase", () => {
     await expect(page.getByText("60 хвилин")).toBeVisible();
   });
 
+  test("demo listing is labeled and cannot be ordered", async ({ page }) => {
+    await page.goto("/catalog/odiah/futbolka-svitlo");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Футболка «Світло»" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Демо · приклад", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/приклади для перегляду структури вітрини/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Надіслати запит" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
+  });
+
+  test("demo people fall back to informational profiles", async ({ page }) => {
+    const response = await page.goto("/people/olena");
+    expect(response?.status()).toBe(200);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Олена" }),
+    ).toBeVisible();
+  });
+
   test("unknown pages and cross-site inquiries are rejected", async ({
     page,
     request,
@@ -82,7 +130,6 @@ test.describe("public showcase", () => {
     for (const path of [
       "/catalog/nope",
       "/catalog/keramika-i-posud/lst_massage",
-      "/people/olena",
     ]) {
       expect((await page.goto(path))?.status(), path).toBe(404);
     }

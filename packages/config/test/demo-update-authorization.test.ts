@@ -47,11 +47,11 @@ const DEFAULT_COMPOSE_YAML = `services:
   redis:
     image: redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
   commerce:
-    image: sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4
+    image: ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4
     environment:
       NODE_ENV: production
   storefront:
-    image: sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4
+    image: ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4
     environment:
       NODE_ENV: production
       LIFE_RUNTIME_ENV: public-demo
@@ -120,9 +120,9 @@ function setupFixture(
       host_backup_directory: "/var/backups/life-mp/demo-ed69438",
       images: {
         commerce:
-          "sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
+          "ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
         storefront:
-          "sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4",
+          "ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4",
       },
       operations: ["discovery", "promote", "verify", "rollback"],
       runner: {
@@ -154,10 +154,10 @@ describe("DEMO-UPDATE-ed69438 authorization & containment integration", () => {
       expect(grant.environment).toBe("public-demo");
       expect(grant.host).toBe("34.139.21.224");
       expect(grant.images.commerce).toBe(
-        "sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
+        "ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
       );
       expect(grant.images.storefront).toBe(
-        "sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4",
+        "ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4",
       );
 
       const scanResult = scanDeploymentContainment(tempDir);
@@ -414,7 +414,7 @@ describe("DEMO-UPDATE-ed69438 authorization & containment integration", () => {
     const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-bad-compose-image-"));
     try {
       const badComposeYaml = DEFAULT_COMPOSE_YAML.replace(
-        "sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
+        "ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
         "ghcr.io/georgekgk2/life-commerce:latest",
       );
       setupFixture(tempDir, { composeYaml: badComposeYaml });

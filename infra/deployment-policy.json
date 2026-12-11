@@ -25,8 +25,8 @@
     "host_deploy_directory": "/opt/life-mp/current/deploy",
     "host_backup_directory": "/var/backups/life-mp/demo-ed69438",
     "images": {
-      "commerce": "sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
-      "storefront": "sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4"
     },
     "operations": ["discovery", "promote", "verify", "rollback"],
     "runner": {
@@ -35,7 +35,7 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "c34653842e0acefcffcc6bc22ab92b22dc4eb6f580f96774637c8f2769f49e88"
+      "sha256": "11a5dd5d654d8a99e2f116df5311f8d7e8ea00349898d0e62620d40c86d3d437"
     }
   },
   "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-ed69438 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment.",

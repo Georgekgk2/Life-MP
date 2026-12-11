@@ -21,7 +21,7 @@ type MockListing = {
     | "archived";
 };
 
-function setupMockArtisanBackend(page: Page) {
+function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
   let isAuthenticated = false;
   let listingCounter = 1;
   const capturedCreatePayloads: Record<string, unknown>[] = [];
@@ -229,7 +229,10 @@ function setupMockArtisanBackend(page: Page) {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ listings }),
+          body: JSON.stringify({
+            listings,
+            media_upload: { enabled: enableMediaUpload },
+          }),
         });
         return;
       }
@@ -333,15 +336,17 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
     await page.getByLabel(/Електронна пошта/).fill("olena@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
-    await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Показати пароль" }).click();
+    await expect(page.getByLabel(/^Пароль/)).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "Сховати пароль" }).click();
+    await expect(page.getByLabel(/^Пароль/)).toHaveAttribute(
+      "type",
+      "password",
+    );
     await page
       .getByLabel(/Назва майстерні або бренду/)
       .fill("Майстерня «Глина та Світло»");
     await page.getByLabel(/Ім’я майстра/).fill("Олена Ковальчук");
-    await page.getByLabel(/Місто або регіон/).fill("Львів");
-    await page
-      .getByLabel(/Коротко про ремесло/)
-      .fill("Авторська кераміка з карпатської глини.");
     await page.locator("#artisan-reg-terms").check({ force: true });
     await page.locator("#artisan-reg-privacy").check({ force: true });
     await page
@@ -359,6 +364,8 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect(backend.getRegisterPayloads()[0]?.invite_code).toBe(
       "LIFE-BETA-2026",
     );
+    expect(backend.getRegisterPayloads()[0]).not.toHaveProperty("location");
+    expect(backend.getRegisterPayloads()[0]).not.toHaveProperty("summary");
 
     // Verify zero auth tokens persisted in browser storage
     const storageSnapshot = await page.evaluate(() => ({
@@ -390,7 +397,13 @@ test.describe("Real Artisan Cabinet E2E", () => {
         "Глечик ручної роботи з натуральної глини, випалений у дров’яній печі.",
       );
     await page.getByLabel(/Ціна, гривні/).fill("780");
-    await page.getByRole("button", { name: "Зберегти чернетку" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+    await expect(page.getByLabel(/Назва виробу/)).toHaveValue(
+      "Керамічний глечик «Роса»",
+    );
+    await expect(page.getByLabel(/Ціна, гривні/)).toHaveValue("780");
+    await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
     await expect(
       page.getByRole("heading", { name: "Керамічний глечик «Роса»" }),
     ).toBeVisible();
@@ -400,20 +413,22 @@ test.describe("Real Artisan Cabinet E2E", () => {
 
     // 6. Create a service draft with format & duration
     await page.getByRole("button", { name: "Додати позицію" }).click();
+    await expect(page.getByLabel(/Категорія/)).toHaveValue("dim");
     await page.getByLabel("Послуга / майстер-клас").check();
     await page
       .getByLabel(/Назва послуги або майстер-класу/)
       .fill("Майстер-клас із ліплення чашки");
     await page.getByLabel(/Категорія/).selectOption("maisteria");
     await page.getByLabel(/Формат проведення/).selectOption("offline_studio");
-    await page.getByLabel(/Тривалість/).fill("2 години");
+    await page.getByRole("button", { name: "2 год", exact: true }).click();
+    await expect(page.getByLabel(/Тривалість/)).toHaveValue("2 год");
     await page
       .getByLabel(/Опис послуги або програми/)
       .fill(
         "Спокійне практичне заняття у майстерні з ручного ліплення власної чашки.",
       );
     await page.getByLabel(/Вартість послуги, гривні/).fill("1100");
-    await page.getByRole("button", { name: "Зберегти чернетку" }).click();
+    await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
     await expect(
       page.getByRole("heading", { name: "Майстер-клас із ліплення чашки" }),
     ).toBeVisible();
@@ -442,12 +457,36 @@ test.describe("Real Artisan Cabinet E2E", () => {
     );
     await expect(page.getByText("Надіслано на перевірку")).toBeVisible();
 
-    // 9. Logout -> redirects to /artisan/login
+    // 9. Duplicate and submit a service without copying its title.
+    await page
+      .getByRole("button", {
+        name: "Дублювати: Майстер-клас із ліплення чашки",
+      })
+      .click();
+    const duplicateTitle = page.getByLabel(/Назва послуги або майстер-класу/);
+    await expect(duplicateTitle).toBeFocused();
+    await expect(duplicateTitle).toHaveValue("");
+    await expect(page.getByLabel(/Формат проведення/)).toHaveValue(
+      "offline_studio",
+    );
+    await expect(page.getByLabel(/Тривалість/)).toHaveValue("2 год");
+    await expect(page.getByLabel(/Вартість послуги, гривні/)).toHaveValue(
+      "1100",
+    );
+    await duplicateTitle.fill("Майстер-клас із ліплення тарілки");
+    await page
+      .getByRole("button", { name: "Зберегти і надіслати на модерацію" })
+      .click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Позицію створено та надіслано на модерацію.",
+    );
+
+    // 10. Logout -> redirects to /artisan/login
     await page.getByRole("button", { name: "Вийти" }).click();
     await expect(page).toHaveURL("/artisan/login");
     await expectNoHorizontalOverflow(page);
 
-    // 10. Unauthenticated /artisan/cabinet renders login/register prompt
+    // 11. Unauthenticated /artisan/cabinet renders login/register prompt
     await page.goto("/artisan/cabinet");
     await expect(
       page.getByRole("heading", { name: "Увійдіть у кабінет майстра" }),
@@ -459,7 +498,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
       page.getByRole("link", { name: "Зареєструвати кабінет майстра" }),
     ).toBeVisible();
 
-    // 11. Login flow -> back to /artisan/cabinet
+    // 12. Login flow -> back to /artisan/cabinet
     await page.getByRole("link", { name: "Увійти в кабінет" }).click();
     await expect(page).toHaveURL("/artisan/login");
     await page.getByLabel(/Електронна пошта/).fill("olena@craft.ua");
@@ -474,17 +513,104 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect(hydrationErrors).toEqual([]);
   });
 
+  test("retries remaining photos on the same draft before sending it to moderation", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, true);
+    await backend.registerRoutes();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAJzQnCgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    let uploadAttempts = 0;
+    await page.route("**/artisan/api/listings/*/media", async (route) => {
+      uploadAttempts += 1;
+      if (uploadAttempts === 2) {
+        await route.fulfill({
+          status: 503,
+          json: { code: "media_unavailable" },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 201,
+        json: {
+          media: { id: `photo-${uploadAttempts}`, position: uploadAttempts },
+        },
+      });
+    });
+    await page.route("**/artisan/api/listings/*/media/*", (route) =>
+      route.fulfill({ contentType: "image/png", body: png }),
+    );
+    const operations: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/listings")) operations.push("create");
+      if (path.endsWith("/media")) operations.push("upload");
+      if (path.endsWith("/submit")) operations.push("submit");
+    });
+
+    await page.goto("/artisan/login");
+    await page.getByLabel(/Електронна пошта/).fill("photo@craft.ua");
+    await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+    await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+    await page.getByLabel(/Назва виробу/).fill("Глечик із фотографіями");
+    await page.getByLabel(/Категорія/).selectOption("dim");
+    await page
+      .getByLabel(/Опис виробу/)
+      .fill("Авторський глечик ручної роботи з натуральної глини.");
+    await page.getByLabel(/Ціна, гривні/).fill("780");
+    await page.getByLabel("Фото позиції").setInputFiles(
+      ["cover.png", "detail.png", "extra.png"].map((name) => ({
+        name,
+        mimeType: "image/png",
+        buffer: png,
+      })),
+    );
+    const photos = page.getByRole("list", { name: "Вибрані фото" });
+    await expect(photos.getByRole("img")).toHaveCount(3);
+    await page
+      .getByRole("button", { name: "Прибрати фото: extra.png" })
+      .click();
+
+    const submit = page.getByRole("button", {
+      name: "Зберегти і надіслати на модерацію",
+    });
+    await submit.click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Чернетку збережено, але не вдалося додати фото «detail.png».",
+    );
+    expect(operations).toEqual(["create", "upload", "upload"]);
+    await expect(photos.getByRole("img", { name: "detail.png" })).toBeVisible();
+    await expect(photos.getByRole("img", { name: "cover.png" })).toHaveCount(0);
+    await submit.click();
+
+    await expect(page.getByRole("status")).toHaveText(
+      "Позицію створено та надіслано на модерацію.",
+    );
+    expect(operations).toEqual([
+      "create",
+      "upload",
+      "upload",
+      "upload",
+      "submit",
+    ]);
+    expect(backend.getCreatePayloads()).toHaveLength(1);
+  });
+
   test("shows invalid invite code (403) error and retries with use_pending_registration", async ({
     page,
   }) => {
     const backend = setupMockArtisanBackend(page);
     await backend.registerRoutes();
 
-    await page.goto("/artisan/register");
-    await page.locator("#artisan-register-invite-code").fill("INVALID-INVITE");
+    await page.goto("/artisan/register?invite=%20INVALID-INVITE%20");
+    await expect(page.getByText("Код запрошення активовано ✓")).toBeVisible();
+    await expect(page.locator("#artisan-register-invite-code")).toHaveCount(0);
     await page.getByLabel(/Електронна пошта/).fill("invite@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
-    await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
     await page
       .getByLabel(/Назва майстерні або бренду/)
       .fill("Майстерня «Світло»");
@@ -505,6 +631,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
 
     const firstPayload = backend.getRegisterPayloads()[0];
     expect(firstPayload?.use_pending_registration).toBeUndefined();
+    expect(firstPayload?.invite_code).toBe("INVALID-INVITE");
 
     await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
     await page
@@ -523,11 +650,13 @@ test.describe("Real Artisan Cabinet E2E", () => {
     const backend = setupMockArtisanBackend(page);
     await backend.registerRoutes();
 
-    await page.goto("/artisan/register");
-    await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
+    await page.goto("/artisan/register?invite=LIFE-BETA-2026");
+    await page.getByRole("button", { name: "Змінити код" }).click();
+    await expect(page.locator("#artisan-register-invite-code")).toHaveValue(
+      "LIFE-BETA-2026",
+    );
     await page.getByLabel(/Електронна пошта/).fill("retry@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
-    await page.getByLabel(/Підтвердження пароля/).fill("StrongPassword123!");
     await page
       .getByLabel(/Назва майстерні або бренду/)
       .fill("Зайнята майстерня");

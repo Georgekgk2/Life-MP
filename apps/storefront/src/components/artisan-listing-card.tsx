@@ -122,6 +122,7 @@ type ArtisanListingCardProps = {
     listing: VendorListing,
     event: MouseEvent<HTMLButtonElement>,
   ) => void;
+  onDuplicate?: (listing: VendorListing) => void;
   onSubmit: (listing: VendorListing) => void;
   onTogglePhotos: (listingId: string) => void;
   onPhotoAdded: (listingId: string, photo: ArtisanListingMedia) => void;
@@ -138,6 +139,7 @@ export function ArtisanListingCard({
   photosBusy,
   justCreated,
   onEdit,
+  onDuplicate,
   onSubmit,
   onTogglePhotos,
   onPhotoAdded,
@@ -218,6 +220,16 @@ export function ArtisanListingCard({
               onClick={() => onTogglePhotos(listing.id)}
             >
               {photosLabel}
+            </button>
+          ) : null}
+          {onDuplicate ? (
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              onClick={() => onDuplicate(listing)}
+              aria-label={`Дублювати: ${listing.title}`}
+            >
+              Дублювати
             </button>
           ) : null}
           {editable ? (

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { ArtisanApiError, registerArtisan } from "@/lib/artisan-api";
 import {
@@ -18,11 +18,8 @@ type RegisterFormState = {
   inviteCode: string;
   email: string;
   password: string;
-  passwordConfirm: string;
   workshopName: string;
   displayName: string;
-  location: string;
-  summary: string;
   acceptedTerms: boolean;
   acceptedPrivacy: boolean;
 };
@@ -33,11 +30,8 @@ const REGISTER_FIELD_ORDER = [
   { field: "inviteCode", id: "artisan-register-invite-code" },
   { field: "email", id: "artisan-reg-email" },
   { field: "password", id: "artisan-reg-password" },
-  { field: "passwordConfirm", id: "artisan-reg-password-confirm" },
   { field: "workshopName", id: "artisan-reg-workshop" },
   { field: "displayName", id: "artisan-reg-display-name" },
-  { field: "location", id: "artisan-reg-location" },
-  { field: "summary", id: "artisan-reg-summary" },
   { field: "acceptedTerms", id: "artisan-reg-terms" },
   { field: "acceptedPrivacy", id: "artisan-reg-privacy" },
 ] as const;
@@ -46,18 +40,23 @@ const INITIAL_STATE: RegisterFormState = {
   inviteCode: "",
   email: "",
   password: "",
-  passwordConfirm: "",
   workshopName: "",
   displayName: "",
-  location: "",
-  summary: "",
   acceptedTerms: false,
   acceptedPrivacy: false,
 };
 
 export function ArtisanRegisterForm() {
   const router = useRouter();
-  const [form, setForm] = useState<RegisterFormState>(INITIAL_STATE);
+  const queryInvite = useSearchParams().get("invite")?.trim() ?? "";
+  const initialInvite =
+    queryInvite.length >= 3 && queryInvite.length <= 128 ? queryInvite : "";
+  const [form, setForm] = useState<RegisterFormState>(() => ({
+    ...INITIAL_STATE,
+    inviteCode: initialInvite,
+  }));
+  const [isEditingInvite, setIsEditingInvite] = useState(!initialInvite);
+  const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<RegisterFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -65,6 +64,11 @@ export function ArtisanRegisterForm() {
     email: string;
     hasPendingRegistration: boolean;
   } | null>(null);
+  const inviteInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialInvite && isEditingInvite) inviteInputRef.current?.focus();
+  }, [initialInvite, isEditingInvite]);
 
   useEffect(() => {
     return () => {
@@ -141,6 +145,7 @@ export function ArtisanRegisterForm() {
         } else {
           pendingRegistrationRef.current = null;
         }
+        if (error.code === "invalid_invite_code") setIsEditingInvite(true);
         setSubmitError(error.message);
       } else {
         pendingRegistrationRef.current = null;
@@ -175,53 +180,68 @@ export function ArtisanRegisterForm() {
           <fieldset className="artisan-auth__fieldset">
             <legend className="artisan-auth__legend">Дані для входу</legend>
             <div className="artisan-auth__grid">
-              <div className="form-group artisan-auth__full">
-                <label
-                  htmlFor="artisan-register-invite-code"
-                  className="artisan-cabinet__label"
-                >
-                  Код запрошення (закрита бета){" "}
-                  <span className="artisan-cabinet__required">*</span>
-                </label>
-                <input
-                  id="artisan-register-invite-code"
-                  type="text"
-                  autoComplete="off"
-                  required
-                  maxLength={128}
-                  className="artisan-cabinet__control"
-                  placeholder="Наприклад, LIFE-BETA-2026"
-                  value={form.inviteCode}
-                  onChange={(e) => updateField("inviteCode", e.target.value)}
-                  aria-invalid={errors.inviteCode ? "true" : undefined}
-                  aria-describedby={
-                    errors.inviteCode
-                      ? "artisan-register-invite-code-error artisan-register-invite-code-hint"
-                      : "artisan-register-invite-code-hint"
-                  }
-                />
-                {errors.inviteCode ? (
-                  <p
-                    id="artisan-register-invite-code-error"
-                    className="artisan-cabinet__field-error"
+              {!isEditingInvite ? (
+                <div className="artisan-invite-badge artisan-auth__full">
+                  <span>Код запрошення активовано ✓</span>
+                  <button
+                    type="button"
+                    className="button button--secondary button--sm"
+                    onClick={() => setIsEditingInvite(true)}
                   >
-                    {errors.inviteCode}
+                    Змінити код
+                  </button>
+                </div>
+              ) : (
+                <div className="form-group artisan-auth__full">
+                  <label
+                    htmlFor="artisan-register-invite-code"
+                    className="artisan-cabinet__label"
+                  >
+                    Код запрошення (закрита бета){" "}
+                    <span className="artisan-cabinet__required">*</span>
+                  </label>
+                  <input
+                    id="artisan-register-invite-code"
+                    ref={inviteInputRef}
+                    type="text"
+                    autoComplete="off"
+                    required
+                    maxLength={128}
+                    className="artisan-cabinet__control"
+                    placeholder="Наприклад, LIFE-BETA-2026"
+                    value={form.inviteCode}
+                    onChange={(e) => updateField("inviteCode", e.target.value)}
+                    aria-invalid={errors.inviteCode ? "true" : undefined}
+                    aria-describedby={
+                      errors.inviteCode
+                        ? "artisan-register-invite-code-error artisan-register-invite-code-hint"
+                        : "artisan-register-invite-code-hint"
+                    }
+                  />
+                  {errors.inviteCode ? (
+                    <p
+                      id="artisan-register-invite-code-error"
+                      className="artisan-cabinet__field-error"
+                    >
+                      {errors.inviteCode}
+                    </p>
+                  ) : null}
+                  <p
+                    id="artisan-register-invite-code-hint"
+                    className="artisan-cabinet__hint"
+                  >
+                    Реєстрація наразі відкрита за запрошеннями для майстрів
+                    першої хвилі. Якщо у вас ще немає коду — подайте заявку на
+                    сторінці{" "}
+                    <Link href="/join-as-artisan" className="text-link">
+                      «Стати майстром»
+                    </Link>
+                    .
                   </p>
-                ) : null}
-                <p
-                  id="artisan-register-invite-code-hint"
-                  className="artisan-cabinet__hint"
-                >
-                  Реєстрація наразі відкрита за запрошеннями для майстрів першої
-                  хвилі. Якщо у вас ще немає коду — подайте заявку на сторінці{" "}
-                  <Link href="/join-as-artisan" className="text-link">
-                    «Стати майстром»
-                  </Link>
-                  .
-                </p>
-              </div>
+                </div>
+              )}
 
-              <div className="form-group artisan-auth__full">
+              <div className="form-group">
                 <label
                   htmlFor="artisan-reg-email"
                   className="artisan-cabinet__label"
@@ -260,62 +280,40 @@ export function ArtisanRegisterForm() {
                 >
                   Пароль <span className="artisan-cabinet__required">*</span>
                 </label>
-                <input
-                  id="artisan-reg-password"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  className="artisan-cabinet__control"
-                  placeholder="Щонайменше 8 символів"
-                  value={form.password}
-                  onChange={(e) => updateField("password", e.target.value)}
-                  aria-invalid={errors.password ? "true" : undefined}
-                  aria-describedby={
-                    errors.password ? "artisan-reg-password-error" : undefined
-                  }
-                />
+                <div className="artisan-password-field">
+                  <input
+                    id="artisan-reg-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    required
+                    maxLength={128}
+                    className="artisan-cabinet__control"
+                    placeholder="Щонайменше 8 символів"
+                    value={form.password}
+                    onChange={(e) => updateField("password", e.target.value)}
+                    aria-invalid={errors.password ? "true" : undefined}
+                    aria-describedby={
+                      errors.password ? "artisan-reg-password-error" : undefined
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="button button--secondary button--sm"
+                    aria-controls="artisan-reg-password"
+                    aria-label={
+                      showPassword ? "Сховати пароль" : "Показати пароль"
+                    }
+                    onClick={() => setShowPassword((current) => !current)}
+                  >
+                    {showPassword ? "Сховати" : "Показати"}
+                  </button>
+                </div>
                 {errors.password ? (
                   <p
                     id="artisan-reg-password-error"
                     className="artisan-cabinet__field-error"
                   >
                     {errors.password}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="form-group">
-                <label
-                  htmlFor="artisan-reg-password-confirm"
-                  className="artisan-cabinet__label"
-                >
-                  Підтвердження пароля{" "}
-                  <span className="artisan-cabinet__required">*</span>
-                </label>
-                <input
-                  id="artisan-reg-password-confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  className="artisan-cabinet__control"
-                  placeholder="Повторіть пароль"
-                  value={form.passwordConfirm}
-                  onChange={(e) =>
-                    updateField("passwordConfirm", e.target.value)
-                  }
-                  aria-invalid={errors.passwordConfirm ? "true" : undefined}
-                  aria-describedby={
-                    errors.passwordConfirm
-                      ? "artisan-reg-password-confirm-error"
-                      : undefined
-                  }
-                />
-                {errors.passwordConfirm ? (
-                  <p
-                    id="artisan-reg-password-confirm-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.passwordConfirm}
                   </p>
                 ) : null}
               </div>
@@ -389,66 +387,6 @@ export function ArtisanRegisterForm() {
                     className="artisan-cabinet__field-error"
                   >
                     {errors.displayName}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="form-group">
-                <label
-                  htmlFor="artisan-reg-location"
-                  className="artisan-cabinet__label"
-                >
-                  Місто або регіон (необов’язково)
-                </label>
-                <input
-                  id="artisan-reg-location"
-                  type="text"
-                  maxLength={120}
-                  className="artisan-cabinet__control"
-                  placeholder="Львів"
-                  value={form.location}
-                  onChange={(e) => updateField("location", e.target.value)}
-                  aria-invalid={errors.location ? "true" : undefined}
-                  aria-describedby={
-                    errors.location ? "artisan-reg-location-error" : undefined
-                  }
-                />
-                {errors.location ? (
-                  <p
-                    id="artisan-reg-location-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.location}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="form-group artisan-auth__full">
-                <label
-                  htmlFor="artisan-reg-summary"
-                  className="artisan-cabinet__label"
-                >
-                  Коротко про ремесло та матеріали (необов’язково)
-                </label>
-                <textarea
-                  id="artisan-reg-summary"
-                  maxLength={1000}
-                  rows={3}
-                  className="artisan-cabinet__control artisan-cabinet__textarea"
-                  placeholder="Розкажіть про ваші вироби, натуральні матеріали чи майстер-класи..."
-                  value={form.summary}
-                  onChange={(e) => updateField("summary", e.target.value)}
-                  aria-invalid={errors.summary ? "true" : undefined}
-                  aria-describedby={
-                    errors.summary ? "artisan-reg-summary-error" : undefined
-                  }
-                />
-                {errors.summary ? (
-                  <p
-                    id="artisan-reg-summary-error"
-                    className="artisan-cabinet__field-error"
-                  >
-                    {errors.summary}
                   </p>
                 ) : null}
               </div>

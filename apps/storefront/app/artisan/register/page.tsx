@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { ArtisanRegisterForm } from "@/components";
 
@@ -10,5 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default function ArtisanRegisterPage() {
-  return <ArtisanRegisterForm />;
+  return (
+    <Suspense>
+      <ArtisanRegisterForm />
+    </Suspense>
+  );
 }

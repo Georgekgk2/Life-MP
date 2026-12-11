@@ -7,7 +7,18 @@ export const vendorCategoryOptions = [
   { value: "kanzeliariia", label: "Канцелярія" },
   { value: "podarunky", label: "Подарунки" },
   { value: "maisteria", label: "Майстерня" },
+  { value: "krasa-i-dohliad", label: "Краса і натуральний догляд" },
+  { value: "tilesni-praktyky", label: "Тілесні практики та відновлення" },
+  { value: "yizha-i-smakolyky", label: "Крафтова їжа та смаколики" },
+  { value: "svichky-i-aromaty", label: "Свічки, трави та аромати" },
+  { value: "keramika-i-posud", label: "Кераміка та посуд" },
+  { value: "prykrasy", label: "Прикраси та аксесуари" },
 ] as const;
+
+export const vendorCategorySlugSchema = z.enum(
+  vendorCategoryOptions.map(({ value }) => value),
+  { error: "Оберіть категорію каталогу" },
+);
 
 export const vendorProductSchema = z.object({
   name: z
@@ -18,12 +29,7 @@ export const vendorProductSchema = z.object({
     .string()
     .min(2, "Вкажіть назву майстерні чи бренду (не менше 2 символів)")
     .max(100, "Назва майстерні занадто довга (максимум 100 символів)"),
-  categorySlug: z.enum(
-    ["odiah", "dim", "knyhy", "kanzeliariia", "podarunky", "maisteria"],
-    {
-      error: "Оберіть категорію каталогу",
-    },
-  ),
+  categorySlug: vendorCategorySlugSchema,
   description: z
     .string()
     .min(20, "Опишіть виріб, техніку та матеріали (не менше 20 символів)")

@@ -1,4 +1,5 @@
 import { model } from "@medusajs/framework/utils";
+import { servicePriceUnits } from "../constants.js";
 import { Vendor } from "./vendor.js";
 import { ListingMedia } from "./listing-media.js";
 import { ModerationDecision } from "./moderation-decision.js";
@@ -16,6 +17,11 @@ export const CatalogListing = model.define("catalog_listing", {
   service_format: model
     .enum(["offline_studio", "online", "on_site"])
     .nullable(),
+  service_formats: model.json().nullable(),
+  service_participation: model.json().nullable(),
+  min_participants: model.number().nullable(),
+  max_participants: model.number().nullable(),
+  price_unit: model.enum([...servicePriceUnits]).nullable(),
   duration: model.text().nullable(),
   state: model
     .enum([
@@ -34,6 +40,7 @@ export const CatalogListing = model.define("catalog_listing", {
     .default("internal"),
   synthetic: model.boolean().default(false),
   price_uah: model.number().nullable(),
+  price_variants: model.json().nullable(),
   submitted_at: model.dateTime().nullable(),
   published_at: model.dateTime().nullable(),
   moderation_decisions: model.hasMany(() => ModerationDecision, {

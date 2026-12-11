@@ -1,26 +1,61 @@
 import { z } from "zod";
 
 import {
+  artisanServiceFormatSchema,
+  artisanServiceParticipationSchema,
+  artisanServicePriceUnitSchema,
   isArtisanCategorySlug,
+  MAX_ARTISAN_PRICE_VARIANTS,
   type ArtisanCategorySlug,
 } from "@/schema/artisan-cabinet";
 
-const prefsSchema = z.object({
+const storedPrefsSchema = z.object({
   type: z.enum(["product", "service"]),
   categorySlug: z.custom<ArtisanCategorySlug | "">(
     (value) =>
       typeof value === "string" &&
       (value === "" || isArtisanCategorySlug(value)),
   ),
-  serviceFormat: z.enum(["", "offline_studio", "online", "on_site"]),
-  duration: z.string().max(50),
+  serviceFormat: z
+    .union([artisanServiceFormatSchema, z.literal("")])
+    .optional(),
+  serviceFormats: z.array(artisanServiceFormatSchema).max(3).optional(),
+  duration: z.string().max(80),
 });
 
-const draftSchema = prefsSchema.extend({
-  title: z.string().max(160),
-  description: z.string().max(5000),
-  priceUah: z.string(),
-});
+function migrateServiceFormats<T extends z.infer<typeof storedPrefsSchema>>({
+  serviceFormat,
+  serviceFormats,
+  ...value
+}: T) {
+  return {
+    ...value,
+    serviceFormats: serviceFormats ?? (serviceFormat ? [serviceFormat] : []),
+  };
+}
+
+const prefsSchema = storedPrefsSchema.transform(migrateServiceFormats);
+
+const draftSchema = storedPrefsSchema
+  .extend({
+    title: z.string().max(160),
+    description: z.string().max(5000),
+    priceUah: z.string(),
+    priceVariants: z
+      .array(z.object({ label: z.string().max(60), priceUah: z.string() }))
+      .max(MAX_ARTISAN_PRICE_VARIANTS)
+      .default([]),
+    serviceParticipation: z
+      .array(artisanServiceParticipationSchema)
+      .max(2)
+      .default([]),
+    minParticipants: z.string().default(""),
+    maxParticipants: z.string().default(""),
+    priceUnit: z
+      .union([artisanServicePriceUnitSchema, z.literal("")])
+      .default(""),
+  })
+  .transform(migrateServiceFormats);
 
 export type ArtisanPrefs = z.infer<typeof prefsSchema>;
 export type ArtisanListingDraft = z.infer<typeof draftSchema>;
@@ -29,7 +64,10 @@ type StorageKind = "prefs" | "listing-draft";
 
 function hasDraftContent({ type, ...fields }: ArtisanListingDraft): boolean {
   return (
-    type === "service" || Object.values(fields).some((value) => value.trim())
+    type === "service" ||
+    Object.values(fields).some((value) =>
+      typeof value === "string" ? value.trim() !== "" : value.length > 0,
+    )
   );
 }
 

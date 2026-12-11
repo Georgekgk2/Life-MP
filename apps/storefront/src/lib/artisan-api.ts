@@ -3,7 +3,10 @@ import {
   artisanListingExtrasSchema,
   artisanListingMediaSchema,
   artisanMediaUploadSchema,
+  artisanServiceFormatSchema,
+  normalizeArtisanListingDetails,
   type ArtisanListingDecision,
+  type ArtisanListingDetails,
   type ArtisanListingInput,
   type ArtisanListingMedia,
   type ArtisanListingState,
@@ -12,7 +15,6 @@ import {
   type ArtisanMediaUpload,
   type ArtisanProfileUpdateInput,
   type ArtisanRegisterInput,
-  type ArtisanServiceFormat,
 } from "@/schema/artisan-cabinet";
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -81,7 +83,6 @@ export type VendorListing = {
   listing_type: ArtisanListingType;
   category_slug: string | null;
   price_uah: number | null;
-  service_format: ArtisanServiceFormat | null;
   duration: string | null;
   state: ArtisanListingState;
   visibility?: string;
@@ -90,10 +91,15 @@ export type VendorListing = {
   published_at?: string | null;
   media: ArtisanListingMedia[];
   latest_decision: ArtisanListingDecision | null;
-};
+} & ArtisanListingDetails;
 
-type VendorListingResponse = Omit<VendorListing, "media" | "latest_decision"> &
-  Partial<Pick<VendorListing, "media" | "latest_decision">>;
+type OptionalListingFields =
+  "media" | "latest_decision" | keyof ArtisanListingDetails;
+type VendorListingResponse = Omit<VendorListing, OptionalListingFields> &
+  Partial<Pick<VendorListing, "media" | "latest_decision">> & {
+    [Field in keyof ArtisanListingDetails]?:
+      ArtisanListingDetails[Field] | null;
+  };
 
 export type ArtisanListingsResponse = {
   listings: VendorListing[];
@@ -107,7 +113,7 @@ const artisanAiDraftSchema = z.strictObject({
   listing_type: z.enum(["product", "service"]),
   category_slug: z.string().nullable(),
   price_uah: z.number().int().min(1).max(100_000).nullable(),
-  service_format: z.enum(["offline_studio", "online", "on_site"]).nullable(),
+  service_format: artisanServiceFormatSchema.nullable(),
   compliance_warnings: z.array(z.string()),
 });
 
@@ -460,8 +466,40 @@ function normalizeListing(
         ? (previous?.latest_decision ?? null)
         : listing.latest_decision,
   });
+  const details = normalizeArtisanListingDetails({
+    price_variants:
+      listing.price_variants === undefined
+        ? previous?.price_variants
+        : listing.price_variants,
+    service_format:
+      listing.service_format === undefined
+        ? previous?.service_format
+        : listing.service_format,
+    service_formats:
+      listing.service_formats === undefined &&
+      listing.service_format === undefined
+        ? previous?.service_formats
+        : listing.service_formats,
+    service_participation:
+      listing.service_participation === undefined
+        ? previous?.service_participation
+        : listing.service_participation,
+    min_participants:
+      listing.min_participants === undefined
+        ? previous?.min_participants
+        : listing.min_participants,
+    max_participants:
+      listing.max_participants === undefined
+        ? previous?.max_participants
+        : listing.max_participants,
+    price_unit:
+      listing.price_unit === undefined
+        ? previous?.price_unit
+        : listing.price_unit,
+  });
   return {
     ...listing,
+    ...details,
     media: [...extras.media].sort((a, b) => a.position - b.position),
     latest_decision: extras.latest_decision,
   };
@@ -566,8 +604,20 @@ function buildListingPayload(
   };
 
   if (input.type === "service") {
-    payload["service_format"] = input.serviceFormat;
+    payload["service_formats"] = input.serviceFormats;
+    payload["service_format"] = input.serviceFormats[0];
     payload["duration"] = input.duration;
+    payload["service_participation"] = input.serviceParticipation ?? null;
+    payload["min_participants"] = input.minParticipants ?? null;
+    payload["max_participants"] = input.maxParticipants ?? null;
+    payload["price_unit"] = input.priceUnit ?? null;
+  } else {
+    payload["price_variants"] = input.priceVariants?.length
+      ? input.priceVariants.map(({ label, priceUah }) => ({
+          label,
+          price_uah: priceUah,
+        }))
+      : null;
   }
 
   return payload;

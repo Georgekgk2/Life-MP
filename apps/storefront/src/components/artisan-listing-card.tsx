@@ -8,9 +8,14 @@ import {
 } from "@/components/artisan-listing-photos";
 import type { VendorListing } from "@/lib/artisan-api";
 import {
+  formatListingParticipation,
+  formatListingPrice,
+  formatListingServiceFormats,
+  formatListingVariants,
+} from "@/lib/artisan-listing-display";
+import {
   artisanListingStateLabels,
   artisanListingTypeLabels,
-  artisanServiceFormatLabels,
   type ArtisanListingMedia,
   type ArtisanListingState,
   type ArtisanMediaUpload,
@@ -37,12 +42,6 @@ function getStateBadgeModifier(state: ArtisanListingState): string {
     case "archived":
       return "muted";
   }
-}
-
-function formatPriceUah(priceUah: number | null): string {
-  if (priceUah === null) return "Ціну не вказано";
-  const grouped = String(priceUah).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
-  return `${grouped}\u00a0₴`;
 }
 
 function getCategoryLabel(categorySlug: string | null): string {
@@ -156,6 +155,9 @@ export function ArtisanListingCard({
   );
   const photosPanelId = `artisan-photos-${listing.id}`;
   const cover = listing.media[0];
+  const formats = formatListingServiceFormats(listing);
+  const participation = formatListingParticipation(listing);
+  const variants = formatListingVariants(listing);
 
   return (
     <article>
@@ -192,21 +194,22 @@ export function ArtisanListingCard({
 
           <p className="artisan-cabinet__category">
             <span>{getCategoryLabel(listing.category_slug)}</span>
-            {listing.listing_type === "service" && listing.service_format ? (
-              <span>
-                {" "}
-                • {artisanServiceFormatLabels[listing.service_format]}
-              </span>
-            ) : null}
+            {formats ? <span> · {formats}</span> : null}
             {listing.listing_type === "service" && listing.duration ? (
-              <span> • {listing.duration}</span>
+              <span> · {listing.duration}</span>
             ) : null}
           </p>
+          {participation ? (
+            <p className="artisan-cabinet__category">{participation}</p>
+          ) : null}
 
           <p className="artisan-cabinet__description">{listing.description}</p>
           <p className="artisan-cabinet__price">
-            {formatPriceUah(listing.price_uah)}
+            {formatListingPrice(listing) ?? "Ціну не вказано"}
           </p>
+          {variants ? (
+            <p className="artisan-cabinet__category">{variants}</p>
+          ) : null}
         </div>
 
         <div className="artisan-cabinet__listing-actions">

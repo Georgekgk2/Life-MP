@@ -63,6 +63,7 @@ medusaIntegrationTestRunner({
         {
           title,
           description: "Опис тестового виробу для authenticated vendor flow.",
+          price_uah: 250,
         },
         { headers: authHeaders(token) },
       );
@@ -173,6 +174,7 @@ medusaIntegrationTestRunner({
             {
               title: "Чужий vendor identity",
               description: "Це поле не повинно бути прийнято сервером.",
+              price_uah: 250,
               vendor_id: vendorB.id,
             },
             { headers: authHeaders(vendorAToken) },

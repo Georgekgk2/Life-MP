@@ -11,13 +11,15 @@ import {
   TeamQueue,
   TeamStatusPill,
 } from "@/components/team-queue";
-import { formatHryvnia } from "@/formatters";
+import {
+  formatListingParticipation,
+  formatListingPrice,
+  formatListingServiceFormats,
+  formatListingVariants,
+} from "@/lib/artisan-listing-display";
 import { getTeamListings, moderateTeamListing } from "@/lib/team-api";
 import { useTeamDecision, useTeamList } from "@/lib/team-hooks";
-import {
-  artisanListingTypeLabels,
-  artisanServiceFormatLabels,
-} from "@/schema/artisan-cabinet";
+import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
 import {
   RATIONALE_MAX,
   teamListingActions,
@@ -257,7 +259,9 @@ function ListingCard({
     vendorCategoryOptions.find(
       (option) => option.value === listing.category_slug,
     )?.label ?? "не вказано";
-  const serviceFormats: Record<string, string> = artisanServiceFormatLabels;
+  const formats = formatListingServiceFormats(listing);
+  const participation = formatListingParticipation(listing);
+  const variants = formatListingVariants(listing);
   const submitted = formatTeamDate(listing.submitted_at);
   const decided = formatTeamDate(listing.latest_decision?.created_at ?? null);
   const actions = teamListingActions(listing.state);
@@ -294,27 +298,30 @@ function ListingCard({
       <dl className="team-card__facts">
         <div>
           <dt>Ціна</dt>
-          <dd>
-            {listing.price_uah === null
-              ? "не вказано"
-              : formatHryvnia(listing.price_uah)}
-          </dd>
+          <dd>{formatListingPrice(listing) ?? "не вказано"}</dd>
         </div>
         <div>
           <dt>Категорія</dt>
           <dd>{categoryLabel}</dd>
         </div>
+        {variants ? (
+          <div>
+            <dt>Варіанти</dt>
+            <dd>{variants}</dd>
+          </div>
+        ) : null}
         {listing.listing_type === "service" ? (
           <>
             <div>
-              <dt>Формат</dt>
-              <dd>
-                {listing.service_format
-                  ? (serviceFormats[listing.service_format] ??
-                    listing.service_format)
-                  : "не вказано"}
-              </dd>
+              <dt>Формати проведення</dt>
+              <dd>{formats || "не вказано"}</dd>
             </div>
+            {participation ? (
+              <div>
+                <dt>Формат участі</dt>
+                <dd>{participation}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>Тривалість</dt>
               <dd>{listing.duration || "не вказано"}</dd>

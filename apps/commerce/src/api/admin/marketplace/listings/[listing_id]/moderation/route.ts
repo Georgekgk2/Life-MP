@@ -6,6 +6,7 @@ import {
   staffModerationTargetStates,
 } from "../../../../../../modules/marketplace/moderation-policy.js";
 import { MARKETPLACE_MODULE } from "../../../../../../modules/marketplace/constants.js";
+import { serializeListingFields } from "../../../../../../modules/marketplace/listing-presenter.js";
 import {
   assertStaffRole,
   assertReviewerMayDecide,
@@ -102,7 +103,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   });
 
   res.status(200).json({
-    listing: result.listing,
+    listing: serializeListingFields(result.listing),
     decision: result.decision,
     notification,
   });

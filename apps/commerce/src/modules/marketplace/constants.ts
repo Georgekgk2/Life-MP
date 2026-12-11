@@ -23,6 +23,8 @@ export type ListingVisibility = (typeof listingVisibilities)[number];
 
 export const listingTypes = ["product", "service"] as const;
 export const serviceFormats = ["offline_studio", "online", "on_site"] as const;
+export const serviceParticipationOptions = ["individual", "group"] as const;
+export const servicePriceUnits = ["per_person", "per_session"] as const;
 export const catalogCategorySlugs = [
   "odiah",
   "dim",
@@ -30,6 +32,12 @@ export const catalogCategorySlugs = [
   "kanzeliariia",
   "podarunky",
   "maisteria",
+  "krasa-i-dohliad",
+  "tilesni-praktyky",
+  "yizha-i-smakolyky",
+  "svichky-i-aromaty",
+  "keramika-i-posud",
+  "prykrasy",
 ] as const;
 
 export const artisanApplicationStatuses = [

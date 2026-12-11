@@ -1,16 +1,11 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
-import { z } from "zod";
 import { isGeminiDraftEnabled } from "../../../../modules/ai-draft/config";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
-import {
-  catalogCategorySlugs,
-  listingTypes,
-  serviceFormats,
-} from "../../../../modules/marketplace/constants";
 import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
 import { getMediaUploadInfo } from "../../../../modules/marketplace/listing-media";
 import { presentListings } from "../../../../modules/marketplace/listing-presenter";
+import { VendorListingCreateInput } from "../../../../modules/marketplace/vendor-listing-input";
 import type {
   AuthenticatedReq,
   MarketplaceServiceType,
@@ -18,43 +13,7 @@ import type {
   RemoteLinkType,
 } from "../../../../types/service-types";
 
-export const VendorListingCreateInput = z
-  .object({
-    title: z.string().trim().min(1).max(160),
-    description: z.string().trim().min(1).max(5000),
-    listing_type: z.enum(listingTypes).default("product"),
-    category_slug: z.enum(catalogCategorySlugs).nullable().optional(),
-    price_uah: z.number().int().min(1).max(100000).nullable().optional(),
-    service_format: z.enum(serviceFormats).nullable().optional(),
-    duration: z.string().trim().min(2).max(50).nullable().optional(),
-  })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (value.listing_type === "product") {
-      if (value.service_format != null || value.duration != null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["service_format"],
-          message: "Product listings cannot include service details.",
-        });
-      }
-    } else {
-      if (value.service_format == null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["service_format"],
-          message: "Service listings require a service format.",
-        });
-      }
-      if (value.duration == null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["duration"],
-          message: "Service listings require a duration.",
-        });
-      }
-    }
-  });
+export { VendorListingCreateInput };
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const reqWithAuth = req as unknown as AuthenticatedReq;
@@ -115,17 +74,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   });
 
   const listing = await marketplaceService.createCatalogListings({
+    ...parseResult.data,
     vendor_id: membership.vendor_id,
-    title: parseResult.data.title,
-    description: parseResult.data.description,
     state: "draft",
     visibility: "internal",
     synthetic: false,
-    listing_type: parseResult.data.listing_type,
-    category_slug: parseResult.data.category_slug ?? null,
-    price_uah: parseResult.data.price_uah ?? null,
-    service_format: parseResult.data.service_format ?? null,
-    duration: parseResult.data.duration ?? null,
   });
 
   if (remoteLink && typeof remoteLink.create === "function") {

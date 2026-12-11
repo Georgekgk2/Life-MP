@@ -106,32 +106,114 @@ describe("vendor marketplace registration contract", () => {
 
 describe("vendor listing product and service contract", () => {
   const base = { title: "Керамічна чашка", description: "Опис виробу" };
+  const service = {
+    ...base,
+    listing_type: "service",
+    duration: "60 хвилин",
+  } as const;
 
-  it("keeps the existing title and description-only payload valid", () => {
-    expect(VendorListingCreateInput.safeParse(base)).toMatchObject({
+  it("keeps the existing categories and accepts all six new slugs", () => {
+    expect(catalogCategorySlugs.slice(0, 6)).toEqual([
+      "odiah",
+      "dim",
+      "knyhy",
+      "kanzeliariia",
+      "podarunky",
+      "maisteria",
+    ]);
+    const added = [
+      "krasa-i-dohliad",
+      "tilesni-praktyky",
+      "yizha-i-smakolyky",
+      "svichky-i-aromaty",
+      "keramika-i-posud",
+      "prykrasy",
+    ];
+    expect(catalogCategorySlugs.slice(6)).toEqual(added);
+    for (const category_slug of added) {
+      expect(
+        VendorListingCreateInput.parse({
+          ...base,
+          category_slug,
+          price_uah: 150,
+        }),
+      ).toMatchObject({ category_slug });
+    }
+  });
+
+  it("derives the starting price, including when a different price is supplied", () => {
+    const price_variants = [
+      { label: " Велика ", price_uah: 350 },
+      { label: "Мала", price_uah: 150 },
+    ];
+    for (const input of [base, { ...base, price_uah: 999 }]) {
+      expect(
+        VendorListingCreateInput.parse({ ...input, price_variants }),
+      ).toMatchObject({
+        listing_type: "product",
+        price_uah: 150,
+        price_variants: [
+          { label: "Велика", price_uah: 350 },
+          price_variants[1],
+        ],
+      });
+    }
+    expect(
+      resolveVendorListingUpdate(
+        { price_uah: 999 },
+        { price_uah: 150, price_variants },
+      ),
+    ).toMatchObject({
       success: true,
-      data: { listing_type: "product" },
+      data: { price_uah: 150 },
     });
   });
 
-  it("accepts product fields but rejects service-only fields", () => {
+  it.each([
+    { price_variants: undefined },
+    { price_variants: null },
+    { price_variants: [] },
+  ])("requires a product price without variants (%j)", ({ price_variants }) => {
     expect(
-      VendorListingCreateInput.safeParse({
-        ...base,
-        listing_type: "product",
-        category_slug: catalogCategorySlugs[0],
-        price_uah: 150,
-      }).success,
-    ).toBe(true);
-    expect(
-      VendorListingCreateInput.safeParse({
-        ...base,
-        service_format: serviceFormats[0],
-        duration: "60 хвилин",
-      }).success,
+      VendorListingCreateInput.safeParse({ ...base, price_variants }).success,
     ).toBe(false);
+    expect(
+      VendorListingCreateInput.parse({
+        ...base,
+        price_uah: 150,
+        price_variants,
+      }),
+    ).toMatchObject({
+      listing_type: "product",
+      price_uah: 150,
+      price_variants: null,
+    });
     expect(listingTypes).toEqual(["product", "service"]);
   });
+
+  it.each([
+    { service_format: serviceFormats[0] },
+    { service_formats: ["online"] },
+    { service_participation: ["group"] },
+    { min_participants: 1 },
+    { max_participants: 2 },
+    { price_unit: "per_person" },
+    { duration: "60 хвилин" },
+  ])(
+    "rejects service-only fields on product create and update: %j",
+    (fields) => {
+      expect(
+        VendorListingCreateInput.safeParse({
+          ...base,
+          price_uah: 150,
+          ...fields,
+        }).success,
+      ).toBe(false);
+      expect(
+        resolveVendorListingUpdate(fields, { price_uah: 150 }).success,
+      ).toBe(false);
+    },
+  );
 
   it("requires service format and duration for services", () => {
     expect(
@@ -142,10 +224,109 @@ describe("vendor listing product and service contract", () => {
       VendorListingCreateInput.safeParse({
         ...base,
         listing_type: "service",
-        service_format: "online",
-        duration: "60 хвилин",
+        service_formats: ["online"],
       }).success,
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      VendorListingCreateInput.safeParse({ ...service, service_formats: [] })
+        .success,
+    ).toBe(false);
+    expect(
+      VendorListingCreateInput.parse({ ...service, service_format: "online" }),
+    ).toMatchObject({
+      service_format: "online",
+      service_formats: ["online"],
+    });
+  });
+
+  it("deduplicates formats and syncs the legacy field to the first selected format", () => {
+    const formats = {
+      service_format: "offline_studio",
+      service_formats: ["online", "on_site", "online"],
+    };
+    expect(
+      VendorListingCreateInput.parse({ ...service, ...formats }),
+    ).toMatchObject({
+      service_format: "online",
+      service_formats: ["online", "on_site"],
+    });
+    expect(
+      resolveVendorListingUpdate(
+        { service_format: "offline_studio" },
+        {
+          ...service,
+          service_format: "online",
+          service_formats: ["online", "on_site"],
+        },
+      ),
+    ).toMatchObject({
+      success: true,
+      data: {
+        service_format: "offline_studio",
+        service_formats: ["offline_studio"],
+      },
+    });
+  });
+
+  it("accepts both participation options, valid bounds and both price units", () => {
+    for (const price_unit of ["per_person", "per_session"]) {
+      const details = {
+        service_formats: ["online"],
+        service_participation: ["individual", "group"],
+        min_participants: 1,
+        max_participants: 200,
+        price_unit,
+      };
+      expect(
+        VendorListingCreateInput.parse({ ...service, ...details }),
+      ).toMatchObject(details);
+    }
+    expect(
+      VendorListingCreateInput.parse({
+        ...service,
+        service_format: "online",
+        service_participation: [],
+      }),
+    ).toMatchObject({ service_participation: null });
+  });
+
+  it.each([
+    { min_participants: 0 },
+    { max_participants: 201 },
+    { min_participants: 2.5 },
+    { min_participants: 5, max_participants: 4 },
+    { price_unit: "hour" },
+    { service_participation: ["online"] },
+    { price_variants: [{ label: "Мала", price_uah: 150 }] },
+  ])("rejects invalid service details: %j", (details) => {
+    expect(
+      VendorListingCreateInput.safeParse({
+        ...service,
+        service_format: "online",
+        ...details,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates a patched participant bound against the stored other bound", () => {
+    const current = {
+      ...service,
+      service_format: "online",
+      min_participants: 4,
+      max_participants: 6,
+    } as const;
+    expect(
+      resolveVendorListingUpdate({ max_participants: 3 }, current).success,
+    ).toBe(false);
+    expect(
+      resolveVendorListingUpdate(
+        { min_participants: null, max_participants: 3 },
+        current,
+      ),
+    ).toMatchObject({
+      success: true,
+      data: { min_participants: null, max_participants: 3 },
+    });
   });
 
   it("validates PATCH against the effective listing type", () => {
@@ -176,7 +357,11 @@ describe("vendor listing product and service contract", () => {
       ),
     ).toMatchObject({
       success: true,
-      data: { listing_type: "service", service_format: "online" },
+      data: {
+        listing_type: "service",
+        service_format: "online",
+        service_formats: ["online"],
+      },
     });
     expect(
       resolveVendorListingUpdate(
@@ -192,12 +377,27 @@ describe("vendor listing product and service contract", () => {
         {
           listing_type: "service",
           service_format: "online",
+          service_formats: ["online"],
+          service_participation: ["individual", "group"],
+          min_participants: 1,
+          max_participants: 7,
+          price_unit: "per_person",
           duration: "60 хвилин",
+          price_uah: 150,
         },
       ),
     ).toMatchObject({
       success: true,
-      data: { listing_type: "product", service_format: null, duration: null },
+      data: {
+        listing_type: "product",
+        service_format: null,
+        service_formats: null,
+        service_participation: null,
+        min_participants: null,
+        max_participants: null,
+        price_unit: null,
+        duration: null,
+      },
     });
   });
 });
@@ -509,10 +709,56 @@ describe("vendor listing route tenant and publish-state guards", () => {
         visibility: "internal",
         synthetic: false,
         service_format: "offline_studio",
+        service_formats: ["offline_studio"],
         duration: "90 хвилин",
         price_uah: 800,
       }),
     );
+  });
+
+  it("persists and returns the starting price when product variants change", async () => {
+    const listing = {
+      id: "listing_1",
+      vendor_id: "vendor_1",
+      state: "draft",
+      listing_type: "product",
+      price_uah: 200,
+    };
+    const updateCatalogListings = vi.fn(
+      async (data: Record<string, unknown>) => ({ ...listing, ...data }),
+    );
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
+      retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
+      updateCatalogListings,
+      listListingMedias: vi.fn().mockResolvedValue([]),
+      listModerationDecisions: vi.fn().mockResolvedValue([]),
+    };
+    const price_variants = [
+      { label: "Велика", price_uah: 850 },
+      { label: "Мала", price_uah: 500 },
+    ];
+    const res = response();
+    await updateVendorListing(
+      {
+        auth_context: { auth_identity_id: "auth_1" },
+        params: { listing_id: "listing_1" },
+        body: { price_variants },
+        scope: { resolve: () => service },
+      } as never,
+      res.res as never,
+    );
+    expect(updateCatalogListings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "listing_1",
+        price_uah: 500,
+        price_variants,
+      }),
+    );
+    expect(res.status()).toBe(200);
+    expect(res.body()).toMatchObject({
+      listing: { price_uah: 500, price_variants },
+    });
   });
 
   it("rejects edits to submitted and under-review listings", async () => {

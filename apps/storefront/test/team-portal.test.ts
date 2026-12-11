@@ -11,6 +11,13 @@ import { POST as loginRoute } from "../app/team/api/login/route";
 import { POST as logoutRoute } from "../app/team/api/logout/route";
 import { ARTISAN_SESSION_COOKIE } from "../src/lib/artisan-bff";
 import {
+  formatListingParticipation,
+  formatListingPrice,
+  formatListingServiceFormats,
+  formatListingVariants,
+} from "../src/lib/artisan-listing-display";
+import { getTeamListings } from "../src/lib/team-api";
+import {
   isSameOriginRequest,
   isTeamPortalEnabled,
   isTeamToken,
@@ -763,6 +770,69 @@ describe("team photo proxy", () => {
 });
 
 describe("team schemas", () => {
+  it("retains moderation listing details and normalizes legacy service formats", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json({
+          count: 3,
+          listings: [
+            {
+              id: LISTING_ID,
+              listing_type: "service",
+              category_slug: "tilesni-praktyky",
+              service_formats: ["online", "on_site"],
+              service_format: "offline_studio",
+              service_participation: ["individual", "group"],
+              min_participants: 2,
+              max_participants: 6,
+              price_uah: 1500,
+              price_unit: "per_person",
+            },
+            {
+              id: "lst_legacy",
+              listing_type: "service",
+              service_format: "offline_studio",
+            },
+            {
+              id: "lst_product",
+              listing_type: "product",
+              category_slug: "svichky-i-aromaty",
+              price_variants: [
+                { label: "10 мл", price_uah: 250 },
+                { label: "30 мл", price_uah: 500 },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    try {
+      const { items } = await getTeamListings(undefined);
+      const [service, legacy, product] = items;
+      if (!service || !legacy || !product)
+        throw new Error("Missing listing fixture");
+      expect(service.category_slug).toBe("tilesni-praktyky");
+      expect(formatListingServiceFormats(service)).toBe(
+        "Онлайн · Виїзна послуга",
+      );
+      expect(formatListingParticipation(service)).toBe(
+        "Індивідуально · У групі (2–6 осіб)",
+      );
+      expect(formatListingPrice(service)?.replace(/\u00a0/g, " ")).toBe(
+        "1 500 ₴ / за 1 людину",
+      );
+      expect(formatListingServiceFormats(legacy)).toBe("Офлайн у майстерні");
+      expect(formatListingVariants(product)).toBe(
+        "10 мл — 250 ₴ · 30 мл — 500 ₴",
+      );
+      expect(formatListingPrice(product)).toBe("від 250 ₴");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("rejects login payloads with extra keys", () => {
     expect(
       teamLoginSchema.safeParse({ email: "a@b.ua", password: "x", extra: 1 })

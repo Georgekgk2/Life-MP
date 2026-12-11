@@ -1,5 +1,6 @@
 import { MedusaError } from "@medusajs/framework/utils";
 import { MARKETPLACE_MODULE } from "./constants";
+import type { VendorListingFields } from "./vendor-listing-input.js";
 
 export type AuthContextInput = {
   actor_id?: string;
@@ -48,13 +49,10 @@ type VendorMemberRecord = {
   active: boolean;
 };
 
-type ListingRecord = {
+type ListingRecord = VendorListingFields & {
   id: string;
   vendor_id: string;
   state: string;
-  listing_type?: string;
-  service_format?: string | null;
-  duration?: string | null;
 };
 
 type StaffAssignmentRecord = {

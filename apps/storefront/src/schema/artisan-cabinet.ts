@@ -1,9 +1,29 @@
 import { z } from "zod";
 
-import { vendorCategoryOptions } from "@/schema/vendor-product";
+import { vendorCategorySlugSchema } from "@/schema/vendor-product";
 
 export type ArtisanListingType = "product" | "service";
-export type ArtisanServiceFormat = "offline_studio" | "online" | "on_site";
+export const artisanServiceFormatSchema = z.enum([
+  "offline_studio",
+  "online",
+  "on_site",
+]);
+export const artisanServiceParticipationSchema = z.enum([
+  "individual",
+  "group",
+]);
+export const artisanServicePriceUnitSchema = z.enum([
+  "per_person",
+  "per_session",
+]);
+export type ArtisanServiceFormat = z.infer<typeof artisanServiceFormatSchema>;
+export type ArtisanServiceParticipation = z.infer<
+  typeof artisanServiceParticipationSchema
+>;
+export type ArtisanServicePriceUnit = z.infer<
+  typeof artisanServicePriceUnitSchema
+>;
+export type ArtisanPriceVariant = { label: string; priceUah: number };
 export type ArtisanListingState =
   | "draft"
   | "submitted"
@@ -14,8 +34,7 @@ export type ArtisanListingState =
   | "rejected"
   | "archived";
 
-export type ArtisanCategorySlug =
-  (typeof vendorCategoryOptions)[number]["value"];
+export type ArtisanCategorySlug = z.infer<typeof vendorCategorySlugSchema>;
 
 export const artisanListingTypeLabels: Record<ArtisanListingType, string> = {
   product: "Виріб",
@@ -28,6 +47,22 @@ export const artisanServiceFormatLabels: Record<ArtisanServiceFormat, string> =
     online: "Онлайн",
     on_site: "Виїзна послуга",
   };
+
+export const artisanServiceParticipationLabels: Record<
+  ArtisanServiceParticipation,
+  string
+> = {
+  individual: "Індивідуально",
+  group: "У групі",
+};
+
+export const artisanServicePriceUnitLabels: Record<
+  ArtisanServicePriceUnit,
+  string
+> = {
+  per_person: "За 1 людину",
+  per_session: "За сеанс / групу",
+};
 
 export const artisanListingStateLabels: Record<ArtisanListingState, string> = {
   draft: "Чернетка",
@@ -50,7 +85,7 @@ export const artisanVendorStatusLabels: Record<string, string> = {
 export function isArtisanCategorySlug(
   value: string,
 ): value is ArtisanCategorySlug {
-  return vendorCategoryOptions.some((option) => option.value === value);
+  return vendorCategorySlugSchema.safeParse(value).success;
 }
 
 const HANDLE_REGEX = /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/;
@@ -185,57 +220,151 @@ export type ArtisanProfileUpdateInput = z.infer<
   typeof artisanProfileUpdateSchema
 >;
 
-export const artisanListingSchema = z
-  .object({
-    type: z.enum(["product", "service"]).default("product"),
-    title: z
-      .string()
-      .trim()
-      .min(2, "Вкажіть назву (не менше 2 символів)")
-      .max(160, "Назва занадто довга (максимум 160 символів)"),
-    categorySlug: z.enum(
-      ["odiah", "dim", "knyhy", "kanzeliariia", "podarunky", "maisteria"],
-      {
-        error: "Оберіть категорію каталогу",
-      },
-    ),
-    description: z
-      .string()
-      .trim()
-      .min(20, "Опишіть виріб або послугу (не менше 20 символів)")
-      .max(5000, "Опис занадто довгий (максимум 5000 символів)"),
-    priceUah: z
-      .number({ error: "Вкажіть коректну ціну у гривнях" })
-      .int("Ціна повинна бути цілим числом")
-      .min(1, "Ціна повинна бути не менше 1 ₴")
-      .max(100000, "Максимальна ціна — 100 000 ₴"),
-    serviceFormat: z.enum(["offline_studio", "online", "on_site"]).optional(),
-    duration: z
-      .string()
-      .trim()
-      .max(50, "Опис тривалості занадто довгий (максимум 50 символів)")
+export const MAX_ARTISAN_PRICE_VARIANTS = 10;
+
+const listingPriceSchema = z
+  .number({ error: "Вкажіть коректну ціну у гривнях" })
+  .int("Ціна повинна бути цілим числом")
+  .min(1, "Ціна повинна бути не менше 1 ₴")
+  .max(100_000, "Максимальна ціна — 100 000 ₴");
+
+const variantLabelSchema = z
+  .string()
+  .trim()
+  .min(1, "Вкажіть назву варіанта")
+  .max(60, "Назва варіанта має містити до 60 символів");
+
+const participantCountSchema = z
+  .number({ error: "Вкажіть кількість учасників" })
+  .int("Кількість учасників повинна бути цілим числом")
+  .min(1, "Має бути щонайменше 1 учасник")
+  .max(200, "Максимальна кількість учасників — 200");
+
+const listingFields = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, "Вкажіть назву (не менше 2 символів)")
+    .max(160, "Назва занадто довга (максимум 160 символів)"),
+  categorySlug: vendorCategorySlugSchema,
+  description: z
+    .string()
+    .trim()
+    .min(20, "Опишіть виріб або послугу (не менше 20 символів)")
+    .max(5000, "Опис занадто довгий (максимум 5000 символів)"),
+});
+
+const productListingSchema = listingFields
+  .extend({
+    type: z.literal("product"),
+    priceUah: z.unknown().optional(),
+    priceVariants: z
+      .array(
+        z.object({ label: variantLabelSchema, priceUah: listingPriceSchema }),
+      )
+      .max(MAX_ARTISAN_PRICE_VARIANTS, "Можна додати до 10 варіантів")
       .optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.type === "service") {
-      if (!data.serviceFormat) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Оберіть формат надання послуги",
-          path: ["serviceFormat"],
-        });
-      }
-      if (!data.duration || data.duration.length < 2) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Вкажіть тривалість (наприклад, «2 години»)",
-          path: ["duration"],
-        });
+    if (data.priceVariants?.length) return;
+    const price = listingPriceSchema.safeParse(data.priceUah);
+    if (!price.success) {
+      for (const issue of price.error.issues) {
+        ctx.addIssue({ ...issue, path: ["priceUah"] });
       }
     }
   });
 
+const serviceListingSchema = listingFields
+  .extend({
+    type: z.literal("service"),
+    priceUah: listingPriceSchema,
+    serviceFormats: z
+      .array(artisanServiceFormatSchema)
+      .min(1, "Оберіть хоча б один формат проведення")
+      .prefault([]),
+    duration: z
+      .string()
+      .trim()
+      .min(2, "Вкажіть тривалість (наприклад, «2 години»)")
+      .max(80, "Опис тривалості занадто довгий (максимум 80 символів)")
+      .prefault(""),
+    serviceParticipation: z.array(artisanServiceParticipationSchema).optional(),
+    minParticipants: participantCountSchema.optional(),
+    maxParticipants: participantCountSchema.optional(),
+    priceUnit: artisanServicePriceUnitSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.minParticipants !== undefined &&
+      data.maxParticipants !== undefined &&
+      data.maxParticipants < data.minParticipants
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Кількість «До» має бути не меншою за кількість «Від»",
+        path: ["maxParticipants"],
+      });
+    }
+  });
+
+export const artisanListingSchema = z
+  .preprocess(
+    (value) =>
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      (!("type" in value) || value.type === undefined)
+        ? { ...value, type: "product" }
+        : value,
+    z.discriminatedUnion("type", [productListingSchema, serviceListingSchema]),
+  )
+  .transform((data) =>
+    data.type === "service"
+      ? data
+      : {
+          ...data,
+          priceUah: data.priceVariants?.length
+            ? Math.min(...data.priceVariants.map(({ priceUah }) => priceUah))
+            : (data.priceUah as number), // Validated by the product refinement.
+        },
+  );
+
 export type ArtisanListingInput = z.infer<typeof artisanListingSchema>;
+
+/** Optional metadata may be absent on legacy listing responses. */
+export const artisanListingDetailsSchema = z.object({
+  price_variants: z
+    .array(
+      z.object({ label: variantLabelSchema, price_uah: listingPriceSchema }),
+    )
+    .max(MAX_ARTISAN_PRICE_VARIANTS)
+    .nullable()
+    .catch(null),
+  service_format: artisanServiceFormatSchema.nullable().catch(null),
+  service_formats: z.array(artisanServiceFormatSchema).nullable().catch(null),
+  service_participation: z
+    .array(artisanServiceParticipationSchema)
+    .nullable()
+    .catch(null),
+  min_participants: participantCountSchema.nullable().catch(null),
+  max_participants: participantCountSchema.nullable().catch(null),
+  price_unit: artisanServicePriceUnitSchema.nullable().catch(null),
+});
+
+export function normalizeArtisanListingDetails(input: unknown) {
+  const details = artisanListingDetailsSchema.parse(input);
+  return {
+    ...details,
+    service_formats:
+      details.service_formats ??
+      (details.service_format ? [details.service_format] : []),
+  };
+}
+
+export type ArtisanListingDetails = ReturnType<
+  typeof normalizeArtisanListingDetails
+>;
 
 export const artisanListingMediaSchema = z.object({
   id: z.string().min(1),

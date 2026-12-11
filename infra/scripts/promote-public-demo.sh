@@ -7,9 +7,9 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-a67750e
-COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:d6a90968e4c9ac37bac784a772c7a12b7d291228cdbbb937da763c291157f945'
-STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:d1a001ae8bea279984bc47df4937859f6e9b2be2ecf701552837f55eef0fae36'
+STATE=/var/backups/life-mp/demo-20ccfcb
+COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:9500ed3eb2b4277e3bd6af07eb8a1dfb5c555c4fa0a7226274c7a71b71b6ea4b'
+STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:847d861c6d37949838f0ba6add23d33f609a5ac2f7544a5aeaa88a9f8047df28'
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 
 test "$(uname -m)" = x86_64
@@ -122,7 +122,7 @@ esac
 
 # Serialize mutations across terminals without touching other projects.
 test -w /var/backups/life-mp
-exec 9>/var/backups/life-mp/demo-a67750e.lock
+exec 9>/var/backups/life-mp/demo-20ccfcb.lock
 flock -n 9
 TEMP=$(mktemp -d "$DIR/.demo-update.XXXXXX")
 AUTH_CONFIG=

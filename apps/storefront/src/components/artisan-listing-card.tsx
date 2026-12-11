@@ -1,0 +1,270 @@
+"use client";
+
+import type { MouseEvent } from "react";
+
+import {
+  ArtisanListingPhotos,
+  ListingPhoto,
+} from "@/components/artisan-listing-photos";
+import type { VendorListing } from "@/lib/artisan-api";
+import {
+  artisanListingStateLabels,
+  artisanListingTypeLabels,
+  artisanServiceFormatLabels,
+  type ArtisanListingMedia,
+  type ArtisanListingState,
+  type ArtisanMediaUpload,
+} from "@/schema/artisan-cabinet";
+import { vendorCategoryOptions } from "@/schema/vendor-product";
+
+export function canEditOrSubmit(state: ArtisanListingState): boolean {
+  return state === "draft" || state === "changes_requested";
+}
+
+function getStateBadgeModifier(state: ArtisanListingState): string {
+  switch (state) {
+    case "draft":
+      return "draft";
+    case "submitted":
+    case "under_review":
+      return "review";
+    case "changes_requested":
+      return "changes";
+    case "approved":
+    case "published":
+      return "approved";
+    case "rejected":
+    case "archived":
+      return "muted";
+  }
+}
+
+function formatPriceUah(priceUah: number | null): string {
+  if (priceUah === null) return "Ціну не вказано";
+  const grouped = String(priceUah).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+  return `${grouped}\u00a0₴`;
+}
+
+function getCategoryLabel(categorySlug: string | null): string {
+  if (!categorySlug) return "Категорію не вказано";
+  return (
+    vendorCategoryOptions.find((option) => option.value === categorySlug)
+      ?.label ?? "Категорію не вказано"
+  );
+}
+
+function formatDecisionDate(createdAt: string | null): string | null {
+  const date = createdAt ? new Date(createdAt) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("uk-UA", {
+    day: "numeric",
+    month: "long",
+    timeZone: "Europe/Kyiv",
+  }).format(date);
+}
+
+function ModerationFeedback({ listing }: { listing: VendorListing }) {
+  if (listing.state !== "changes_requested" && listing.state !== "rejected") {
+    return null;
+  }
+
+  const decision =
+    listing.latest_decision?.to_state === listing.state
+      ? listing.latest_decision
+      : null;
+  const rationale = decision?.rationale?.trim();
+  const date = formatDecisionDate(decision?.created_at ?? null);
+
+  return (
+    <div
+      className={`artisan-feedback artisan-feedback--${listing.state === "rejected" ? "rejected" : "changes"}`}
+    >
+      <p className="artisan-feedback__title">
+        Коментар модератора
+        {date ? (
+          <span className="artisan-feedback__date"> · {date}</span>
+        ) : null}
+      </p>
+      <p className="artisan-feedback__rationale">
+        {rationale || "Модератор не залишив пояснення."}
+      </p>
+      <p className="artisan-feedback__next">
+        <strong>Що далі:</strong>{" "}
+        {listing.state === "changes_requested"
+          ? "відредагуйте позицію та знову надішліть її на модерацію."
+          : "цю позицію вже не можна змінити. Створіть нову з урахуванням коментаря."}
+      </p>
+    </div>
+  );
+}
+
+function getPhotosLabel(
+  photoCount: number,
+  editable: boolean,
+  limits: ArtisanMediaUpload,
+): string | null {
+  if (editable) {
+    return photoCount === 0
+      ? "Додати фото"
+      : `Фото: ${photoCount} з ${limits.max_files}`;
+  }
+  return photoCount > 1 ? `Усі фото (${photoCount})` : null;
+}
+
+type ArtisanListingCardProps = {
+  listing: VendorListing;
+  mediaUpload: ArtisanMediaUpload;
+  isSubmitting: boolean;
+  photosOpen: boolean;
+  photosBusy: boolean;
+  justCreated: boolean;
+  onEdit: (
+    listing: VendorListing,
+    event: MouseEvent<HTMLButtonElement>,
+  ) => void;
+  onSubmit: (listing: VendorListing) => void;
+  onTogglePhotos: (listingId: string) => void;
+  onPhotoAdded: (listingId: string, photo: ArtisanListingMedia) => void;
+  onPhotoRemoved: (listingId: string, photoId: string) => void;
+  onPhotosBusyChange: (listingId: string, busy: boolean) => void;
+  onSessionExpired: () => void;
+};
+
+export function ArtisanListingCard({
+  listing,
+  mediaUpload,
+  isSubmitting,
+  photosOpen,
+  photosBusy,
+  justCreated,
+  onEdit,
+  onSubmit,
+  onTogglePhotos,
+  onPhotoAdded,
+  onPhotoRemoved,
+  onPhotosBusyChange,
+  onSessionExpired,
+}: ArtisanListingCardProps) {
+  const editable = canEditOrSubmit(listing.state);
+  const photosEditable = editable && mediaUpload.enabled;
+  const photosLabel = getPhotosLabel(
+    listing.media.length,
+    photosEditable,
+    mediaUpload,
+  );
+  const photosPanelId = `artisan-photos-${listing.id}`;
+  const cover = listing.media[0];
+
+  return (
+    <article>
+      <div
+        className={`artisan-cabinet__listing${cover ? " artisan-cabinet__listing--with-cover" : ""}`}
+      >
+        {cover ? (
+          <div className="artisan-cabinet__listing-cover">
+            <ListingPhoto
+              key={cover.id}
+              listingId={listing.id}
+              photo={cover}
+              alt={`Обкладинка: ${listing.title}`}
+            />
+          </div>
+        ) : null}
+
+        <div className="artisan-cabinet__listing-content">
+          <div className="artisan-cabinet__listing-heading">
+            <h3>{listing.title}</h3>
+            <span
+              className={`artisan-cabinet__type-badge artisan-cabinet__type-badge--${listing.listing_type}`}
+            >
+              {artisanListingTypeLabels[listing.listing_type]}
+            </span>
+            <span
+              className={`artisan-cabinet__status-pill artisan-cabinet__status-pill--${getStateBadgeModifier(listing.state)}`}
+            >
+              {artisanListingStateLabels[listing.state]}
+            </span>
+          </div>
+
+          <ModerationFeedback listing={listing} />
+
+          <p className="artisan-cabinet__category">
+            <span>{getCategoryLabel(listing.category_slug)}</span>
+            {listing.listing_type === "service" && listing.service_format ? (
+              <span>
+                {" "}
+                • {artisanServiceFormatLabels[listing.service_format]}
+              </span>
+            ) : null}
+            {listing.listing_type === "service" && listing.duration ? (
+              <span> • {listing.duration}</span>
+            ) : null}
+          </p>
+
+          <p className="artisan-cabinet__description">{listing.description}</p>
+          <p className="artisan-cabinet__price">
+            {formatPriceUah(listing.price_uah)}
+          </p>
+        </div>
+
+        <div className="artisan-cabinet__listing-actions">
+          {photosLabel ? (
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              aria-expanded={photosOpen}
+              aria-controls={photosOpen ? photosPanelId : undefined}
+              aria-label={`${photosLabel}: ${listing.title}`}
+              onClick={() => onTogglePhotos(listing.id)}
+            >
+              {photosLabel}
+            </button>
+          ) : null}
+          {editable ? (
+            <>
+              <button
+                type="button"
+                className="button button--secondary button--sm"
+                onClick={(event) => onEdit(listing, event)}
+                aria-label={`Редагувати: ${listing.title}`}
+              >
+                Редагувати
+              </button>
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => onSubmit(listing)}
+                disabled={isSubmitting || photosBusy}
+                aria-busy={isSubmitting || undefined}
+                aria-label={`Надіслати на модерацію: ${listing.title}`}
+              >
+                {isSubmitting ? "Надсилаємо..." : "Надіслати на модерацію"}
+              </button>
+            </>
+          ) : (
+            <span className="artisan-cabinet__readonly">
+              {listing.state === "submitted" || listing.state === "under_review"
+                ? "Очікує рішення модератора"
+                : "Редагування недоступне для цього статусу"}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {photosLabel ? (
+        <ArtisanListingPhotos
+          id={photosPanelId}
+          listing={listing}
+          limits={mediaUpload}
+          editable={photosEditable}
+          open={photosOpen}
+          justCreated={justCreated}
+          onPhotoAdded={onPhotoAdded}
+          onPhotoRemoved={onPhotoRemoved}
+          onBusyChange={onPhotosBusyChange}
+          onSessionExpired={onSessionExpired}
+        />
+      ) : null}
+    </article>
+  );
+}

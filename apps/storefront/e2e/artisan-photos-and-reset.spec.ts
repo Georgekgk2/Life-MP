@@ -1,0 +1,457 @@
+import { test, expect, type Page } from "@playwright/test";
+import path from "node:path";
+import fs from "node:fs";
+
+const screenshotsDir = path.resolve(
+  process.cwd(),
+  "../../artifacts/screenshots",
+);
+
+// A valid 1x1 transparent PNG so mocked thumbnails really render.
+const PHOTO_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+  "base64",
+);
+
+const LISTING_TITLE = "Глечик «Роса»";
+const LISTING_ID = "lst_e2e_1";
+
+const profileState = {
+  vendor: {
+    id: "vnd_e2e_01",
+    handle: "hlyna-svitlo",
+    name: "Майстерня «Глина та Світло»",
+    status: "pending",
+  },
+  profile: {
+    id: "vprof_e2e_01",
+    display_name: "Олена Ковальчук",
+    location: "Львів",
+    summary: "Авторська кераміка ручної роботи.",
+  },
+  membership: {
+    id: "vmem_e2e_01",
+    role: "owner",
+    active: true,
+  },
+};
+
+function baseListing(overrides: Record<string, unknown> = {}) {
+  return {
+    id: LISTING_ID,
+    vendor_id: "vnd_e2e_01",
+    title: LISTING_TITLE,
+    description:
+      "Глечик ручної роботи з натуральної глини, випалений у дров’яній печі.",
+    listing_type: "product",
+    category_slug: "dim",
+    price_uah: 780,
+    service_format: null,
+    duration: null,
+    state: "draft",
+    media: [],
+    latest_decision: null,
+    ...overrides,
+  };
+}
+
+const ENABLED_UPLOAD = {
+  enabled: true,
+  max_files: 5,
+  max_bytes: 8_388_608,
+  mime_types: ["image/jpeg", "image/png", "image/webp"],
+};
+
+async function mockCabinet(
+  page: Page,
+  listing: Record<string, unknown>,
+  mediaUpload?: Record<string, unknown>,
+) {
+  await page.route("**/artisan/api/profile", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(profileState),
+    }),
+  );
+  await page.route("**/artisan/api/listings", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        mediaUpload === undefined
+          ? { listings: [listing] }
+          : { listings: [listing], media_upload: mediaUpload },
+      ),
+    }),
+  );
+}
+
+async function openCabinet(page: Page) {
+  await page.goto("/artisan/cabinet");
+  await expect(
+    page.getByRole("heading", { name: "Майстерня «Глина та Світло»" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: LISTING_TITLE }),
+  ).toBeVisible();
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const hasOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(hasOverflow).toBe(false);
+}
+
+test.beforeAll(() => {
+  if (!fs.existsSync(screenshotsDir)) {
+    fs.mkdirSync(screenshotsDir, { recursive: true });
+  }
+});
+
+test.describe("Artisan photos, moderation feedback and password reset", () => {
+  test("uploads a photo, shows it as the cover, and deletes it after confirmation", async ({
+    page,
+  }, testInfo) => {
+    let uploadCalls = 0;
+    let deleteCalls = 0;
+
+    await mockCabinet(page, baseListing(), ENABLED_UPLOAD);
+    await page.route("**/artisan/api/listings/*/media", async (route) => {
+      uploadCalls += 1;
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          media: {
+            id: "med_e2e_1",
+            position: 0,
+            mime_type: "image/webp",
+            width: 800,
+            height: 600,
+            size_bytes: 1234,
+            created_at: "2026-12-10T10:00:00.000Z",
+          },
+        }),
+      });
+    });
+    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deleteCalls += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ id: "med_e2e_1", deleted: true }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: PHOTO_PNG,
+      });
+    });
+
+    await openCabinet(page);
+
+    await page
+      .getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Фото позиції" }),
+    ).toBeVisible();
+    await expect(page.locator(".artisan-photos__count")).toHaveText("0 з 5");
+
+    await page.locator(".artisan-photos input[type=file]").setInputFiles({
+      name: "vaza.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.from("fake-jpeg-bytes"),
+    });
+
+    await expect(page.locator(".artisan-photos__count")).toHaveText("1 з 5");
+    await expect(page.locator(".artisan-photos__cover")).toHaveText(
+      "Обкладинка",
+    );
+    await expect(
+      page.locator(`img[alt="Фото 1: ${LISTING_TITLE}"]`),
+    ).toBeVisible();
+    await expect(
+      page.locator(`img[alt="Обкладинка: ${LISTING_TITLE}"]`),
+    ).toBeVisible();
+    expect(uploadCalls).toBe(1);
+
+    await expectNoHorizontalOverflow(page);
+    await page.locator(".artisan-photos").scrollIntoViewIfNeeded();
+    await page.screenshot({
+      caret: "initial",
+      path: path.join(
+        screenshotsDir,
+        `artisan-photos-uploaded-${testInfo.project.name}.png`,
+      ),
+      fullPage: false,
+    });
+
+    await page.getByRole("button", { name: "Видалити фото 1" }).click();
+    await expect(
+      page.getByText("Видалити фото 1? Відновити його не вийде."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Так, видалити" }).click();
+
+    await expect(page.locator(".artisan-photos__count")).toHaveText("0 з 5");
+    await expect(page.locator(".artisan-cabinet__listing-cover")).toHaveCount(
+      0,
+    );
+    await expect(
+      page.locator(`img[alt="Фото 1: ${LISTING_TITLE}"]`),
+    ).toHaveCount(0);
+    expect(deleteCalls).toBe(1);
+  });
+
+  test("explains HEIC files and a photo storage outage with a retry", async ({
+    page,
+  }) => {
+    let uploadCalls = 0;
+
+    await mockCabinet(page, baseListing(), ENABLED_UPLOAD);
+    await page.route("**/artisan/api/listings/*/media", async (route) => {
+      uploadCalls += 1;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "media_storage_unavailable" }),
+      });
+    });
+
+    await openCabinet(page);
+    await page
+      .getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` })
+      .click();
+
+    const input = page.locator(".artisan-photos input[type=file]");
+    await input.setInputFiles({
+      name: "IMG_0001.HEIC",
+      mimeType: "image/heic",
+      buffer: Buffer.from("heic-bytes"),
+    });
+    await expect(
+      page.getByText(/Це фото у форматі HEIC з iPhone/),
+    ).toBeVisible();
+    // The file is rejected on the client, so nothing reached the BFF.
+    expect(uploadCalls).toBe(0);
+
+    await input.setInputFiles({
+      name: "vaza.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.from("fake-jpeg-bytes"),
+    });
+    await expect(
+      page
+        .locator(".artisan-photos__upload-status")
+        .filter({ hasText: "Сховище фото тимчасово недоступне" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Спробувати ще раз: vaza\.jpg/ }),
+    ).toBeVisible();
+    expect(uploadCalls).toBe(1);
+  });
+
+  test("shows the moderator rationale with preserved line breaks for changes requested", async ({
+    page,
+  }, testInfo) => {
+    await mockCabinet(
+      page,
+      baseListing({
+        state: "changes_requested",
+        latest_decision: {
+          to_state: "changes_requested",
+          rationale:
+            "Додайте фото виробу зблизька.\nОпишіть матеріали та розміри детальніше.",
+          created_at: "2026-12-01T10:00:00.000Z",
+        },
+      }),
+      ENABLED_UPLOAD,
+    );
+
+    await openCabinet(page);
+
+    await expect(
+      page.getByText("Коментар модератора", { exact: false }),
+    ).toBeVisible();
+    const rationale = page.locator(".artisan-feedback__rationale");
+    await expect(rationale).toContainText("Додайте фото виробу зблизька.");
+    await expect(rationale).toContainText(
+      "Опишіть матеріали та розміри детальніше.",
+    );
+    const whiteSpace = await rationale.evaluate(
+      (element) => getComputedStyle(element).whiteSpace,
+    );
+    expect(whiteSpace).toBe("pre-line");
+    await expect(
+      page.getByText(/відредагуйте позицію та знову надішліть її на модерацію/),
+    ).toBeVisible();
+    await expect(
+      page.locator(".artisan-cabinet__status-pill--changes"),
+    ).toHaveText("Потрібні зміни");
+
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      caret: "initial",
+      path: path.join(
+        screenshotsDir,
+        `artisan-moderation-feedback-${testInfo.project.name}.png`,
+      ),
+      fullPage: true,
+    });
+  });
+
+  test("walks through the forgot-password request and reset form while stripping the token fragment", async ({
+    page,
+  }, testInfo) => {
+    let requestBody: unknown = null;
+    let confirmBody: unknown = null;
+
+    await page.route("**/artisan/api/password-reset/request", async (route) => {
+      requestBody = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      });
+    });
+    await page.route("**/artisan/api/password-reset/confirm", async (route) => {
+      confirmBody = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      });
+    });
+
+    await page.goto("/artisan/login");
+    await page.getByRole("link", { name: "Забули пароль?" }).click();
+    await expect(page).toHaveURL(/\/artisan\/forgot-password$/);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/,
+    );
+    await expect(page.locator('meta[name="referrer"]')).toHaveAttribute(
+      "content",
+      "no-referrer",
+    );
+    await page.getByLabel(/Електронна пошта/).fill(" Olena@Craft.UA ");
+    await page.getByRole("button", { name: "Надіслати посилання" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Перевірте пошту" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Якщо такий кабінет існує, ми надіслали лист/),
+    ).toBeVisible();
+    await expect(page.getByText(/«Спам»/)).toBeVisible();
+    expect(requestBody).toEqual({ email: "olena@craft.ua" });
+
+    await page.goto("/artisan/reset-password#token=aaaa.bbbb.cccc");
+    await expect(
+      page.getByRole("heading", { name: "Новий пароль" }),
+    ).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/,
+    );
+    await expect(page.locator('meta[name="referrer"]')).toHaveAttribute(
+      "content",
+      "no-referrer",
+    );
+    await expect(
+      page.getByRole("form", { name: "Форма нового пароля" }),
+    ).toBeVisible();
+    // The one-time token never stays in the address bar or history entry.
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
+    const href = await page.evaluate(() => window.location.href);
+    expect(href).not.toContain("token=");
+
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      caret: "initial",
+      path: path.join(
+        screenshotsDir,
+        `artisan-reset-password-${testInfo.project.name}.png`,
+      ),
+      fullPage: true,
+    });
+
+    await page.locator("#artisan-reset-password").fill("NewStrongPass1");
+    await page
+      .locator("#artisan-reset-password-confirm")
+      .fill("NewStrongPass1");
+    await page.getByRole("button", { name: "Зберегти новий пароль" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Пароль змінено" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Увійти в кабінет" }),
+    ).toBeVisible();
+    expect(confirmBody).toEqual({
+      token: "aaaa.bbbb.cccc",
+      password: "NewStrongPass1",
+    });
+  });
+
+  test("explains a missing token and an expired reset link", async ({
+    page,
+  }) => {
+    await page.route("**/artisan/api/password-reset/confirm", (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "invalid_token" }),
+      }),
+    );
+
+    await page.goto("/artisan/reset-password");
+    await expect(
+      page.getByRole("heading", { name: "Посилання неповне" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Надіслати нове посилання" }),
+    ).toBeVisible();
+
+    await page.goto("/artisan/reset-password#token=aaaa.bbbb.cccc");
+    await expect(
+      page.getByRole("form", { name: "Форма нового пароля" }),
+    ).toBeVisible();
+    await page.locator("#artisan-reset-password").fill("NewStrongPass1");
+    await page
+      .locator("#artisan-reset-password-confirm")
+      .fill("NewStrongPass1");
+    await page.getByRole("button", { name: "Зберегти новий пароль" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Посилання вже не діє" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Надіслати нове посилання" }),
+    ).toBeVisible();
+  });
+
+  test("keeps the cabinet usable when photo uploads are disabled by the backend", async ({
+    page,
+  }) => {
+    // An older backend omits media_upload entirely: the cabinet must not break.
+    await mockCabinet(page, baseListing());
+
+    await openCabinet(page);
+    await expect(
+      page.getByText(/Додавання фото поки що недоступне/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: `Редагувати: ${LISTING_TITLE}` }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+});

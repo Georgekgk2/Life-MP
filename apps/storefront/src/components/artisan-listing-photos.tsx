@@ -1,0 +1,515 @@
+"use client";
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
+
+import {
+  ArtisanApiError,
+  deleteListingPhoto,
+  getListingPhotoUrl,
+  uploadListingPhoto,
+  type ArtisanApiErrorCode,
+  type VendorListing,
+} from "@/lib/artisan-api";
+import {
+  fitPhotoToLimit,
+  formatMegabytes,
+  getPhotoTypeError,
+  tooLargeMessage,
+} from "@/lib/photo-file";
+import type {
+  ArtisanListingMedia,
+  ArtisanMediaUpload,
+} from "@/schema/artisan-cabinet";
+
+type UploadItem = {
+  key: string;
+  file: File;
+  status: "waiting" | "uploading" | "error";
+  error: string | null;
+  canRetry: boolean;
+};
+
+const UNEXPECTED_ERROR_MESSAGE =
+  "Не вдалося завантажити фото. Спробуйте ще раз.";
+
+/** Failures of one particular file; retrying it unchanged cannot help. */
+const FILE_ERROR_CODES: ReadonlySet<ArtisanApiErrorCode> = new Set([
+  "validation",
+  "payload_too_large",
+  "unsupported_media_type",
+]);
+
+type ListingPhotoProps = {
+  listingId: string;
+  photo: ArtisanListingMedia;
+  alt: string;
+};
+
+export function ListingPhoto({ listingId, photo, alt }: ListingPhotoProps) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <span className="artisan-photos__fallback" role="img" aria-label={alt}>
+        Фото не завантажилося
+      </span>
+    );
+  }
+
+  return (
+    <img
+      className="artisan-photos__image"
+      src={getListingPhotoUrl(listingId, photo.id)}
+      alt={alt}
+      width={photo.width ?? undefined}
+      height={photo.height ?? undefined}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+type ArtisanListingPhotosProps = {
+  id: string;
+  listing: VendorListing;
+  limits: ArtisanMediaUpload;
+  /** Photos can be added and removed; otherwise the gallery is view-only. */
+  editable: boolean;
+  /** While closed the component stays mounted so that uploads keep running. */
+  open: boolean;
+  /** The draft has just been created: greet the artisan and move focus here. */
+  justCreated: boolean;
+  onPhotoAdded: (listingId: string, photo: ArtisanListingMedia) => void;
+  onPhotoRemoved: (listingId: string, photoId: string) => void;
+  onBusyChange: (listingId: string, busy: boolean) => void;
+  onSessionExpired: () => void;
+};
+
+export function ArtisanListingPhotos({
+  id,
+  listing,
+  limits,
+  editable,
+  open,
+  justCreated,
+  onPhotoAdded,
+  onPhotoRemoved,
+  onBusyChange,
+  onSessionExpired,
+}: ArtisanListingPhotosProps) {
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const pendingRef = useRef<UploadItem[]>([]);
+  const isRunningRef = useRef(false);
+  const uploadCounterRef = useRef(0);
+
+  const photos = listing.media;
+  const activeUploads = uploads.filter((item) => item.status !== "error");
+  const freeSlots = Math.max(
+    0,
+    limits.max_files - photos.length - activeUploads.length,
+  );
+  const isFull = photos.length >= limits.max_files;
+
+  useEffect(() => {
+    if (open && justCreated) headingRef.current?.focus();
+  }, [open, justCreated]);
+
+  useEffect(() => {
+    if (confirmingId) confirmButtonRef.current?.focus();
+  }, [confirmingId]);
+
+  function patchUpload(key: string, patch: Partial<UploadItem>) {
+    setUploads((current) =>
+      current.map((item) => (item.key === key ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function dismissUpload(key: string) {
+    setUploads((current) => current.filter((item) => item.key !== key));
+    headingRef.current?.focus();
+  }
+
+  async function uploadOne(item: UploadItem): Promise<"continue" | "stop"> {
+    patchUpload(item.key, { status: "uploading", error: null });
+
+    try {
+      const photo = await fitPhotoToLimit(item.file, limits.max_bytes);
+      if (!photo) {
+        const error = tooLargeMessage(limits.max_bytes);
+        patchUpload(item.key, { status: "error", error, canRetry: false });
+        setAnnouncement(`${item.file.name}: ${error}`);
+        return "continue";
+      }
+
+      const added = await uploadListingPhoto(listing.id, photo);
+      onPhotoAdded(listing.id, added);
+      setUploads((current) => current.filter(({ key }) => key !== item.key));
+      setAnnouncement(`Фото «${item.file.name}» додано.`);
+      return "continue";
+    } catch (caught) {
+      const apiError = caught instanceof ArtisanApiError ? caught : null;
+      if (apiError?.status === 401) {
+        pendingRef.current = [];
+        onSessionExpired();
+        return "stop";
+      }
+
+      const error = apiError?.message ?? UNEXPECTED_ERROR_MESSAGE;
+      const isFileError = !!apiError && FILE_ERROR_CODES.has(apiError.code);
+      // Anything else (no network, limits, storage) would fail for the
+      // remaining files too, so leave them for an explicit retry.
+      const failed = isFileError
+        ? [item]
+        : [item, ...pendingRef.current.splice(0)];
+      const failedKeys = new Set(failed.map(({ key }) => key));
+      setUploads((current) =>
+        current.map((entry) =>
+          failedKeys.has(entry.key)
+            ? { ...entry, status: "error", error, canRetry: !isFileError }
+            : entry,
+        ),
+      );
+      setAnnouncement(`${item.file.name}: ${error}`);
+      return isFileError ? "continue" : "stop";
+    }
+  }
+
+  /** Sends photos one by one: gentler on mobile networks and rate limits. */
+  async function runQueue() {
+    if (isRunningRef.current) return;
+    isRunningRef.current = true;
+    onBusyChange(listing.id, true);
+
+    let next = pendingRef.current.shift();
+    while (next) {
+      if ((await uploadOne(next)) === "stop") break;
+      next = pendingRef.current.shift();
+    }
+
+    isRunningRef.current = false;
+    onBusyChange(listing.id, false);
+  }
+
+  function enqueue(files: File[]) {
+    if (files.length === 0) return;
+
+    const accepted = files.slice(0, freeSlots);
+    const skipped = files.length - accepted.length;
+    setNotice(
+      skipped > 0
+        ? `До позиції можна додати не більше ${limits.max_files} фото. Не завантажено файлів: ${skipped}.`
+        : null,
+    );
+
+    const items = accepted.map((file): UploadItem => {
+      const error = getPhotoTypeError(file, limits);
+      uploadCounterRef.current += 1;
+      return {
+        key: `upload-${uploadCounterRef.current}`,
+        file,
+        status: error ? "error" : "waiting",
+        error,
+        canRetry: false,
+      };
+    });
+
+    setUploads((current) => [...current, ...items]);
+    pendingRef.current.push(
+      ...items.filter((item) => item.status === "waiting"),
+    );
+    if (pendingRef.current.length > 0) void runQueue();
+  }
+
+  function retryUpload(item: UploadItem) {
+    if (freeSlots === 0) {
+      setNotice(
+        `Уже додано ${limits.max_files} фото — це максимум. Видаліть одне з них, щоб додати інше.`,
+      );
+      return;
+    }
+    const waiting: UploadItem = { ...item, status: "waiting", error: null };
+    patchUpload(item.key, waiting);
+    pendingRef.current.push(waiting);
+    headingRef.current?.focus();
+    void runQueue();
+  }
+
+  function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    // Allows picking the same file again after a failure.
+    event.target.value = "";
+    enqueue(files);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setIsDragging(false);
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setIsDragging(false);
+    enqueue(Array.from(event.dataTransfer.files));
+  }
+
+  function cancelDelete() {
+    setConfirmingId(null);
+    deleteTriggerRef.current?.focus();
+  }
+
+  async function confirmDelete(photoId: string) {
+    setNotice(null);
+    setDeletingId(photoId);
+    try {
+      await deleteListingPhoto(listing.id, photoId);
+      onPhotoRemoved(listing.id, photoId);
+      setAnnouncement("Фото видалено.");
+    } catch (caught) {
+      if (caught instanceof ArtisanApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setNotice(
+        caught instanceof ArtisanApiError
+          ? caught.message
+          : "Не вдалося видалити фото. Спробуйте ще раз.",
+      );
+    } finally {
+      setDeletingId(null);
+      setConfirmingId(null);
+      headingRef.current?.focus();
+    }
+  }
+
+  if (!open) return null;
+
+  const confirmingIndex = photos.findIndex(
+    (photo) => photo.id === confirmingId,
+  );
+
+  return (
+    <section
+      id={id}
+      className="artisan-photos"
+      aria-label={`Фото: ${listing.title}`}
+      {...(editable
+        ? {
+            onDragOver: handleDragOver,
+            onDragLeave: handleDragLeave,
+            onDrop: handleDrop,
+          }
+        : {})}
+    >
+      <div className="artisan-photos__heading">
+        <h4 ref={headingRef} tabIndex={-1}>
+          {justCreated && photos.length === 0
+            ? "Чернетку збережено — додайте фото"
+            : "Фото позиції"}
+        </h4>
+        <p className="artisan-photos__count">
+          {photos.length} з {limits.max_files}
+        </p>
+      </div>
+
+      {editable ? (
+        <p className="artisan-photos__hint">
+          JPEG, PNG або WebP, до {formatMegabytes(limits.max_bytes)} кожне.
+          Перше фото стане обкладинкою.
+        </p>
+      ) : null}
+
+      {photos.length > 0 ? (
+        <ul className="artisan-photos__grid" aria-label="Додані фото">
+          {photos.map((photo, index) => (
+            <li
+              key={photo.id}
+              className="artisan-photos__tile"
+              data-confirming={photo.id === confirmingId || undefined}
+            >
+              <ListingPhoto
+                listingId={listing.id}
+                photo={photo}
+                alt={`Фото ${index + 1}: ${listing.title}`}
+              />
+              {index === 0 ? (
+                <span className="artisan-photos__cover">Обкладинка</span>
+              ) : null}
+              {editable ? (
+                <button
+                  type="button"
+                  className="artisan-photos__delete"
+                  aria-label={`Видалити фото ${index + 1}`}
+                  disabled={deletingId !== null}
+                  onClick={(event) => {
+                    deleteTriggerRef.current = event.currentTarget;
+                    setConfirmingId(photo.id);
+                  }}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    width="20"
+                    height="20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {editable && confirmingIndex >= 0 ? (
+        <div
+          className="artisan-photos__confirm"
+          role="group"
+          aria-label="Підтвердження видалення"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !deletingId) cancelDelete();
+          }}
+        >
+          <p>Видалити фото {confirmingIndex + 1}? Відновити його не вийде.</p>
+          <div className="artisan-photos__confirm-actions">
+            <button
+              type="button"
+              ref={confirmButtonRef}
+              className="button button--danger"
+              disabled={deletingId !== null}
+              onClick={() => {
+                if (confirmingId) void confirmDelete(confirmingId);
+              }}
+            >
+              {deletingId ? "Видаляємо..." : "Так, видалити"}
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={deletingId !== null}
+              onClick={cancelDelete}
+            >
+              Скасувати
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {uploads.length > 0 ? (
+        <ul className="artisan-photos__uploads" aria-label="Завантаження фото">
+          {uploads.map((item) => (
+            <li
+              key={item.key}
+              className={`artisan-photos__upload artisan-photos__upload--${item.status}`}
+            >
+              <div className="artisan-photos__upload-text">
+                <p className="artisan-photos__file-name">{item.file.name}</p>
+                <p className="artisan-photos__upload-status">
+                  {item.status === "error"
+                    ? item.error
+                    : item.status === "uploading"
+                      ? "Завантажуємо..."
+                      : "У черзі"}
+                </p>
+              </div>
+              {item.status === "error" ? (
+                <div className="artisan-photos__upload-actions">
+                  {item.canRetry ? (
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      aria-label={`Спробувати ще раз: ${item.file.name}`}
+                      onClick={() => retryUpload(item)}
+                    >
+                      Спробувати ще раз
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button--ghost"
+                    aria-label={`Прибрати: ${item.file.name}`}
+                    onClick={() => dismissUpload(item.key)}
+                  >
+                    Прибрати
+                  </button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {notice ? (
+        <div className="notice notice--warning" role="alert">
+          <p>{notice}</p>
+        </div>
+      ) : null}
+
+      {editable && isFull ? (
+        <p className="artisan-photos__hint">
+          Додано максимум — {limits.max_files} фото. Щоб додати інше, видаліть
+          одне з наявних.
+        </p>
+      ) : null}
+
+      {editable && !isFull ? (
+        <div
+          className="artisan-photos__dropzone"
+          data-dragging={isDragging || undefined}
+        >
+          <p className="artisan-photos__drop-hint">
+            Перетягніть фото сюди або оберіть на пристрої
+          </p>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => inputRef.current?.click()}
+          >
+            Обрати фото
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            className="visually-hidden"
+            accept={limits.mime_types.join(",")}
+            multiple
+            tabIndex={-1}
+            aria-label={`Обрати фото: ${listing.title}`}
+            onChange={handleInputChange}
+          />
+        </div>
+      ) : null}
+
+      <p className="visually-hidden" aria-live="polite">
+        {announcement}
+      </p>
+    </section>
+  );
+}

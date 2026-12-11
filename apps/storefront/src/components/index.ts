@@ -1,8 +1,10 @@
 export { AddToCartButton } from "./add-to-cart-button";
 export { ArtisanCabinetDashboard } from "./artisan-cabinet-dashboard";
+export { ArtisanForgotPasswordForm } from "./artisan-forgot-password-form";
 export { ArtisanForm } from "./artisan-form";
 export { ArtisanLoginForm } from "./artisan-login-form";
 export { ArtisanRegisterForm } from "./artisan-register-form";
+export { ArtisanResetPasswordForm } from "./artisan-reset-password-form";
 export { CartDrawer } from "./cart-drawer";
 export { CardImage } from "./card-image";
 export { ChatBotWidget } from "./chat-bot-widget";

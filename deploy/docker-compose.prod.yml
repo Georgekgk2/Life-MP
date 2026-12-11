@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:ae09649d96e587d2fe8b494ad43ae82a8c35c06e8d402fd981cbc0c8f245a6f4
+    image: ghcr.io/georgekgk2/life-commerce@sha256:2200fa30ce436a2dfa66f3217caa214ed99a1558ca1a489d06e69c3c6f70a000
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -115,6 +115,7 @@ services:
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       ARTISAN_EMAIL_FROM: ${ARTISAN_EMAIL_FROM:-}
+      STAFF_NOTIFY_EMAIL: ${STAFF_NOTIFY_EMAIL:-}
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
     ports:
@@ -155,7 +156,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:f28db79dd87cb3c4023c0093234954cd84de0ff3d7c4a18c510b7c45cf00bc4b
+    image: ghcr.io/georgekgk2/life-storefront@sha256:c422e02426eb28781271224f8e9b8dab28ba03a3083d54cd6c097a4e90978ea2
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

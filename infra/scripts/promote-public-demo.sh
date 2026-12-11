@@ -7,9 +7,9 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-84b1d78
-COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:ae09649d96e587d2fe8b494ad43ae82a8c35c06e8d402fd981cbc0c8f245a6f4'
-STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:f28db79dd87cb3c4023c0093234954cd84de0ff3d7c4a18c510b7c45cf00bc4b'
+STATE=/var/backups/life-mp/demo-8c2debc
+COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:2200fa30ce436a2dfa66f3217caa214ed99a1558ca1a489d06e69c3c6f70a000'
+STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:c422e02426eb28781271224f8e9b8dab28ba03a3083d54cd6c097a4e90978ea2'
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 
 test "$(uname -m)" = x86_64
@@ -122,7 +122,7 @@ esac
 
 # Serialize mutations across terminals without touching other projects.
 test -w /var/backups/life-mp
-exec 9>/var/backups/life-mp/demo-84b1d78.lock
+exec 9>/var/backups/life-mp/demo-8c2debc.lock
 flock -n 9
 TEMP=$(mktemp -d "$DIR/.demo-update.XXXXXX")
 AUTH_CONFIG=
@@ -176,8 +176,8 @@ jq -e --arg c "$COMMERCE" --arg s "$STOREFRONT" \
   '.services.commerce.image==$c and .services.storefront.image==$s' "$TEMP/candidate.json" >/dev/null
 # Same project directory ensures relative paths resolve identically for both files.
 # Materialize both sides: process-substitution failures must not compare as empty output.
-jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.storefront.environment.TEAM_PORTAL_ENABLED)' "$TEMP/active.json" > "$TEMP/active.normalized.json"
-jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.storefront.environment.TEAM_PORTAL_ENABLED)' "$TEMP/candidate.json" > "$TEMP/candidate.normalized.json"
+jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.storefront.environment.TEAM_PORTAL_ENABLED)' "$TEMP/active.json" > "$TEMP/active.normalized.json"
+jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.storefront.environment.TEAM_PORTAL_ENABLED)' "$TEMP/candidate.json" > "$TEMP/candidate.normalized.json"
 cmp -s "$TEMP/active.normalized.json" "$TEMP/candidate.normalized.json"
 
 if [[ "$OPERATION" == rollback ]]; then

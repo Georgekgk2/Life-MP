@@ -461,10 +461,21 @@ Public infrastructure accessibility не є application, legal, financial або
 ### DEMO-UPDATE-7248862 — швидкий UX онбордингу майстра та опційний Gemini AI-асистент (`GEMINI_API_KEY`, `GEMINI_MODEL`)
 
 - **Дата запису:** 2026-12-11.
-- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Статус:** `CLOSED / RUNTIME-VERIFIED / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
 - **Ціль та межі:** автоскрол і яскраві помилки мобільної валідації (PR #162), спрощена 4-польна реєстрація з `?invite=` та кнопкою показу пароля, односторінкове створення позиції з фото, «Дублювати», автозбереженням чернеток і опційний серверний Gemini AI-асистент для чернеток (`/vendor/marketplace/ai/draft`, BFF `/artisan/api/ai/draft`, PR #163). Додано дві опційні env-змінні `GEMINI_API_KEY` та `GEMINI_MODEL` для `commerce` (fail-safe вимкнено без ключа). Міграцій немає.
 - **Незмінний release candidate:** merged source commit `724886243772c401813d3a108126e9aff2c283a5` (PR #162 + PR #163), [Release Container Images run 48819013126](https://github.com/Georgekgk2/Life-MP/actions/runs/48819013126), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `9d85e3d8bdf1df5c3114015d63e6e7787f8909ebda87e7835af55e99c2a79eb1`.
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:188aa301e9cd5d4608fed100f3fa13def29edbfa8ad91e5abe953d3dadd36054`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:90a0cdcfe138259250935c34d0b98325000e9d2782fee7490f4c5ddf0cbf9330`.
-- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`0ff6e384adbc58674a5f6661ea2f0a75e43a7467376f23f8275d035c5d897f3d`); дозволено опційні env-змінні `GEMINI_API_KEY` і `GEMINI_MODEL`; pre-cutover backup у `/var/backups/life-mp/demo-7248862`.
+- **Promotion scope:** виконано canonical `discovery`, `promote` і `verify` (grant PR #164 `a5df955`); pre-cutover backup збережено у `/var/backups/life-mp/demo-7248862`.
+- **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести і Cosign OIDC. Після додавання `GEMINI_API_KEY` та `GEMINI_MODEL=gemini-flash-lite-latest` у `.env.production` і перезапуску `life-mp-commerce` (`Healthy`) живий мультимодальний тест `POST /artisan/api/ai/draft` повернув `HTTP 200` (`ai_draft.enabled: true`, структурований український draft із `price_uah: 380`); смоук-акаунт прибрано з БД.
+
+### DEMO-UPDATE-6dffd87 — 12 категорій, варіанти товарів із цінами та розширені параметри послуг
+
+- **Дата запису:** 2026-12-11.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** 6 нових категорій (`krasa-i-dohliad`, `tilesni-praktyky`, `yizha-i-smakolyky`, `svichky-i-aromaty`, `keramika-i-posud`, `prykrasy`), варіанти товарів із цінами (`price_variants`), мультивибір форматів (`service_formats`) та участі (`service_participation`: `individual`/`group`), діапазон учасників (`min_participants`/`max_participants`), одиниця ціни (`price_unit`: `per_person`/`per_session`), ідемпотентна міграція `Migration20261211180000` (PR #165). Нових env-змінних немає.
+- **Незмінний release candidate:** merged source commit `6dffd87aa080b6b3ce1c8f8441ae9e7f8302f2c9` (PR #165), [Release Container Images run 48829687989](https://github.com/Georgekgk2/Life-MP/actions/runs/48829687989), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `df50af79da278da7a90624dc085190fde8b02235881d67e9965a3eff9807ba0a`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:47c6c5bff667d3c3e7e54917546b84d0ed92eefda16725ff785ed84e261df115`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:33fcd38413c3c68d8b47e9aef00963305116d480064dbd5dca2b4539a0ac8c58`.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`274a22657c7c610d376cc603cb9b3d1f1a686e25aa30b873fc9fb70fa11254f5`); ідемпотентний `db:migrate` (`Migration20261211180000`) після pre-cutover backup у `/var/backups/life-mp/demo-6dffd87`.
 - **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.

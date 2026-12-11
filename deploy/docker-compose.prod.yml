@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:bab02622699a50b3740d5640a76357061a2756ca32df7c7067973d534d9e6800
+    image: ghcr.io/georgekgk2/life-commerce@sha256:15be5c70fba2580ac0b71da3a3337acb20a326c747612d468170532112019d6b
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -118,6 +118,8 @@ services:
       STAFF_NOTIFY_EMAIL: ${STAFF_NOTIFY_EMAIL:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_MODERATION_MODEL: ${GEMINI_MODERATION_MODEL:-}
+      AUTO_APPROVE_LISTINGS: ${AUTO_APPROVE_LISTINGS:-false}
       SHOWCASE_ENABLED: ${SHOWCASE_ENABLED:-false}
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
@@ -159,7 +161,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:c0710c140cec327de276110c939203ad4969f2354d3925ab5ff4152c4e20ddde
+    image: ghcr.io/georgekgk2/life-storefront@sha256:37f493377460bcf179713f4752f88df1bd87aab78bae97c57c270c59c69df2a1
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

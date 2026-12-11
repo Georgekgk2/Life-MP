@@ -514,10 +514,21 @@ Public infrastructure accessibility не є application, legal, financial або
 ### DEMO-UPDATE-ae48fb1 — фото при редагуванні, вертикальні варіанти та опис окремого варіанта
 
 - **Дата запису:** 2026-12-11.
-- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Статус:** `CLOSED / RUNTIME-VERIFIED / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
 - **Ціль та межі:** фото-пікер і наявні фото з видаленням доступні у формі редагування позиції (завантаження після збереження, за помилки редактор лишається відкритим), варіанти цін показуються вертикальним списком, кожен варіант має необов’язкове поле опису до 500 символів (textarea 3 рядки; порожнє не показується, заповнене — під відповідною опцією) (PR #173). Нових env-змінних і міграцій немає (`price_variants` — JSONB).
 - **Незмінний release candidate:** merged source commit `ae48fb1a9208738e91ffd062d361adee6313d4c8` (PR #173), [Release Container Images run 48872226552](https://github.com/Georgekgk2/Life-MP/actions/runs/48872226552), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `bc1ce7020eb3d224e79504b3d22047d8d21cca7acc00ed5aea9e5a4eb95778be`.
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:bab02622699a50b3740d5640a76357061a2756ca32df7c7067973d534d9e6800`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:c0710c140cec327de276110c939203ad4969f2354d3925ab5ff4152c4e20ddde`.
-- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`00d99ba85580afccc3745c08f2183312462a8d9fac5c7ba8bc77054ec2a55679`); pre-cutover backup у `/var/backups/life-mp/demo-ae48fb1`.
+- **Promotion scope:** виконано canonical `discovery`, `promote` і `verify` (grant PR #174); pre-cutover backup збережено у `/var/backups/life-mp/demo-ae48fb1`.
+- **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести; вітрина лишилась увімкненою, `/`, `/catalog`, `/api/health` → `200`.
+
+### DEMO-UPDATE-eb2608c — авто-апрув закритої бети з Gemini-перевіркою та попередженням команді
+
+- **Дата запису:** 2026-12-11.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** за прапорцем `AUTO_APPROVE_LISTINGS=true` лише в закритій беті нові позиції та заявки майстрів автоматично схвалюються тим самим шляхом рішення/аудиту/листа, що ручна модерація; перед авто-апрувом Gemini (`GEMINI_MODERATION_MODEL`, типово `gemini-4-hydrogen`) перевіряє назву й опис на медичні/терапевтичні обіцянки, відсутні склад/алергени їжі тощо — підозріло або ШІ недоступний → позиція лишається `submitted` на ручну модерацію, надсилається попередження на `STAFF_NOTIFY_EMAIL`, пишеться аудит `auto_moderation_flagged` (PR #175). Додано env `AUTO_APPROVE_LISTINGS`, `GEMINI_MODERATION_MODEL`. Міграцій немає.
+- **Незмінний release candidate:** merged source commit `eb2608c1710ebbe1534ba8e6a82adfd1df382c7f` (PR #175), [Release Container Images run 48876768131](https://github.com/Georgekgk2/Life-MP/actions/runs/48876768131), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `6c77c4c745afbdce84c4af221fb05d8a33adacbd88e3079b3b82b8f5ba5e1675`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:15be5c70fba2580ac0b71da3a3337acb20a326c747612d468170532112019d6b`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:37f493377460bcf179713f4752f88df1bd87aab78bae97c57c270c59c69df2a1`.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`8cfbaecae9cd88123f9cceec1799e83f85ce63f3d7a637e3c736ec8398358260`); дозволено опційні env `AUTO_APPROVE_LISTINGS`, `GEMINI_MODERATION_MODEL`; pre-cutover backup у `/var/backups/life-mp/demo-eb2608c`.
 - **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.

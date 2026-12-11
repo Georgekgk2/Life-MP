@@ -21,9 +21,9 @@ export const DEMO_UPDATE_HOST_BACKUP_DIRECTORY =
   "/var/backups/life-mp/demo-ed69438" as const;
 
 export const DEMO_UPDATE_COMMERCE_IMAGE =
-  "sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4" as const;
+  "ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4" as const;
 export const DEMO_UPDATE_STOREFRONT_IMAGE =
-  "sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4" as const;
+  "ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4" as const;
 
 export const DEMO_UPDATE_RUNNER_PATH =
   "scripts/promote-public-demo.mjs" as const;

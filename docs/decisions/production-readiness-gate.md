@@ -503,10 +503,21 @@ Public infrastructure accessibility не є application, legal, financial або
 ### DEMO-UPDATE-4d4598b — збереження підписаних демо-оголошень поряд із реальними картками на вітрині
 
 - **Дата запису:** 2026-12-11.
-- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Статус:** `CLOSED / RUNTIME-VERIFIED / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
 - **Ціль та межі:** за ввімкненої вітрини реальні схвалені картки лишаються першими, а наявні синтетичні fixture-оголошення показуються нижче окремим підписаним блоком «Демо-оголошення» без кошика, збереження чи форми запиту (PR #171). Демо-блок прибирається перед комерційним запуском. Нових env-змінних і міграцій немає.
 - **Незмінний release candidate:** merged source commit `4d4598bf3f91faecae1eb8270273dfceff6689fd` (PR #171), [Release Container Images run 48865168017](https://github.com/Georgekgk2/Life-MP/actions/runs/48865168017) (attempt 2; перша спроба впала на транзитному 504 Docker Hub у Buildx), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `8bfa95f6e1c9385df910a36a25038b770fefa6cd80bd80e3884d93adcefa1c66`.
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:d80a4938baa5137d03ec9743c813fe002250b8ccb99aec59c40bac48714e3420`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:275a8e346ae8df8a65eb15d61e3274806f664bb139fa583983b6ea681d470bd0`.
-- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`d5d90787149aaa5ef0d0f338618e8e8ff9ae72039f5d83a858a8c95e76fb7e0b`); pre-cutover backup у `/var/backups/life-mp/demo-4d4598b`.
+- **Promotion scope:** виконано canonical `discovery`, `promote` і `verify` (grant PR #172 `36b2253`); pre-cutover backup збережено у `/var/backups/life-mp/demo-4d4598b`. Після промоуту вітрину ввімкнено окремим рішенням власника (`SHOWCASE_ENABLED=true`).
+- **Післяпромоційна перевірка (2026-12-11):** canonical `verify` підтвердив обидва дайджести і Cosign OIDC; `/`, `/catalog`, `/people/akademmistechko`, демо-картка та `/api/health` → `200`, `/vendor`/`/moderation`/`/profile` → `404`; HTML містить і реальні картки, і блок «Демо-оголошення».
+
+### DEMO-UPDATE-ae48fb1 — фото при редагуванні, вертикальні варіанти та опис окремого варіанта
+
+- **Дата запису:** 2026-12-11.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** фото-пікер і наявні фото з видаленням доступні у формі редагування позиції (завантаження після збереження, за помилки редактор лишається відкритим), варіанти цін показуються вертикальним списком, кожен варіант має необов’язкове поле опису до 500 символів (textarea 3 рядки; порожнє не показується, заповнене — під відповідною опцією) (PR #173). Нових env-змінних і міграцій немає (`price_variants` — JSONB).
+- **Незмінний release candidate:** merged source commit `ae48fb1a9208738e91ffd062d361adee6313d4c8` (PR #173), [Release Container Images run 48872226552](https://github.com/Georgekgk2/Life-MP/actions/runs/48872226552), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `bc1ce7020eb3d224e79504b3d22047d8d21cca7acc00ed5aea9e5a4eb95778be`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:bab02622699a50b3740d5640a76357061a2756ca32df7c7067973d534d9e6800`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:c0710c140cec327de276110c939203ad4969f2354d3925ab5ff4152c4e20ddde`.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`00d99ba85580afccc3745c08f2183312462a8d9fac5c7ba8bc77054ec2a55679`); pre-cutover backup у `/var/backups/life-mp/demo-ae48fb1`.
 - **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.

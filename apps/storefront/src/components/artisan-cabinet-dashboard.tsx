@@ -11,14 +11,12 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import {
-  ArtisanListingCard,
-  canEditOrSubmit,
-} from "@/components/artisan-listing-card";
+import { ArtisanListingCard, canEdit } from "@/components/artisan-listing-card";
 import { formatHryvnia } from "@/formatters";
 import {
   ArtisanApiError,
   createArtisanListing,
+  deleteArtisanListing,
   generateArtisanAiDraft,
   getArtisanListings,
   getArtisanProfile,
@@ -280,6 +278,7 @@ export function ArtisanCabinetDashboard() {
   const [generatingAiMode, setGeneratingAiMode] = useState<AiMode | null>(null);
   const [isSavingListing, setIsSavingListing] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -294,6 +293,9 @@ export function ArtisanCabinetDashboard() {
   const editorKind = editor?.kind;
   const savedDraft = editor?.kind === "create" ? editor.savedDraft : undefined;
   const vendorId = profileData?.vendor.id;
+  const isEditingApproved =
+    editor?.kind === "edit" &&
+    listings.find((item) => item.id === editor.listingId)?.state === "approved";
   const hasGroup = listingForm.serviceParticipation.includes("group");
   const hasVariants =
     listingForm.type === "product" && listingForm.priceVariants.length > 0;
@@ -526,7 +528,7 @@ export function ArtisanCabinetDashboard() {
     listing: VendorListing,
     event: MouseEvent<HTMLButtonElement>,
   ) {
-    if (!canEditOrSubmit(listing.state)) return;
+    if (!canEdit(listing.state)) return;
     editorTriggerRef.current = event.currentTarget;
     setEditor({ kind: "edit", listingId: listing.id });
     setListingForm(getListingForm(listing));
@@ -749,12 +751,38 @@ export function ArtisanCabinetDashboard() {
 
     try {
       if (editor.kind === "edit") {
+        const isApprovedBeforeEdit =
+          listings.find((item) => item.id === editor.listingId)?.state ===
+          "approved";
         const updated = await updateArtisanListing(
           editor.listingId,
           parsed.data,
         );
-        setListings((current) => replaceListing(current, updated));
-        setStatusMessage("Зміни у чернетці збережено.");
+
+        if (isApprovedBeforeEdit && submitIntent === "submit") {
+          try {
+            const submitted = await submitArtisanListing(editor.listingId);
+            setListings((current) => replaceListing(current, submitted));
+            setStatusMessage(
+              "Зміни збережено та надіслано на повторну модерацію.",
+            );
+          } catch (error) {
+            setListings((current) => replaceListing(current, updated));
+            const reason =
+              error instanceof ArtisanApiError ? ` ${error.message}` : "";
+            setListingSubmitError(
+              `Зміни збережено як чернетку, але не вдалося надіслати позицію на модерацію.${reason} Спробуйте ще раз зі списку позицій.`,
+            );
+            return;
+          }
+        } else {
+          setListings((current) => replaceListing(current, updated));
+          setStatusMessage(
+            isApprovedBeforeEdit
+              ? "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією."
+              : "Зміни у чернетці збережено.",
+          );
+        }
       } else {
         let listingId: string;
         if (savedDraft) {
@@ -870,6 +898,36 @@ export function ArtisanCabinetDashboard() {
       }
     } finally {
       setSubmittingId(null);
+    }
+  }
+
+  async function handleDeleteListing(listing: VendorListing) {
+    setActionError(null);
+    setStatusMessage(null);
+    setDeletingId(listing.id);
+
+    try {
+      await deleteArtisanListing(listing.id);
+      setListings((current) =>
+        current.filter((item) => item.id !== listing.id),
+      );
+      if (editor?.kind === "edit" && editor.listingId === listing.id) {
+        closeEditor();
+      }
+      setStatusMessage("Позицію видалено з кабінету.");
+    } catch (error) {
+      if (
+        error instanceof ArtisanApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        setViewState("unauthenticated");
+      } else if (error instanceof ArtisanApiError) {
+        setActionError(error.message);
+      } else {
+        setActionError("Не вдалося видалити позицію. Спробуйте ще раз.");
+      }
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -1257,7 +1315,7 @@ export function ArtisanCabinetDashboard() {
           </div>
 
           {!mediaUpload.enabled &&
-          listings.some((listing) => canEditOrSubmit(listing.state)) ? (
+          listings.some((listing) => canEdit(listing.state)) ? (
             <div className="notice">
               <p>
                 Додавання фото поки що недоступне. Створюйте та редагуйте
@@ -1299,12 +1357,14 @@ export function ArtisanCabinetDashboard() {
                       listing={listing}
                       mediaUpload={mediaUpload}
                       isSubmitting={submittingId === listing.id}
+                      isDeleting={deletingId === listing.id}
                       photosOpen={photosOpen}
                       photosBusy={uploadingIds.includes(listing.id)}
                       justCreated={false}
                       onEdit={openEditEditor}
                       onDuplicate={duplicateListing}
                       onSubmit={handleSubmitForModeration}
+                      onDelete={handleDeleteListing}
                       onTogglePhotos={togglePhotos}
                       onPhotoAdded={(listingId, photo) =>
                         updatePhotos(listingId, (media) => [...media, photo])
@@ -1334,7 +1394,9 @@ export function ArtisanCabinetDashboard() {
               <div>
                 <p className="artisan-cabinet__eyebrow">
                   {editor.kind === "edit" || editor.savedDraft
-                    ? "Редагування чернетки"
+                    ? isEditingApproved
+                      ? "Редагування схваленої позиції"
+                      : "Редагування чернетки"
                     : "Нова позиція"}
                 </p>
                 <h2 id="artisan-listing-editor-title">
@@ -1351,6 +1413,15 @@ export function ArtisanCabinetDashboard() {
                   : ""}
               </p>
             </div>
+
+            {isEditingApproved ? (
+              <div className="notice notice--warning" role="status">
+                <p>
+                  Після збереження змін схвалена позиція перейде в чернетку для
+                  повторної перевірки модерацією.
+                </p>
+              </div>
+            ) : null}
 
             <form
               className="artisan-cabinet__form"
@@ -2158,11 +2229,11 @@ export function ArtisanCabinetDashboard() {
                 >
                   {isSavingListing
                     ? "Зберігаємо..."
-                    : editor.kind === "edit"
-                      ? "Зберегти зміни"
-                      : "Зберегти і надіслати на модерацію"}
+                    : isEditingApproved || editor.kind === "create"
+                      ? "Зберегти і надіслати на модерацію"
+                      : "Зберегти зміни"}
                 </button>
-                {editor.kind === "create" ? (
+                {editor.kind === "create" || isEditingApproved ? (
                   <button
                     type="submit"
                     className="button button--secondary"

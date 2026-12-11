@@ -206,7 +206,8 @@
     overflow-wrap: anywhere;
   }
 
-  .team-card__text {
+  .team-card__text,
+  .team-card__description {
     color: var(--color-ink);
     line-height: var(--leading-relaxed);
     white-space: pre-line;

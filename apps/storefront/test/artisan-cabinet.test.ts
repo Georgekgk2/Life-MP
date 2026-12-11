@@ -1,13 +1,21 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DELETE as listingDeleteRoute } from "../app/artisan/api/listings/[id]/route";
 import { POST as loginRoute } from "../app/artisan/api/login/route";
 import { POST as logoutRoute } from "../app/artisan/api/logout/route";
 import { GET as profileGetRoute } from "../app/artisan/api/profile/route";
 import { POST as registerRoute } from "../app/artisan/api/register/route";
 import {
+  canDelete,
+  canEdit,
+  canEditOrSubmit,
+  canSubmit,
+} from "../src/components/artisan-listing-card";
+import {
   ArtisanApiError,
   createArtisanListing,
+  deleteArtisanListing,
   getArtisanListings,
   loginArtisan,
   logoutArtisan,
@@ -867,5 +875,108 @@ describe("artisan BFF route handlers", () => {
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.cookies.get(ARTISAN_SESSION_COOKIE)?.maxAge).toBe(0);
     expect(logoutRes.cookies.get(ARTISAN_REG_COOKIE)?.maxAge).toBe(0);
+  });
+
+  it("checks canEdit, canSubmit, and canDelete guards correctly across all states", () => {
+    expect(canEdit("draft")).toBe(true);
+    expect(canEdit("changes_requested")).toBe(true);
+    expect(canEdit("approved")).toBe(true);
+    expect(canEdit("submitted")).toBe(false);
+    expect(canEdit("under_review")).toBe(false);
+    expect(canEdit("rejected")).toBe(false);
+    expect(canEdit("archived")).toBe(false);
+
+    expect(canSubmit("draft")).toBe(true);
+    expect(canSubmit("changes_requested")).toBe(true);
+    expect(canSubmit("approved")).toBe(false);
+    expect(canSubmit("submitted")).toBe(false);
+    expect(canSubmit("under_review")).toBe(false);
+    expect(canSubmit("rejected")).toBe(false);
+    expect(canSubmit("archived")).toBe(false);
+
+    expect(canDelete("draft")).toBe(true);
+    expect(canDelete("changes_requested")).toBe(true);
+    expect(canDelete("submitted")).toBe(true);
+    expect(canDelete("approved")).toBe(true);
+    expect(canDelete("rejected")).toBe(true);
+    expect(canDelete("archived")).toBe(false);
+
+    expect(canEditOrSubmit("draft")).toBe(true);
+    expect(canEditOrSubmit("approved")).toBe(true);
+    expect(canEditOrSubmit("submitted")).toBe(false);
+  });
+
+  it("calls deleteArtisanListing with DELETE method and handles errors", async () => {
+    let calledMethod = "";
+    let calledUrl = "";
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        calledUrl = String(input);
+        calledMethod = init?.method ?? "GET";
+        return jsonResponse({ deleted: true, id: "lst_del_1" });
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await deleteArtisanListing("lst_del_1");
+    expect(calledMethod).toBe("DELETE");
+    expect(calledUrl).toBe("/artisan/api/listings/lst_del_1");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ message: "Not found" }, 404)),
+    );
+    await expect(deleteArtisanListing("missing")).rejects.toThrow();
+  });
+
+  it("proxies DELETE listing requests through BFF route with authentication", async () => {
+    const unauthReq = new NextRequest(
+      "http://localhost:3100/artisan/api/listings/lst_1",
+      { method: "DELETE" },
+    );
+    const unauthRes = await listingDeleteRoute(unauthReq, {
+      params: Promise.resolve({ id: "lst_1" }),
+    });
+    expect(unauthRes.status).toBe(401);
+
+    const prevCommerce = process.env["MEDUSA_BACKEND_URL"];
+    process.env["MEDUSA_BACKEND_URL"] = "http://mock-commerce:9000";
+    try {
+      let forwardedUrl = "";
+      let forwardedMethod = "";
+      let authHeader = "";
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          forwardedUrl = String(input);
+          forwardedMethod = init?.method ?? "";
+          authHeader =
+            (init?.headers as Record<string, string>)?.["Authorization"] ?? "";
+          return jsonResponse({ deleted: true, id: "lst_1" });
+        }),
+      );
+
+      const authReq = new NextRequest(
+        "http://localhost:3100/artisan/api/listings/lst_1",
+        {
+          method: "DELETE",
+          headers: {
+            cookie: `${ARTISAN_SESSION_COOKIE}=token-xyz`,
+            origin: "http://localhost:3100",
+          },
+        },
+      );
+      const authRes = await listingDeleteRoute(authReq, {
+        params: Promise.resolve({ id: "lst_1" }),
+      });
+      expect(authRes.status).toBe(200);
+      expect(forwardedMethod).toBe("DELETE");
+      expect(forwardedUrl).toBe(
+        "http://mock-commerce:9000/vendor/marketplace/listings/lst_1",
+      );
+      expect(authHeader).toBe("Bearer token-xyz");
+    } finally {
+      process.env["MEDUSA_BACKEND_URL"] = prevCommerce;
+    }
   });
 });

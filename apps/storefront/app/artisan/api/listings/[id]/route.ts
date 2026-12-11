@@ -20,3 +20,17 @@ export async function PATCH(
     },
   );
 }
+
+export async function DELETE(
+  request: NextRequest,
+  context: RouteContext,
+): Promise<NextResponse> {
+  const { id } = await context.params;
+  return proxyAuthorizedCommerceRequest(
+    request,
+    `/vendor/marketplace/listings/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}

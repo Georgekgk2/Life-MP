@@ -330,7 +330,9 @@ function ListingCard({
         ) : null}
       </dl>
 
-      <p className="team-card__text">{listing.description}</p>
+      <p className="team-card__text team-card__description">
+        {listing.description}
+      </p>
 
       {listing.latest_decision ? (
         <div className="team-card__note">

@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 
 import {
   ArtisanListingPhotos,
@@ -22,8 +22,28 @@ import {
 } from "@/schema/artisan-cabinet";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
 
-export function canEditOrSubmit(state: ArtisanListingState): boolean {
+export function canEdit(state: ArtisanListingState): boolean {
+  return (
+    state === "draft" || state === "changes_requested" || state === "approved"
+  );
+}
+
+export function canSubmit(state: ArtisanListingState): boolean {
   return state === "draft" || state === "changes_requested";
+}
+
+export function canDelete(state: ArtisanListingState): boolean {
+  return (
+    state === "draft" ||
+    state === "changes_requested" ||
+    state === "submitted" ||
+    state === "approved" ||
+    state === "rejected"
+  );
+}
+
+export function canEditOrSubmit(state: ArtisanListingState): boolean {
+  return canEdit(state);
 }
 
 function getStateBadgeModifier(state: ArtisanListingState): string {
@@ -117,12 +137,14 @@ type ArtisanListingCardProps = {
   photosOpen: boolean;
   photosBusy: boolean;
   justCreated: boolean;
+  isDeleting?: boolean;
   onEdit: (
     listing: VendorListing,
     event: MouseEvent<HTMLButtonElement>,
   ) => void;
   onDuplicate?: (listing: VendorListing) => void;
   onSubmit: (listing: VendorListing) => void;
+  onDelete?: (listing: VendorListing) => void;
   onTogglePhotos: (listingId: string) => void;
   onPhotoAdded: (listingId: string, photo: ArtisanListingMedia) => void;
   onPhotoRemoved: (listingId: string, photoId: string) => void;
@@ -137,17 +159,22 @@ export function ArtisanListingCard({
   photosOpen,
   photosBusy,
   justCreated,
+  isDeleting = false,
   onEdit,
   onDuplicate,
   onSubmit,
+  onDelete,
   onTogglePhotos,
   onPhotoAdded,
   onPhotoRemoved,
   onPhotosBusyChange,
   onSessionExpired,
 }: ArtisanListingCardProps) {
-  const editable = canEditOrSubmit(listing.state);
-  const photosEditable = editable && mediaUpload.enabled;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const editable = canEdit(listing.state);
+  const submittable = canSubmit(listing.state);
+  const deletable = canDelete(listing.state);
+  const photosEditable = canSubmit(listing.state) && mediaUpload.enabled;
   const photosLabel = getPhotosLabel(
     listing.media.length,
     photosEditable,
@@ -236,33 +263,73 @@ export function ArtisanListingCard({
             </button>
           ) : null}
           {editable ? (
-            <>
-              <button
-                type="button"
-                className="button button--secondary button--sm"
-                onClick={(event) => onEdit(listing, event)}
-                aria-label={`Редагувати: ${listing.title}`}
-              >
-                Редагувати
-              </button>
-              <button
-                type="button"
-                className="button button--primary button--sm"
-                onClick={() => onSubmit(listing)}
-                disabled={isSubmitting || photosBusy}
-                aria-busy={isSubmitting || undefined}
-                aria-label={`Надіслати на модерацію: ${listing.title}`}
-              >
-                {isSubmitting ? "Надсилаємо..." : "Надіслати на модерацію"}
-              </button>
-            </>
-          ) : (
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              onClick={(event) => onEdit(listing, event)}
+              aria-label={`Редагувати: ${listing.title}`}
+            >
+              Редагувати
+            </button>
+          ) : null}
+          {submittable ? (
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={() => onSubmit(listing)}
+              disabled={isSubmitting || photosBusy}
+              aria-busy={isSubmitting || undefined}
+              aria-label={`Надіслати на модерацію: ${listing.title}`}
+            >
+              {isSubmitting ? "Надсилаємо..." : "Надіслати на модерацію"}
+            </button>
+          ) : null}
+          {!editable && !submittable ? (
             <span className="artisan-cabinet__readonly">
               {listing.state === "submitted" || listing.state === "under_review"
                 ? "Очікує рішення модератора"
                 : "Редагування недоступне для цього статусу"}
             </span>
-          )}
+          ) : null}
+          {deletable && onDelete ? (
+            confirmDelete ? (
+              <div className="artisan-cabinet__delete-confirm" role="alert">
+                <span className="artisan-cabinet__delete-label">
+                  Видалити цю позицію?
+                </span>
+                <button
+                  type="button"
+                  className="button button--danger button--sm"
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    onDelete(listing);
+                  }}
+                  disabled={isDeleting}
+                  aria-label={`Підтвердити видалення: ${listing.title}`}
+                >
+                  {isDeleting ? "Видаляємо..." : "Так, видалити"}
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary button--sm"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={isDeleting}
+                >
+                  Скасувати
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="button button--secondary button--sm"
+                onClick={() => setConfirmDelete(true)}
+                disabled={isDeleting}
+                aria-label={`Видалити: ${listing.title}`}
+              >
+                Видалити
+              </button>
+            )
+          ) : null}
         </div>
       </div>
 

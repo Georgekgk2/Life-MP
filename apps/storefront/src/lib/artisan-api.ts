@@ -708,6 +708,20 @@ export async function submitArtisanListing(
   return data.listing;
 }
 
+export async function deleteArtisanListing(id: string): Promise<void> {
+  const apiBase = getArtisanApiBase();
+  const res = await fetchWithTimeout(
+    `${apiBase}/listings/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    },
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "cabinet");
+  }
+}
+
 function listingMediaUrl(listingId: string, mediaId?: string): string {
   const base = `${getArtisanApiBase()}/listings/${encodeURIComponent(listingId)}/media`;
   return mediaId ? `${base}/${encodeURIComponent(mediaId)}` : base;

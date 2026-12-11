@@ -46,7 +46,7 @@ export const decideCatalogListingStep = createStep(
     const vendorId = listing["vendor_id"] as string;
 
     const validTransitions: Record<string, ListingState[]> = {
-      submitted: ["under_review", "rejected"],
+      submitted: ["under_review", "changes_requested", "approved", "rejected"],
       under_review: ["changes_requested", "approved", "rejected"],
       approved: ["published", "rejected"],
     };

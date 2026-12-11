@@ -20,6 +20,7 @@ export type RateLimiterOptions = {
   trustProxy?: boolean;
   /** Overrides the default Ukrainian 429 message. */
   rejectionMessage?: string;
+  message?: string;
   now?: () => number;
 };
 
@@ -179,6 +180,7 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
       type: "rate_limit_exceeded",
       message:
         options.rejectionMessage ??
+        options.message ??
         "Забагато спроб надсилання заявки. Будь ласка, спробуйте пізніше.",
     });
   }

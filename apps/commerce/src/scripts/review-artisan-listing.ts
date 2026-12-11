@@ -25,6 +25,7 @@ const OPERATOR_VALID_TRANSITIONS: Record<
 > = {
   submitted: ["under_review", "approved", "changes_requested", "rejected"],
   under_review: ["approved", "changes_requested", "rejected"],
+  approved: ["rejected"],
 };
 
 function isAllowedOperatorTargetState(

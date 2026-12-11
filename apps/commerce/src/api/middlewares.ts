@@ -10,6 +10,10 @@ import {
 } from "../modules/marketplace/authorization.js";
 import { listingMediaUploadRateLimiter } from "../modules/marketplace/listing-media-middleware.js";
 import {
+  assertAdminMarketplaceAccess,
+  authHardeningRoutes,
+} from "../modules/marketplace/auth-hardening-middleware.js";
+import {
   applyPublicIntakeCors,
   publicArtisanIntakeRateLimiter,
   vendorAuthLoginRateLimiter,
@@ -155,12 +159,17 @@ function assertAndSanitizeRegistration(
 
 export default defineMiddlewares({
   routes: [
+    ...authHardeningRoutes,
     {
       matcher: "/public/artisan-applications",
       middlewares: [
         applyPublicIntakeCors,
         publicArtisanIntakeRateLimiter.middleware,
-        (req, _res, next) => {
+        (
+          req: MedusaRequest,
+          _res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
           if (req.body && typeof req.body === "object") {
             (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
               sanitizeLogPayload(req.body as Record<string, unknown>);
@@ -223,8 +232,12 @@ export default defineMiddlewares({
         authenticate("user", ["session", "bearer"], {
           allowUnregistered: false,
         }),
-        (req, _res, next) => {
-          assertMarketplaceCoreLocalMode();
+        (
+          req: MedusaRequest,
+          _res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
+          assertAdminMarketplaceAccess(req);
           if (req.body && typeof req.body === "object") {
             (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
               sanitizeLogPayload(req.body as Record<string, unknown>);
@@ -239,7 +252,11 @@ export default defineMiddlewares({
         authenticate("customer", ["session", "bearer"], {
           allowUnregistered: false,
         }),
-        (req, _res, next) => {
+        (
+          req: MedusaRequest,
+          _res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
           assertMarketplaceCoreLocalMode();
           if (req.body && typeof req.body === "object") {
             (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
@@ -252,7 +269,7 @@ export default defineMiddlewares({
     {
       matcher: "/store/*",
       middlewares: [
-        (req, res, next) => {
+        (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
           // Bypasses Medusa native publishable key DB lookup by defining publishableKey directly
           (
             req as unknown as { publishableKey: Record<string, unknown> }

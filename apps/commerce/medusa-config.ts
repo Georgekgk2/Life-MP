@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils";
 import { buildFileModules } from "./src/modules/marketplace/media-storage.js";
+import { resendNotificationModules } from "./src/modules/resend-notification/config.js";
 
 export const MARKETPLACE_MODULE = "marketplace";
 
@@ -73,5 +74,6 @@ export default defineConfig({
       resolve: "./src/modules/marketplace",
     },
     ...buildFileModules(),
+    ...resendNotificationModules(),
   ],
 });

@@ -4,6 +4,7 @@ import {
   assertVendorListingAccess,
 } from "../../../../../../modules/marketplace/authorization";
 import { submitCatalogListingWorkflow } from "../../../../../../workflows/submit-catalog-listing";
+import { notifyStaffOfSubmission } from "../../../../../../utils/artisan-email";
 import type { AuthenticatedReq } from "../../../../../../types/service-types";
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -31,6 +32,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       vendorId: membership.vendor_id,
       actorId,
     },
+  });
+
+  notifyStaffOfSubmission(req.scope, {
+    kind: "listing",
+    id: listing.id,
+    title: String(result["title"] ?? ""),
+    submittedKey: String(result["submitted_at"] ?? Date.now()),
   });
 
   res.status(200).json({ listing: result });

@@ -2,6 +2,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError } from "@medusajs/framework/utils";
 import { z } from "zod";
 import { MARKETPLACE_MODULE } from "./constants.js";
+import { notifyStaffOfSubmission } from "../../utils/artisan-email.js";
 import type {
   ArtisanApplicationWithConsentInput,
   ArtisanApplicationWithConsentResult,
@@ -149,6 +150,13 @@ export async function handleCreateArtisanApplication(
       portfolioUrl: portfolio_url || null,
       privacyPolicyVersion: ARTISAN_PRIVACY_NOTICE_VERSION,
     });
+
+  notifyStaffOfSubmission(req.scope, {
+    kind: "application",
+    id: application.id,
+    title: workshop_name,
+    submittedKey: "initial",
+  });
 
   res.status(201).json({
     artisan_application: {

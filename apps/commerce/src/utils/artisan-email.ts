@@ -3,6 +3,7 @@ import { Modules } from "@medusajs/framework/utils";
 import {
   isDeliverableEmail,
   readArtisanEmailConfig,
+  readStaffNotifyEmail,
 } from "../modules/resend-notification/config.js";
 import { sendResendEmail } from "../modules/resend-notification/resend-client.js";
 import {
@@ -216,4 +217,30 @@ export async function notifyListingDecision(
     logEmailFailure(template, error);
     return "skipped";
   }
+}
+
+/**
+ * Tells the team that something waits in the moderation queue. The alert
+ * carries only the title, never the description, contacts or photos.
+ */
+export function notifyStaffOfSubmission(
+  container: ContainerScope,
+  input: {
+    kind: "listing" | "application";
+    id: string;
+    title: string;
+    submittedKey: string;
+  },
+): EmailOutcome {
+  const to = readStaffNotifyEmail();
+  if (!to) return "skipped";
+  return sendArtisanEmail(container, {
+    to,
+    template:
+      input.kind === "listing"
+        ? "staff-listing-submitted"
+        : "staff-application-submitted",
+    data: { listing_title: input.title },
+    idempotencyKey: `staff-submission/${input.kind}/${input.id}/${input.submittedKey}`,
+  });
 }

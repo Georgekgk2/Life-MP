@@ -381,10 +381,8 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
       fullPage: true,
     });
 
-    await page.locator("#artisan-reset-password").fill("NewStrongPass1");
-    await page
-      .locator("#artisan-reset-password-confirm")
-      .fill("NewStrongPass1");
+    await page.locator("#artisan-reset-password").fill("aaaaaaaa1");
+    await page.locator("#artisan-reset-password-confirm").fill("aaaaaaaa1");
     await page.getByRole("button", { name: "Зберегти новий пароль" }).click();
 
     await expect(
@@ -395,7 +393,7 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
     ).toBeVisible();
     expect(confirmBody).toEqual({
       token: "aaaa.bbbb.cccc",
-      password: "NewStrongPass1",
+      password: "aaaaaaaa1",
     });
   });
 
@@ -422,10 +420,8 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
     await expect(
       page.getByRole("form", { name: "Форма нового пароля" }),
     ).toBeVisible();
-    await page.locator("#artisan-reset-password").fill("NewStrongPass1");
-    await page
-      .locator("#artisan-reset-password-confirm")
-      .fill("NewStrongPass1");
+    await page.locator("#artisan-reset-password").fill("aaaaaaaa1");
+    await page.locator("#artisan-reset-password-confirm").fill("aaaaaaaa1");
     await page.getByRole("button", { name: "Зберегти новий пароль" }).click();
 
     await expect(

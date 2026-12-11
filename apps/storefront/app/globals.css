@@ -714,6 +714,15 @@
     border-bottom: var(--border-width) solid var(--color-border);
   }
 
+  .showcase-variants .data-list__item {
+    border-bottom: none;
+  }
+
+  .showcase-variants .data-list__item + .data-list__item {
+    padding-top: var(--space-3);
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
   .data-list__label {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
@@ -3976,6 +3985,11 @@
   .artisan-cabinet__variants li {
     display: grid;
     gap: var(--space-1);
+    padding: var(--space-2) 0;
+  }
+
+  .artisan-cabinet__variants li + li {
+    border-top: var(--border-width) solid var(--color-border);
   }
 
   .artisan-cabinet__variant-description {

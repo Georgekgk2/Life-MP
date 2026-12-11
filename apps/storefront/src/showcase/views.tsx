@@ -497,7 +497,10 @@ export async function ShowcaseListingView({
               {formatListingPrice(listing) ?? "Ціна за запитом"}
             </p>
             {listing.price_variants?.length ? (
-              <dl className="data-list" aria-label="Варіанти та ціни">
+              <dl
+                className="data-list showcase-variants"
+                aria-label="Варіанти та ціни"
+              >
                 {listing.price_variants.map(
                   ({ label, price_uah, description }, index) => (
                     <div className="data-list__item" key={index}>

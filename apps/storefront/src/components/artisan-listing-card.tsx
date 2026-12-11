@@ -174,7 +174,7 @@ export function ArtisanListingCard({
   const editable = canEdit(listing.state);
   const submittable = canSubmit(listing.state);
   const deletable = canDelete(listing.state);
-  const photosEditable = canSubmit(listing.state) && mediaUpload.enabled;
+  const photosEditable = canEdit(listing.state) && mediaUpload.enabled;
   const photosLabel = getPhotosLabel(
     listing.media.length,
     photosEditable,

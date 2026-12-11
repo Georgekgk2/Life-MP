@@ -6,7 +6,7 @@ export const LISTING_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
 const listingMediaMimeTypes = ["image/jpeg", "image/png", "image/webp"];
 
 /** Listing states in which the vendor may add or remove photos. */
-const editableListingStates = ["draft", "changes_requested"];
+const editableListingStates = ["draft", "changes_requested", "approved"];
 
 export type PublicListingMedia = {
   id: string;
@@ -66,7 +66,7 @@ export const listingMediaErrors = {
     new ListingMediaError(
       409,
       "listing_not_editable",
-      "Змінювати фото можна лише в чернетці або після запиту на зміни.",
+      "Змінювати фото можна лише в чернетці, після запиту на зміни або у схваленій позиції (після зміни вона повернеться в чернетку).",
     ),
   limitReached: () =>
     new ListingMediaError(

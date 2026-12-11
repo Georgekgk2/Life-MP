@@ -441,7 +441,7 @@ class MarketplaceModuleService extends MedusaService({
     input: ListingMediaAttachInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
   ): Promise<Record<string, unknown>> {
-    await this.lockEditableListing(input, sharedContext);
+    const prevState = await this.lockEditableListing(input, sharedContext);
 
     const existing = await this.listListingMedias(
       { listing_id: input.listingId },
@@ -476,6 +476,33 @@ class MarketplaceModuleService extends MedusaService({
       },
       sharedContext,
     );
+    if (prevState === "approved") {
+      await this.updateCatalogListings(
+        {
+          id: input.listingId,
+          state: "draft",
+          submitted_at: null,
+          published_at: null,
+        },
+        sharedContext,
+      );
+      await this.createAuditEvents(
+        {
+          actor_id: input.actorId,
+          actor_type: "vendor_member",
+          action: "vendor_listing_edited_from_approved",
+          tenant_id: input.vendorId,
+          listing_id: input.listingId,
+          payload: {
+            from_state: "approved",
+            to_state: "draft",
+            media_id: media.id,
+            operation: "uploaded",
+          },
+        },
+        sharedContext,
+      );
+    }
     return media;
   }
 
@@ -492,7 +519,7 @@ class MarketplaceModuleService extends MedusaService({
     input: ListingMediaDetachInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
   ): Promise<{ storageKey: string }> {
-    await this.lockEditableListing(input, sharedContext);
+    const prevState = await this.lockEditableListing(input, sharedContext);
 
     const [media] = await this.listListingMedias(
       {
@@ -517,6 +544,33 @@ class MarketplaceModuleService extends MedusaService({
       },
       sharedContext,
     );
+    if (prevState === "approved") {
+      await this.updateCatalogListings(
+        {
+          id: input.listingId,
+          state: "draft",
+          submitted_at: null,
+          published_at: null,
+        },
+        sharedContext,
+      );
+      await this.createAuditEvents(
+        {
+          actor_id: input.actorId,
+          actor_type: "vendor_member",
+          action: "vendor_listing_edited_from_approved",
+          tenant_id: input.vendorId,
+          listing_id: input.listingId,
+          payload: {
+            from_state: "approved",
+            to_state: "draft",
+            media_id: media.id,
+            operation: "deleted",
+          },
+        },
+        sharedContext,
+      );
+    }
     return { storageKey: media.storage_key };
   }
 
@@ -527,7 +581,7 @@ class MarketplaceModuleService extends MedusaService({
   protected async lockEditableListing(
     input: { listingId: string; vendorId: string },
     sharedContext?: Context<EntityManager>,
-  ): Promise<void> {
+  ): Promise<string> {
     const transactionManager = sharedContext?.transactionManager;
     if (!transactionManager) {
       throw new Error("Зміна фото виробу потребує транзакційного менеджера.");
@@ -539,6 +593,7 @@ class MarketplaceModuleService extends MedusaService({
     );
     if (!listing) throw listingMediaErrors.listingNotFound();
     assertListingMediaEditable(listing.state);
+    return listing.state;
   }
 }
 

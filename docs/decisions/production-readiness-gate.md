@@ -472,10 +472,20 @@ Public infrastructure accessibility не є application, legal, financial або
 ### DEMO-UPDATE-6dffd87 — 12 категорій, варіанти товарів із цінами та розширені параметри послуг
 
 - **Дата запису:** 2026-12-11.
-- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Статус:** `CLOSED / RUNTIME-VERIFIED / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
 - **Ціль та межі:** 6 нових категорій (`krasa-i-dohliad`, `tilesni-praktyky`, `yizha-i-smakolyky`, `svichky-i-aromaty`, `keramika-i-posud`, `prykrasy`), варіанти товарів із цінами (`price_variants`), мультивибір форматів (`service_formats`) та участі (`service_participation`: `individual`/`group`), діапазон учасників (`min_participants`/`max_participants`), одиниця ціни (`price_unit`: `per_person`/`per_session`), ідемпотентна міграція `Migration20261211180000` (PR #165). Нових env-змінних немає.
 - **Незмінний release candidate:** merged source commit `6dffd87aa080b6b3ce1c8f8441ae9e7f8302f2c9` (PR #165), [Release Container Images run 48829687989](https://github.com/Georgekgk2/Life-MP/actions/runs/48829687989), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`, SHA-256 `df50af79da278da7a90624dc085190fde8b02235881d67e9965a3eff9807ba0a`.
   - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:47c6c5bff667d3c3e7e54917546b84d0ed92eefda16725ff785ed84e261df115`;
   - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:33fcd38413c3c68d8b47e9aef00963305116d480064dbd5dca2b4539a0ac8c58`.
-- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`274a22657c7c610d376cc603cb9b3d1f1a686e25aa30b873fc9fb70fa11254f5`); ідемпотентний `db:migrate` (`Migration20261211180000`) після pre-cutover backup у `/var/backups/life-mp/demo-6dffd87`.
+- **Promotion scope:** виконано canonical `discovery`, `promote` і `verify` (grant PR #166 `2f09b3d`); обидва контейнери `Healthy`, міграцію `Migration20261211180000` застосовано. Живий браузерний прохід нових контролів не виконувався.
 - **Статус перевірки:** промоут і жива перевірка на проді ще не виконані.
+
+### DEMO-UPDATE-a67750e — редагування й видалення карток, абзаци та варіанти цін для послуг
+
+- **Дата запису:** 2026-12-11.
+- **Статус:** `AUTHORIZED CANDIDATE / PENDING PROMOTION / PUBLIC-DEMO CLOSED BETA ONLY`; commercial production remains `BLOCKED / NOT READY`.
+- **Ціль та межі:** редагування схвалених карток із поверненням на модерацію, видалення карток, збереження абзаців в описі, `price_variants` для послуг (PR #167). Нових міграцій та env-змінних немає.
+- **Незмінний release candidate:** merged source commit `a67750ed43482bbdea5162736a040f1bf360769a` (PR #167), [Release Container Images run 48843235751](https://github.com/Georgekgk2/Life-MP/actions/runs/48843235751), artifact `image-digests-manifest` / `IMAGE_DIGESTS.json`.
+  - commerce: `ghcr.io/georgekgk2/life-commerce@sha256:d6a90968e4c9ac37bac784a772c7a12b7d291228cdbbb937da763c291157f945`;
+  - storefront: `ghcr.io/georgekgk2/life-storefront@sha256:d1a001ae8bea279984bc47df4937859f6e9b2be2ecf701552837f55eef0fae36`.
+- **Promotion scope:** `discovery`, `promote`, `verify`, `rollback` через SHA-256-bound runner `scripts/promote-public-demo.mjs` і remote payload `infra/scripts/promote-public-demo.sh` (`3fbf3eb0e7e1ac715efb26ac65a0e87a33915ca330330a43137fb5082a3689e4`); pre-cutover backup у `/var/backups/life-mp/demo-a67750e`.

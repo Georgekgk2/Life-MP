@@ -29,6 +29,7 @@ module.exports = {
     ],
   },
   moduleNameMapper: {
+    "^@life/types$": "<rootDir>/../../packages/types/src/index.ts",
     "^(\\.{1,2}/.*)\\.js$": "$1",
   },
   testEnvironment: "node",

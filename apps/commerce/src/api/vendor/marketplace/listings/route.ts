@@ -1,6 +1,10 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import { isGeminiDraftEnabled } from "../../../../modules/ai-draft/config";
+import {
+  assistantEnabled,
+  readOpenAiConfig,
+} from "../../../../modules/ai-draft/provider";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
 import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
 import { getMediaUploadInfo } from "../../../../modules/marketplace/listing-media";
@@ -32,7 +36,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   res.status(200).json({
     listings: await presentListings(listings, marketplaceService),
     media_upload: getMediaUploadInfo(),
-    ai_draft: { enabled: isGeminiDraftEnabled() },
+    ai_draft: {
+      enabled: isGeminiDraftEnabled() || readOpenAiConfig().draftEnabled,
+      assistant_enabled: assistantEnabled(),
+    },
   });
 }
 

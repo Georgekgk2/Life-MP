@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   notifyApplicationDecision: vi.fn(),
   notifyStaffModerationWarning: vi.fn(),
   checkCompliance: vi.fn(),
+  moderationShadowEnabled: vi.fn(() => false),
+  runModerationShadowWithOpenAi: vi.fn(),
 }));
 
 vi.mock("../src/workflows/submit-catalog-listing", () => ({
@@ -36,6 +38,11 @@ vi.mock("../src/utils/artisan-email", () => ({
 
 vi.mock("../src/modules/ai-draft/gemini-client.js", () => ({
   checkListingComplianceWithGemini: mocks.checkCompliance,
+}));
+
+vi.mock("../src/modules/ai-draft/provider.js", () => ({
+  moderationShadowEnabled: mocks.moderationShadowEnabled,
+  runModerationShadowWithOpenAi: mocks.runModerationShadowWithOpenAi,
 }));
 
 const ENV_KEYS = [
@@ -349,6 +356,58 @@ describe("vendor listing submit auto-approve", () => {
     );
     expect(mocks.notifyStaffOfSubmission).not.toHaveBeenCalled();
     expect(mocks.notifyStaffModerationWarning).not.toHaveBeenCalled();
+  });
+
+  it("keeps Gemini authoritative when the asynchronous shadow verdict disagrees", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    mocks.moderationShadowEnabled.mockReturnValueOnce(true);
+    mocks.runModerationShadowWithOpenAi.mockResolvedValue({
+      enabled: true,
+      verdict: "suspicious",
+      riskLevel: "high",
+      durationMs: 12,
+    });
+    mocks.checkCompliance.mockResolvedValue({
+      verdict: "ok",
+      risk_level: "none",
+      reasons: [],
+    });
+    const ctx = makeSubmitContext();
+    setupSubmitMocks(ctx.listing);
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(mocks.runModerationShadowWithOpenAi).toHaveBeenCalledOnce();
+    expect(ctx.getBody().listing.state).toBe("approved");
+    expect(mocks.decideRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not block or fail moderation when the asynchronous shadow errors", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    mocks.moderationShadowEnabled.mockReturnValueOnce(true);
+    mocks.runModerationShadowWithOpenAi.mockRejectedValue(
+      new Error("private provider details"),
+    );
+    mocks.checkCompliance.mockResolvedValue({
+      verdict: "ok",
+      risk_level: "none",
+      reasons: [],
+    });
+    const ctx = makeSubmitContext();
+    setupSubmitMocks(ctx.listing);
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(ctx.getBody().listing.state).toBe("approved");
+    expect(mocks.decideRun).toHaveBeenCalledTimes(1);
   });
 
   it("flag on but not closed-beta: still submitted with staff email (production never auto-approves)", async () => {

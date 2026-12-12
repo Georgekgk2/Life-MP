@@ -4192,6 +4192,102 @@
     background: var(--color-primary-quiet);
   }
 
+  .artisan-assistant {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+    margin-block: var(--space-4);
+    padding: clamp(var(--space-3), 3vw, var(--space-5));
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .artisan-assistant__heading,
+  .artisan-assistant__actions,
+  .artisan-assistant__suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .artisan-assistant__heading h3,
+  .artisan-assistant__suggestions h4 {
+    margin: 0;
+  }
+
+  .artisan-assistant__model,
+  .artisan-assistant__hint,
+  .artisan-assistant__privacy {
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+  }
+
+  .artisan-assistant__privacy,
+  .artisan-assistant__hint,
+  .artisan-assistant__suggestion p {
+    margin: 0;
+  }
+
+  .artisan-assistant__toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    line-height: 1.5;
+  }
+
+  .artisan-assistant__toggle input {
+    flex: 0 0 auto;
+    margin-top: 0.25em;
+  }
+
+  .artisan-assistant__conversation,
+  .artisan-assistant__suggestions {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .artisan-assistant__message,
+  .artisan-assistant__reply,
+  .artisan-assistant__suggestion {
+    min-width: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--color-primary-quiet);
+    overflow-wrap: anywhere;
+  }
+
+  .artisan-assistant__message,
+  .artisan-assistant__reply {
+    margin: 0;
+  }
+
+  .artisan-assistant__message--user {
+    background: var(--color-surface-muted);
+  }
+
+  .artisan-assistant__suggestion {
+    align-items: flex-start;
+  }
+
+  .artisan-assistant__suggestion > div {
+    display: grid;
+    gap: var(--space-1);
+    min-width: min(100%, 16rem);
+    flex: 1 1 16rem;
+  }
+
+  .artisan-assistant__value {
+    white-space: pre-wrap;
+  }
+
+  .artisan-assistant__actions .button {
+    max-width: 100%;
+  }
+
   .artisan-ai-box__row,
   .artisan-cabinet__label-row {
     display: flex;

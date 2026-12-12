@@ -21,6 +21,23 @@ export function readGeminiConfig(
   };
 }
 
+export function readGeminiFallbackConfig(
+  primary: GeminiConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): GeminiConfig | null {
+  const apiKey = env["GEMINI_FALLBACK_API_KEY"]?.trim();
+  if (!apiKey || apiKey === primary.apiKey) return null;
+  const fallbackModel = env["GEMINI_FALLBACK_MODEL"]?.trim();
+  return {
+    apiKey,
+    model:
+      fallbackModel && MODEL_PATTERN.test(fallbackModel)
+        ? fallbackModel
+        : primary.model,
+    timeoutMs: primary.timeoutMs,
+  };
+}
+
 export function isGeminiDraftEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {

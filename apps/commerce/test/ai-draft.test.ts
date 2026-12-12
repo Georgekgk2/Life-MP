@@ -84,6 +84,52 @@ describe("Gemini draft configuration", () => {
 });
 
 describe("Gemini draft client", () => {
+  it("uses a distinct fallback Gemini key only after a transient response", async () => {
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "fallback-key-for-test");
+    vi.stubEnv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash");
+    try {
+      const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+        if (fetchImpl.mock.calls.length === 1) {
+          return new Response("", { status: 503 });
+        }
+        expect(new Headers(init?.headers).get("x-goog-api-key")).toBe(
+          "fallback-key-for-test",
+        );
+        return geminiResponse(JSON.stringify(validDraft));
+      });
+      await expect(
+        generateListingDraftWithGemini(
+          { ...config, timeoutMs: 2_000 },
+          input,
+          fetchImpl,
+        ),
+      ).resolves.toEqual(validDraft);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not send a fallback request after its overall attempt deadline", async () => {
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "fallback-key-for-test");
+    try {
+      const fetchImpl = vi.fn<typeof fetch>(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        throw new Error("network timeout");
+      });
+      await expect(
+        generateListingDraftWithGemini(
+          { ...config, timeoutMs: 5 },
+          input,
+          fetchImpl,
+        ),
+      ).rejects.toHaveProperty("message", "gemini_timeout");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("sends the key only in the header along with WebP and vendor context; returns structured draft and warnings", async () => {
     const fetchImpl = fetchReturningDraft();
     await expect(

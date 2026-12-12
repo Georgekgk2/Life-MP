@@ -18,6 +18,7 @@ import {
 } from "@/components/workshop-contacts";
 import { parseContactForm, type ContactDraft } from "@/lib/public-contacts";
 import { ListingPhoto } from "@/components/artisan-listing-photos";
+import { ArtisanAiAssistant } from "@/components/artisan-ai-assistant";
 import { formatHryvnia } from "@/formatters";
 import {
   ArtisanApiError,
@@ -249,6 +250,7 @@ export function ArtisanCabinetDashboard() {
     artisanMediaUploadSchema.parse({}),
   );
   const [aiDraftEnabled, setAiDraftEnabled] = useState(false);
+  const [aiAssistantEnabled, setAiAssistantEnabled] = useState(false);
   const [openPhotosId, setOpenPhotosId] = useState<string | null>(null);
   const [uploadingIds, setUploadingIds] = useState<string[]>([]);
 
@@ -279,6 +281,7 @@ export function ArtisanCabinetDashboard() {
     null,
   );
   const [listingFormDirty, setListingFormDirty] = useState(false);
+  const [assistantFocus, setAssistantFocus] = useState<string | undefined>();
   const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
   const [draftPhotoNotice, setDraftPhotoNotice] = useState<string | null>(null);
   const [confirmingPhotoId, setConfirmingPhotoId] = useState<string | null>(
@@ -352,6 +355,7 @@ export function ArtisanCabinetDashboard() {
         setListings(cabinet.listings);
         setMediaUpload(cabinet.mediaUpload);
         setAiDraftEnabled(cabinet.ai_draft?.enabled ?? false);
+        setAiAssistantEnabled(cabinet.ai_draft?.assistant_enabled ?? false);
         setProfileForm({
           displayName: profile.profile.display_name,
           location: profile.profile.location ?? "",
@@ -437,6 +441,7 @@ export function ArtisanCabinetDashboard() {
     field: Field,
     value: ProfileFormState[Field],
   ) {
+    if (field === "summary") setAssistantFocus("description");
     setProfileForm((current) => ({ ...current, [field]: value }));
     setProfileErrors((current) => {
       if (!current[field]) return current;
@@ -506,6 +511,7 @@ export function ArtisanCabinetDashboard() {
     field: Field,
     value: ListingFormState[Field],
   ) {
+    if (field !== "priceVariants") setAssistantFocus(String(field));
     setListingForm((current) => ({ ...current, [field]: value }));
     setListingFormDirty(true);
     setListingErrors((current) => {
@@ -1244,6 +1250,21 @@ export function ArtisanCabinetDashboard() {
               noValidate
               onSubmit={handleProfileSubmit}
             >
+              <ArtisanAiAssistant
+                key="artisan-profile-assistant"
+                enabled={aiAssistantEnabled}
+                scope="profile"
+                focus={assistantFocus}
+                fields={{
+                  ...EMPTY_LISTING_FORM,
+                  description: profileForm.summary,
+                }}
+                onAccept={(field, value) => {
+                  if (field === "description" && value.length <= 1000) {
+                    updateProfileField("summary", value);
+                  }
+                }}
+              />
               <div className="artisan-cabinet__fields">
                 <div className="form-group">
                   <label
@@ -1540,6 +1561,54 @@ export function ArtisanCabinetDashboard() {
                 </p>
               </div>
             ) : null}
+
+            <ArtisanAiAssistant
+              key={
+                editor.kind === "edit"
+                  ? editor.listingId
+                  : (editor.savedDraft?.listingId ?? "new-listing")
+              }
+              enabled={aiAssistantEnabled}
+              scope="listing"
+              focus={assistantFocus}
+              fields={listingForm}
+              onAccept={(field, value) => {
+                const [root, indexText, key] = field.split(".");
+                if (root === "priceVariants" && indexText && key) {
+                  const index = Number(indexText);
+                  if (
+                    !Number.isInteger(index) ||
+                    !listingForm.priceVariants[index]
+                  )
+                    return;
+                  setAssistantFocus(field);
+                  updateListingField(
+                    "priceVariants",
+                    listingForm.priceVariants.map((variant, currentIndex) =>
+                      currentIndex === index
+                        ? { ...variant, [key]: value }
+                        : variant,
+                    ),
+                  );
+                  return;
+                }
+                if (field === "title") updateListingField("title", value);
+                else if (field === "description")
+                  updateListingField("description", value);
+                else if (
+                  field === "categorySlug" &&
+                  (value === "" || isArtisanCategorySlug(value))
+                ) {
+                  updateListingField(
+                    "categorySlug",
+                    value as ListingFormState["categorySlug"],
+                  );
+                } else if (field === "duration")
+                  updateListingField("duration", value);
+                else if (field === "priceUah")
+                  updateListingField("priceUah", value);
+              }}
+            />
 
             <form
               className="artisan-cabinet__form"
@@ -2061,10 +2130,14 @@ export function ArtisanCabinetDashboard() {
                         MAX_ARTISAN_PRICE_VARIANTS
                       }
                       onClick={() =>
-                        updateListingField("priceVariants", [
-                          ...listingForm.priceVariants,
-                          { label: "", priceUah: "", description: "" },
-                        ])
+                        (() => {
+                          const nextIndex = listingForm.priceVariants.length;
+                          setAssistantFocus(`priceVariants.${nextIndex}.label`);
+                          updateListingField("priceVariants", [
+                            ...listingForm.priceVariants,
+                            { label: "", priceUah: "", description: "" },
+                          ]);
+                        })()
                       }
                     >
                       + Додати варіант
@@ -2108,7 +2181,10 @@ export function ArtisanCabinetDashboard() {
                                   }
                                 : { maxLength: 60 })}
                               value={variant[field]}
-                              onChange={(event) =>
+                              onChange={(event) => {
+                                setAssistantFocus(
+                                  `priceVariants.${index}.${field}`,
+                                );
                                 updateListingField(
                                   "priceVariants",
                                   listingForm.priceVariants.map(
@@ -2120,8 +2196,8 @@ export function ArtisanCabinetDashboard() {
                                           }
                                         : row,
                                   ),
-                                )
-                              }
+                                );
+                              }}
                               aria-invalid={error ? true : undefined}
                               aria-describedby={
                                 error ? `${id}-error` : undefined
@@ -2152,7 +2228,10 @@ export function ArtisanCabinetDashboard() {
                           maxLength={500}
                           placeholder="Що входить, тривалість, особливості…"
                           value={variant.description ?? ""}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            setAssistantFocus(
+                              `priceVariants.${index}.description`,
+                            );
                             updateListingField(
                               "priceVariants",
                               listingForm.priceVariants.map((row, rowIndex) =>
@@ -2163,8 +2242,8 @@ export function ArtisanCabinetDashboard() {
                                     }
                                   : row,
                               ),
-                            )
-                          }
+                            );
+                          }}
                           aria-invalid={
                             listingErrors[`priceVariants.${index}.description`]
                               ? true

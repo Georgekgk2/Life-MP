@@ -7,6 +7,10 @@ import { defineMiddlewares, authenticate } from "@medusajs/medusa";
 import multer from "multer";
 import { isGeminiDraftEnabled } from "../modules/ai-draft/config.js";
 import {
+  assistantEnabled,
+  readOpenAiConfig,
+} from "../modules/ai-draft/provider.js";
+import {
   assertArtisanCabinetAccess,
   assertMarketplaceCoreLocalMode,
   resolveVendorMembershipFromAuthContext,
@@ -145,6 +149,33 @@ function guardAndSanitizeVendorMarketplace(
   if (isVendorMarketplaceRegistrationRequest(req)) return next();
   assertArtisanCabinetAccess();
   if (req.body && typeof req.body === "object") {
+    const rawUrl = req.originalUrl || req.path || req.url || "";
+    if (
+      req.method === "POST" &&
+      rawUrl.split("?")[0]?.replace(/\/+$/, "") ===
+        "/vendor/marketplace/ai/assistant"
+    ) {
+      const body = req.body as Record<string, unknown>;
+      const messages = Array.isArray(body["messages"])
+        ? body["messages"].map((message) => ({
+            role:
+              message &&
+              typeof message === "object" &&
+              "role" in message &&
+              (message as { role?: unknown }).role === "assistant"
+                ? "assistant"
+                : "user",
+          }))
+        : [];
+      (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody = {
+        scope: body["scope"] === "profile" ? "profile" : "listing",
+        mode: body["mode"] === "review" ? "review" : "chat",
+        consent: body["consent"] === true,
+        messages,
+        fields: "[REDACTED]",
+      };
+      return next();
+    }
     (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
       sanitizeLogPayload(req.body as Record<string, unknown>);
   }
@@ -173,7 +204,12 @@ type AiDraftMiddlewareRequest = MedusaRequest & {
 const AI_DRAFT_WINDOW_MS = 15 * 60 * 1000;
 const AI_DRAFT_MAX_REQUESTS = 20;
 const aiDraftBuckets = new Map<string, { count: number; resetAt: number }>();
+const aiAssistantBuckets = new Map<
+  string,
+  { count: number; resetAt: number }
+>();
 let nextAiDraftPrune = 0;
+let nextAiAssistantPrune = 0;
 
 async function rateLimitVendorAiDraft(
   req: AiDraftMiddlewareRequest,
@@ -181,7 +217,8 @@ async function rateLimitVendorAiDraft(
   next: MedusaNextFunction,
 ) {
   // Let the route return 503 without loading a vendor or buffering any photos.
-  if (!isGeminiDraftEnabled()) return next();
+  if (!isGeminiDraftEnabled() && !readOpenAiConfig().draftEnabled)
+    return next();
   try {
     req.vendorMember = await resolveVendorMembershipFromAuthContext(
       (req as unknown as AuthenticatedReq).auth_context,
@@ -202,6 +239,49 @@ async function rateLimitVendorAiDraft(
   const bucket = aiDraftBuckets.get(id);
   if (!bucket || bucket.resetAt <= now) {
     aiDraftBuckets.set(id, { count: 1, resetAt: now + AI_DRAFT_WINDOW_MS });
+  } else if (bucket.count >= AI_DRAFT_MAX_REQUESTS) {
+    res.setHeader(
+      "Retry-After",
+      String(Math.ceil((bucket.resetAt - now) / 1000)),
+    );
+    res
+      .status(429)
+      .json({ code: "rate_limited", message: "Too many requests." });
+    return;
+  } else {
+    bucket.count += 1;
+  }
+  return next();
+}
+
+async function rateLimitVendorAiAssistant(
+  req: AiDraftMiddlewareRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+) {
+  if (!assistantEnabled()) return next();
+  try {
+    req.vendorMember = await resolveVendorMembershipFromAuthContext(
+      (req as unknown as AuthenticatedReq).auth_context,
+      req.scope,
+    );
+  } catch (error) {
+    return next(error);
+  }
+
+  const now = Date.now();
+  if (now >= nextAiAssistantPrune) {
+    for (const [id, bucket] of aiAssistantBuckets) {
+      if (bucket.resetAt <= now) aiAssistantBuckets.delete(id);
+    }
+    nextAiAssistantPrune = now + AI_DRAFT_WINDOW_MS;
+  }
+  const bucket = aiAssistantBuckets.get(req.vendorMember.vendor_id);
+  if (!bucket || bucket.resetAt <= now) {
+    aiAssistantBuckets.set(req.vendorMember.vendor_id, {
+      count: 1,
+      resetAt: now + AI_DRAFT_WINDOW_MS,
+    });
   } else if (bucket.count >= AI_DRAFT_MAX_REQUESTS) {
     res.setHeader(
       "Retry-After",
@@ -351,6 +431,12 @@ export default defineMiddlewares({
       methods: ["POST"],
       bodyParser: { sizeLimit: "64kb" },
       middlewares: [rateLimitVendorAiDraft, parseAiDraftMultipart],
+    },
+    {
+      matcher: "/vendor/marketplace/ai/assistant",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: "64kb" },
+      middlewares: [rateLimitVendorAiAssistant],
     },
     {
       matcher: "/auth/vendor/emailpass/register",

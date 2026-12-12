@@ -23,6 +23,10 @@ import {
   type GeminiModerationConfig,
 } from "../../../../../../modules/ai-draft/gemini-client.js";
 import {
+  moderationShadowEnabled,
+  runModerationShadowWithOpenAi,
+} from "../../../../../../modules/ai-draft/provider.js";
+import {
   findHighRiskComplianceReasons,
   parseCompliancePriceVariants,
 } from "../../../../../../modules/ai-draft/listing-compliance-guard.js";
@@ -202,6 +206,16 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       compliance = null;
       complianceError = new Error("gemini_unavailable");
     } else {
+      const shadowCheck = moderationShadowEnabled()
+        ? runModerationShadowWithOpenAi(complianceInput).catch(
+            (): Awaited<ReturnType<typeof runModerationShadowWithOpenAi>> => ({
+              enabled: true,
+              errorCode: "ai_failed",
+            }),
+          )
+        : null;
+      const geminiStartedAt = Date.now();
+      let geminiDurationMs = 0;
       const { result, lastError } = await runComplianceCheckWithRetry(
         checkListingComplianceWithGemini,
         {
@@ -212,6 +226,35 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       );
       compliance = result;
       complianceError = lastError;
+      geminiDurationMs = Date.now() - geminiStartedAt;
+      if (shadowCheck) {
+        void shadowCheck.then((shadow) => {
+          if (!shadow.enabled) return;
+          const geminiVerdict = compliance?.verdict ?? "unknown";
+          const openAiVerdict = shadow.verdict ?? "unknown";
+          console.info("[moderation-shadow]", {
+            models: {
+              authoritative: readGeminiModerationModel(),
+              shadow: "gpt-5.4",
+            },
+            reasoning: { authoritative: "provider-default", shadow: "medium" },
+            verdicts: { gemini: geminiVerdict, openai: openAiVerdict },
+            risk_levels: {
+              gemini: compliance?.risk_level ?? "unknown",
+              openai: shadow.riskLevel ?? "unknown",
+            },
+            mismatch:
+              geminiVerdict === "unknown" || openAiVerdict === "unknown"
+                ? null
+                : geminiVerdict !== openAiVerdict,
+            duration_ms: {
+              gemini: geminiDurationMs,
+              openai: shadow.durationMs ?? null,
+            },
+            error_codes: { openai: shadow.errorCode ?? null },
+          });
+        });
+      }
     }
   }
 

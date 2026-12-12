@@ -289,6 +289,7 @@ export function ArtisanCabinetDashboard() {
   );
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState("");
+  const [aiDataConsent, setAiDataConsent] = useState(false);
   const [aiWarnings, setAiWarnings] = useState<string[]>([]);
   const [aiError, setAiError] = useState<{
     mode: AiMode;
@@ -317,6 +318,10 @@ export function ArtisanCabinetDashboard() {
     listings.find((item) => item.id === editor.listingId)?.state === "approved";
   const hasGroup = listingForm.serviceParticipation.includes("group");
   const hasVariants = listingForm.priceVariants.length > 0;
+
+  useEffect(() => {
+    setAiDataConsent(false);
+  }, [editor?.kind, editor?.kind === "edit" ? editor.listingId : undefined]);
   const variantPrices = listingForm.priceVariants.map(({ priceUah }) =>
     Number(priceUah),
   );
@@ -675,7 +680,13 @@ export function ArtisanCabinetDashboard() {
   }
 
   async function handleGenerateAi(mode: AiMode) {
-    if (!aiDraftEnabled || !editor || aiRequestRef.current || isSavingListing) {
+    if (
+      !aiDraftEnabled ||
+      !aiDataConsent ||
+      !editor ||
+      aiRequestRef.current ||
+      isSavingListing
+    ) {
       return;
     }
     if (
@@ -696,12 +707,14 @@ export function ArtisanCabinetDashboard() {
         mode === "draft"
           ? {
               mode,
+              consent: true,
               note: aiNote,
               files: draftPhotos.slice(0, 3).map((photo) => photo.file),
               currentType: listingForm.type,
             }
           : {
               mode,
+              consent: true,
               currentTitle: listingForm.title,
               currentDescription: listingForm.description,
               currentType: listingForm.type,
@@ -2055,22 +2068,39 @@ export function ArtisanCabinetDashboard() {
                       <span className="artisan-cabinet__required">*</span>
                     </label>
                     {aiDraftEnabled ? (
-                      <button
-                        type="button"
-                        className="button button--secondary button--sm"
-                        disabled={isGeneratingAi || !canImproveDescription}
-                        aria-busy={
-                          generatingAiMode === "improve_description" ||
-                          undefined
-                        }
-                        onClick={() =>
-                          void handleGenerateAi("improve_description")
-                        }
-                      >
-                        {generatingAiMode === "improve_description"
-                          ? "Покращуємо опис..."
-                          : "Покращити опис ✨"}
-                      </button>
+                      <div className="artisan-cabinet__label-row">
+                        <button
+                          type="button"
+                          className="button button--secondary button--sm"
+                          disabled={
+                            isGeneratingAi ||
+                            !canImproveDescription ||
+                            !aiDataConsent
+                          }
+                          aria-busy={
+                            generatingAiMode === "improve_description" ||
+                            undefined
+                          }
+                          onClick={() =>
+                            void handleGenerateAi("improve_description")
+                          }
+                        >
+                          {generatingAiMode === "improve_description"
+                            ? "Покращуємо опис..."
+                            : "Покращити опис ✨"}
+                        </button>
+                        <label className="artisan-cabinet__hint">
+                          <input
+                            type="checkbox"
+                            checked={aiDataConsent}
+                            onChange={(event) =>
+                              setAiDataConsent(event.target.checked)
+                            }
+                          />{" "}
+                          Дозволяю передавати текст і фото OpenAI, а за потреби
+                          — Google Gemini
+                        </label>
+                      </div>
                     ) : null}
                   </div>
                   <textarea
@@ -2484,6 +2514,13 @@ export function ArtisanCabinetDashboard() {
                 ) : null}
                 {editor.kind === "create" && aiDraftEnabled ? (
                   <div className="form-group artisan-cabinet__field-full artisan-ai-box">
+                    <p className="artisan-cabinet__hint">
+                      Після згоди OpenAI для GPT-5.4 отримає нотатку, фото,
+                      заповнені поля, опис майстерні та до 5 останніх позицій.
+                      Якщо GPT-5.4 не відповість, запит може перейти до
+                      резервних моделей, зокрема Google Gemini. Чернетка не
+                      публікується автоматично.
+                    </p>
                     <label
                       htmlFor="artisan-ai-note"
                       className="artisan-cabinet__label"
@@ -2514,7 +2551,10 @@ export function ArtisanCabinetDashboard() {
                         type="button"
                         className="button button--secondary button--sm"
                         disabled={
-                          isGeneratingAi || isSavingListing || !canGenerateDraft
+                          isGeneratingAi ||
+                          isSavingListing ||
+                          !canGenerateDraft ||
+                          !aiDataConsent
                         }
                         aria-busy={generatingAiMode === "draft" || undefined}
                         onClick={() => void handleGenerateAi("draft")}

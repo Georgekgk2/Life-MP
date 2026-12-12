@@ -1,13 +1,11 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import sharp from "sharp";
-import { readGeminiConfig } from "../../../../../modules/ai-draft/config.js";
 import {
-  generateListingDraftWithOpenAi,
-  readOpenAiConfig,
+  draftEnabled,
+  generateListingDraft,
 } from "../../../../../modules/ai-draft/provider.js";
 import {
   aiDraftFieldsSchema,
-  generateListingDraftWithGemini,
   type AiDraftRequest,
 } from "../../../../../modules/ai-draft/gemini-client.js";
 import { MARKETPLACE_MODULE } from "../../../../../modules/marketplace/constants.js";
@@ -49,9 +47,7 @@ async function resizePhoto(
 }
 
 export async function POST(req: AiDraftRouteRequest, res: MedusaResponse) {
-  const config = readGeminiConfig();
-  const openAiConfig = readOpenAiConfig();
-  if (!config && !openAiConfig.draftEnabled) {
+  if (!draftEnabled()) {
     return res.status(503).json({
       code: "ai_unavailable",
       message: "AI draft assistant is not configured.",
@@ -73,13 +69,8 @@ export async function POST(req: AiDraftRouteRequest, res: MedusaResponse) {
   }
 
   const files = multipart ? (req.files ?? []) : [];
-  if (files.length > 0 && !config) {
-    return res.status(503).json({
-      code: "ai_unavailable",
-      message: "AI photo assistance is not configured.",
-    });
-  }
-  const { mode, note, currentTitle, currentDescription } = parsed.data;
+  const { mode, note, currentTitle, currentDescription, currentType } =
+    parsed.data;
   if (
     !files.length &&
     !note &&
@@ -120,7 +111,11 @@ export async function POST(req: AiDraftRouteRequest, res: MedusaResponse) {
 
   try {
     const request: AiDraftRequest = {
-      ...parsed.data,
+      mode,
+      ...(note ? { note } : {}),
+      ...(currentTitle ? { currentTitle } : {}),
+      ...(currentDescription ? { currentDescription } : {}),
+      ...(currentType ? { currentType } : {}),
       images,
       workshopContext: {
         workshopName: vendor.name,
@@ -134,37 +129,7 @@ export async function POST(req: AiDraftRouteRequest, res: MedusaResponse) {
         ),
       },
     };
-    const startedAt = Date.now();
-    let draft: Awaited<ReturnType<typeof generateListingDraftWithGemini>>;
-    if (openAiConfig.draftEnabled && images.length === 0) {
-      try {
-        draft = await generateListingDraftWithOpenAi(
-          request,
-          openAiConfig.draftReasoning,
-        );
-      } catch (error) {
-        const code = error instanceof Error ? error.message : "";
-        const remainingMs = 100_000 - (Date.now() - startedAt);
-        if (
-          !config ||
-          !/^ai_(?:timeout|unavailable)$/.test(code) ||
-          remainingMs < 1_000
-        ) {
-          throw error;
-        }
-        draft = await generateListingDraftWithGemini(
-          { ...config, timeoutMs: remainingMs },
-          request,
-        );
-      }
-    } else if (config) {
-      draft = await generateListingDraftWithGemini(config, request);
-    } else {
-      return res.status(503).json({
-        code: "ai_unavailable",
-        message: "AI draft assistance is not configured.",
-      });
-    }
+    const draft = await generateListingDraft(request, { timeoutMs: 110_000 });
     return res.status(200).json({ draft });
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
@@ -179,7 +144,7 @@ export async function POST(req: AiDraftRouteRequest, res: MedusaResponse) {
         .status(504)
         .json({ code: "ai_timeout", message: "AI draft request timed out." });
     }
-    if (code === "gemini_http_429") {
+    if (code === "ai_http_429" || code === "gemini_http_429") {
       return res.status(429).json({
         code: "rate_limited",
         message: "AI draft request limit reached.",

@@ -3,7 +3,6 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { isAutoApproveEnabled } from "../src/modules/marketplace/authorization.js";
 import { handleCreateArtisanApplication } from "../src/modules/marketplace/artisan-application-intake.js";
 import { POST as submitListing } from "../src/api/vendor/marketplace/listings/[listing_id]/submit/route.js";
-import { runComplianceCheckWithRetry } from "../src/api/vendor/marketplace/listings/[listing_id]/submit/route.js";
 import {
   findHighRiskComplianceReasons,
   parseCompliancePriceVariants,
@@ -17,8 +16,7 @@ const mocks = vi.hoisted(() => ({
   notifyApplicationDecision: vi.fn(),
   notifyStaffModerationWarning: vi.fn(),
   checkCompliance: vi.fn(),
-  moderationShadowEnabled: vi.fn(() => false),
-  runModerationShadowWithOpenAi: vi.fn(),
+  moderationEnabled: vi.fn(() => true),
 }));
 
 vi.mock("../src/workflows/submit-catalog-listing", () => ({
@@ -36,13 +34,9 @@ vi.mock("../src/utils/artisan-email", () => ({
   notifyStaffModerationWarning: mocks.notifyStaffModerationWarning,
 }));
 
-vi.mock("../src/modules/ai-draft/gemini-client.js", () => ({
-  checkListingComplianceWithGemini: mocks.checkCompliance,
-}));
-
 vi.mock("../src/modules/ai-draft/provider.js", () => ({
-  moderationShadowEnabled: mocks.moderationShadowEnabled,
-  runModerationShadowWithOpenAi: mocks.runModerationShadowWithOpenAi,
+  moderationEnabled: mocks.moderationEnabled,
+  checkListingCompliance: mocks.checkCompliance,
 }));
 
 const ENV_KEYS = [
@@ -238,6 +232,7 @@ beforeEach(() => {
   mocks.notifyStaffOfSubmission.mockReturnValue("queued");
   mocks.notifyApplicationDecision.mockReturnValue("queued");
   mocks.notifyStaffModerationWarning.mockReturnValue("queued");
+  mocks.moderationEnabled.mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -319,10 +314,6 @@ describe("vendor listing submit auto-approve", () => {
     expect(ctx.getStatus()).toBe(200);
     expect(ctx.getBody().listing.state).toBe("approved");
     expect(mocks.checkCompliance).toHaveBeenCalledWith(
-      expect.objectContaining({
-        apiKey: "test-key",
-        moderationModel: "gemini-4-hydrogen",
-      }),
       {
         title: "Глиняне горнятко",
         description: "Горнятко для улюблених напоїв.",
@@ -330,6 +321,7 @@ describe("vendor listing submit auto-approve", () => {
         listing_type: "product",
         price_variants: [],
       },
+      { timeoutMs: 110_000 },
     );
     expect(mocks.decideRun).toHaveBeenCalledTimes(1);
     expect(mocks.decideRun).toHaveBeenCalledWith({
@@ -358,18 +350,11 @@ describe("vendor listing submit auto-approve", () => {
     expect(mocks.notifyStaffModerationWarning).not.toHaveBeenCalled();
   });
 
-  it("keeps Gemini authoritative when the asynchronous shadow verdict disagrees", async () => {
+  it("uses one moderation decision without a parallel shadow call", async () => {
     setEnv({
       ARTISAN_CABINET_MODE: "closed-beta",
       AUTO_APPROVE_LISTINGS: "true",
       GEMINI_API_KEY: "test-key",
-    });
-    mocks.moderationShadowEnabled.mockReturnValueOnce(true);
-    mocks.runModerationShadowWithOpenAi.mockResolvedValue({
-      enabled: true,
-      verdict: "suspicious",
-      riskLevel: "high",
-      durationMs: 12,
     });
     mocks.checkCompliance.mockResolvedValue({
       verdict: "ok",
@@ -381,33 +366,25 @@ describe("vendor listing submit auto-approve", () => {
 
     await submitListing(ctx.req, ctx.res);
 
-    expect(mocks.runModerationShadowWithOpenAi).toHaveBeenCalledOnce();
+    expect(mocks.checkCompliance).toHaveBeenCalledOnce();
     expect(ctx.getBody().listing.state).toBe("approved");
     expect(mocks.decideRun).toHaveBeenCalledTimes(1);
   });
 
-  it("does not block or fail moderation when the asynchronous shadow errors", async () => {
+  it("fails closed when the unified moderation request errors", async () => {
     setEnv({
       ARTISAN_CABINET_MODE: "closed-beta",
       AUTO_APPROVE_LISTINGS: "true",
       GEMINI_API_KEY: "test-key",
     });
-    mocks.moderationShadowEnabled.mockReturnValueOnce(true);
-    mocks.runModerationShadowWithOpenAi.mockRejectedValue(
-      new Error("private provider details"),
-    );
-    mocks.checkCompliance.mockResolvedValue({
-      verdict: "ok",
-      risk_level: "none",
-      reasons: [],
-    });
+    mocks.checkCompliance.mockRejectedValue(new Error("ai_unavailable"));
     const ctx = makeSubmitContext();
     setupSubmitMocks(ctx.listing);
 
     await submitListing(ctx.req, ctx.res);
 
-    expect(ctx.getBody().listing.state).toBe("approved");
-    expect(mocks.decideRun).toHaveBeenCalledTimes(1);
+    expect(ctx.getBody().listing.state).toBe("submitted");
+    expect(mocks.decideRun).not.toHaveBeenCalled();
   });
 
   it("flag on but not closed-beta: still submitted with staff email (production never auto-approves)", async () => {
@@ -495,14 +472,14 @@ describe("vendor listing submit auto-approve", () => {
     await submitListing(ctx.req, ctx.res);
 
     expect(mocks.checkCompliance).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({
         price_variants: [
           { label: "Керамічне горнятко", description: "Ручна робота." },
         ],
       }),
+      { timeoutMs: 110_000 },
     );
-    const sentInput = mocks.checkCompliance.mock.calls[0][1];
+    const sentInput = mocks.checkCompliance.mock.calls[0][0];
     expect(JSON.stringify(sentInput)).not.toContain("variant-secret-id");
     expect(JSON.stringify(sentInput)).not.toContain("1234");
     expect(JSON.stringify(sentInput)).not.toContain("currency_code");
@@ -649,7 +626,7 @@ describe("vendor listing submit auto-approve", () => {
     expect(ctx.getBody().listing.state).toBe("approved");
   });
 
-  it("Gemini error: fail-safe stays submitted, warns staff, logs code, writes auto_moderation_unavailable audit", async () => {
+  it("Unified provider error: fail-safe stays submitted, warns staff, logs code, writes auto_moderation_unavailable audit", async () => {
     setEnv({
       ARTISAN_CABINET_MODE: "closed-beta",
       AUTO_APPROVE_LISTINGS: "true",
@@ -658,15 +635,15 @@ describe("vendor listing submit auto-approve", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const ctx = makeSubmitContext();
     setupSubmitMocks(ctx.listing);
-    // With retry: 3 attempts, all fail
-    mocks.checkCompliance.mockRejectedValue(new Error("gemini_http_429"));
+    // The unified provider owns fallback retries.
+    mocks.checkCompliance.mockRejectedValue(new Error("ai_http_429"));
 
     await submitListing(ctx.req, ctx.res);
 
     expect(ctx.getStatus()).toBe(200);
     expect(ctx.getBody().listing.state).toBe("submitted");
     expect(mocks.decideRun).not.toHaveBeenCalled();
-    expect(mocks.checkCompliance).toHaveBeenCalledTimes(3);
+    expect(mocks.checkCompliance).toHaveBeenCalledTimes(1);
     expect(ctx.service.createAuditEvents).toHaveBeenCalledWith(
       expect.objectContaining({
         actor_id: "system:auto-approve",
@@ -674,7 +651,7 @@ describe("vendor listing submit auto-approve", () => {
         action: "auto_moderation_unavailable",
         tenant_id: "vendor_1",
         listing_id: "listing_1",
-        payload: expect.objectContaining({ error_code: "gemini_http_429" }),
+        payload: expect.objectContaining({ error_code: "ai_http_429" }),
       }),
     );
     expect(mocks.notifyStaffModerationWarning).toHaveBeenCalledWith(
@@ -685,16 +662,17 @@ describe("vendor listing submit auto-approve", () => {
       }),
     );
     const logged = warn.mock.calls.map((call) => String(call[0])).join("\n");
-    expect(logged).toContain("gemini_http_429");
+    expect(logged).toContain("ai_http_429");
     expect(logged).not.toContain("test-key-do-not-log");
     expect(logged).not.toContain("Глиняне горнятко");
   });
 
-  it("Gemini not configured: fail-safe stays submitted and warns staff without a compliance call", async () => {
+  it("moderation not configured: fail-safe stays submitted and warns staff without a compliance call", async () => {
     setEnv({
       ARTISAN_CABINET_MODE: "closed-beta",
       AUTO_APPROVE_LISTINGS: "true",
     });
+    mocks.moderationEnabled.mockReturnValueOnce(false);
     const ctx = makeSubmitContext();
     setupSubmitMocks(ctx.listing);
 
@@ -840,186 +818,6 @@ describe("listing compliance guard", () => {
         ],
       }),
     ).toEqual([]);
-  });
-});
-
-describe("runComplianceCheckWithRetry", () => {
-  const mockConfig = {
-    apiKey: "test-key",
-    moderationModel: "gemini-4-hydrogen",
-  };
-  const mockInput = {
-    title: "Test",
-    description: "Desc",
-    category_slug: null,
-    listing_type: "product",
-  };
-
-  it.each(["gemini_http_403", "gemini_invalid_output", "unknown"])(
-    "does not repeat permanent failure %s",
-    async (code) => {
-      const error = new Error(code);
-      const check = vi.fn().mockRejectedValue(error);
-      expect(
-        await runComplianceCheckWithRetry(check, mockConfig, mockInput, [0, 0]),
-      ).toEqual({ result: null, lastError: error });
-      expect(check).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it.each(["gemini_max_tokens", "gemini_blocked", "gemini_incomplete"])(
-    "does not retry non-transient completion failure %s",
-    async (code) => {
-      const error = new Error(code);
-      const check = vi.fn().mockRejectedValue(error);
-      expect(
-        await runComplianceCheckWithRetry(
-          check,
-          mockConfig,
-          mockInput,
-          [500, 1000],
-        ),
-      ).toEqual({ result: null, lastError: error });
-      expect(check).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it("gives each model attempt at most 90 seconds within the 95-second deadline", async () => {
-    const now = vi.fn(() => 1_000);
-    const check = vi
-      .fn()
-      .mockResolvedValue({ verdict: "ok", risk_level: "none", reasons: [] });
-    await runComplianceCheckWithRetry(
-      check,
-      mockConfig,
-      mockInput,
-      [500],
-      95_000,
-      now,
-    );
-    expect(check.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 90_000 });
-  });
-
-  it("skips retry when fewer than five seconds remain", async () => {
-    let time = 0;
-    const now = () => time;
-    const check = vi.fn(async () => {
-      time += 90_001;
-      throw new Error("gemini_timeout");
-    });
-    const delay = vi.spyOn(global, "setTimeout");
-    const { result } = await runComplianceCheckWithRetry(
-      check,
-      mockConfig,
-      mockInput,
-      [0],
-      95_000,
-      now,
-    );
-    expect(result).toBeNull();
-    expect(check).toHaveBeenCalledTimes(1);
-    expect(delay).not.toHaveBeenCalled();
-  });
-
-  it("clamps a retry timeout to the remaining budget", async () => {
-    let time = 0;
-    const check = vi.fn(async (config: { timeoutMs?: number }) => {
-      if (check.mock.calls.length === 1) {
-        time = 85_000;
-        throw new Error("gemini_timeout");
-      }
-      expect(config.timeoutMs).toBe(10_000);
-      return {
-        verdict: "ok" as const,
-        risk_level: "none" as const,
-        reasons: [],
-      };
-    });
-    await runComplianceCheckWithRetry(
-      check,
-      mockConfig,
-      mockInput,
-      [0],
-      95_000,
-      () => time,
-    );
-    expect(check).toHaveBeenCalledTimes(2);
-  });
-
-  it("ok on first try: returns result, 1 call", async () => {
-    const checkFn = vi
-      .fn()
-      .mockResolvedValue({ verdict: "ok", risk_level: "none", reasons: [] });
-    const { result } = await runComplianceCheckWithRetry(
-      checkFn,
-      mockConfig,
-      mockInput,
-      [10, 20],
-    );
-    expect(result).toEqual({ verdict: "ok", risk_level: "none", reasons: [] });
-    expect(checkFn).toHaveBeenCalledTimes(1);
-  });
-
-  it("suspicious verdict: returns immediately, 1 call, no retry", async () => {
-    const checkFn = vi.fn().mockResolvedValue({
-      verdict: "suspicious",
-      risk_level: "high",
-      reasons: ["bad"],
-    });
-    const { result } = await runComplianceCheckWithRetry(
-      checkFn,
-      mockConfig,
-      mockInput,
-      [10, 20],
-    );
-    expect(result).toEqual({
-      verdict: "suspicious",
-      risk_level: "high",
-      reasons: ["bad"],
-    });
-    expect(checkFn).toHaveBeenCalledTimes(1);
-  });
-
-  it("transient failure twice then ok: returns ok, 3 calls, delays respected", async () => {
-    const checkFn = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("gemini_timeout"))
-      .mockRejectedValueOnce(new Error("gemini_http_429"))
-      .mockResolvedValue({ verdict: "ok", risk_level: "none", reasons: [] });
-    const delays: number[] = [];
-    const originalSetTimeout = setTimeout;
-    vi.spyOn(global, "setTimeout").mockImplementation((fn, ms) => {
-      delays.push(ms as number);
-      return originalSetTimeout(fn, 0);
-    });
-    const { result } = await runComplianceCheckWithRetry(
-      checkFn,
-      mockConfig,
-      mockInput,
-      [500, 1000],
-    );
-    expect(result).toEqual({ verdict: "ok", risk_level: "none", reasons: [] });
-    expect(checkFn).toHaveBeenCalledTimes(3);
-    expect(delays).toEqual([500, 1000]);
-  });
-
-  it("persistent failure: exhausts attempts, returns null, 3 calls, delays respected", async () => {
-    const checkFn = vi.fn().mockRejectedValue(new Error("gemini_network"));
-    const delays: number[] = [];
-    const originalSetTimeout = setTimeout;
-    vi.spyOn(global, "setTimeout").mockImplementation((fn, ms) => {
-      delays.push(ms as number);
-      return originalSetTimeout(fn, 0);
-    });
-    const { result } = await runComplianceCheckWithRetry(
-      checkFn,
-      mockConfig,
-      mockInput,
-      [500, 1000],
-    );
-    expect(result).toBeNull();
-    expect(checkFn).toHaveBeenCalledTimes(3);
-    expect(delays).toEqual([500, 1000]);
   });
 });
 

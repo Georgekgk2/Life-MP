@@ -69,7 +69,21 @@ describe("OpenAI Responses provider", () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(quota.reserve).toHaveBeenCalledOnce();
     expect(quota.reserve).toHaveBeenCalledWith(
-      Buffer.byteLength(String(request?.body), "utf8") + 1_024 + 4_096,
+      Buffer.byteLength(
+        JSON.stringify({
+          instructions: "Без вигадування фактів",
+          data: { prompt: "Нотатка" },
+          schema: {
+            type: "object",
+            properties: { reply: { type: "string" } },
+            required: ["reply"],
+            additionalProperties: false,
+          },
+        }),
+        "utf8",
+      ) +
+        1_024 +
+        4_096,
     );
     expect(quota.settle).toHaveBeenCalledWith(
       "2026-12-12",
@@ -98,6 +112,130 @@ describe("OpenAI Responses provider", () => {
     ).rejects.toThrow("ai_quota");
     expect(fetch).not.toHaveBeenCalled();
     expect(quota.settle).not.toHaveBeenCalled();
+  });
+
+  it.each([429, 503])(
+    "releases the reservation after an unbilled HTTP %i response",
+    async (status) => {
+      const quota = makeQuota();
+      const fetch = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error:
+                status === 429
+                  ? { code: "insufficient_quota" }
+                  : { message: "temporary" },
+            }),
+            { status },
+          ),
+      ) as typeof globalThis.fetch;
+      const ask = __createRequesterForTest({ apiKey: "key", quota, fetch });
+
+      await expect(
+        ask({ instructions: "help", data: {}, schema: {} }),
+      ).rejects.toThrow(status === 429 ? "ai_quota" : "ai_unavailable");
+      expect(quota.settle).toHaveBeenCalledWith(
+        "2026-12-12",
+        expect.any(Number),
+        0,
+      );
+    },
+  );
+
+  it("distinguishes a retryable model rate limit from exhausted quota", async () => {
+    const quota = makeQuota();
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: "rate_limit_exceeded" } }),
+          { status: 429 },
+        ),
+    ) as typeof globalThis.fetch;
+    const ask = __createRequesterForTest({ apiKey: "key", quota, fetch });
+
+    await expect(
+      ask({ instructions: "help", data: {}, schema: {} }),
+    ).rejects.toThrow("ai_rate_limited");
+    expect(quota.settle).toHaveBeenCalledWith(
+      "2026-12-12",
+      expect.any(Number),
+      0,
+    );
+  });
+
+  it("treats an OpenAI refusal as terminal", async () => {
+    const quota = makeQuota();
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            status: "completed",
+            output: [
+              {
+                type: "message",
+                content: [{ type: "refusal", refusal: "safety refusal" }],
+              },
+            ],
+            usage: { total_tokens: 7 },
+          }),
+          { status: 200 },
+        ),
+    ) as typeof globalThis.fetch;
+    const ask = __createRequesterForTest({ apiKey: "key", quota, fetch });
+
+    await expect(
+      ask({ instructions: "help", data: {}, schema: {} }),
+    ).rejects.toThrow("ai_blocked");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(quota.settle).toHaveBeenCalledWith(
+      "2026-12-12",
+      expect.any(Number),
+      7,
+    );
+  });
+
+  it("sends image drafts to OpenAI without applying the text-only size cap", async () => {
+    const quota = makeQuota();
+    let request: RequestInit | undefined;
+    const fetch = vi.fn(
+      async (_url: string | URL | Request, init?: RequestInit) => {
+        request = init;
+        return okResponse({ ok: true });
+      },
+    ) as typeof globalThis.fetch;
+    const ask = __createRequesterForTest({ apiKey: "key", quota, fetch });
+    const image = Buffer.alloc(100_000, 7).toString("base64");
+
+    await ask({
+      instructions: "Describe this image",
+      data: { note: "Craft item" },
+      schema: { type: "object", properties: { ok: { type: "boolean" } } },
+      photos: [{ mimeType: "image/webp", base64: image }],
+    });
+
+    const body = JSON.parse(String(request?.body)) as {
+      input: { content: { type: string; image_url?: string }[] }[];
+    };
+    expect(
+      body.input[0]?.content.some((part) => part.type === "input_image"),
+    ).toBe(true);
+    expect(body.input[0]?.content[1]?.image_url).toContain(
+      "data:image/webp;base64,",
+    );
+    expect(quota.reserve).toHaveBeenCalledWith(
+      Buffer.byteLength(
+        JSON.stringify({
+          instructions: "Describe this image",
+          data: { note: "Craft item" },
+          schema: { type: "object", properties: { ok: { type: "boolean" } } },
+        }),
+        "utf8",
+      ) +
+        1_024 +
+        4_096 +
+        20_000,
+    );
   });
 
   it("maps an aborted request without exposing upstream error details", async () => {

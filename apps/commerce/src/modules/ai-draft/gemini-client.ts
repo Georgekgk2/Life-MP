@@ -13,6 +13,10 @@ import {
 export const aiDraftFieldsSchema = z
   .object({
     mode: z.enum(["draft", "improve_description"]),
+    consent: z.preprocess(
+      (value) => (value === "true" ? true : value),
+      z.literal(true),
+    ),
     note: z.string().max(600).trim().optional(),
     currentTitle: z.string().max(160).trim().optional(),
     currentDescription: z.string().max(5000).trim().optional(),
@@ -20,7 +24,10 @@ export const aiDraftFieldsSchema = z
   })
   .strict();
 
-export type AiDraftRequest = z.infer<typeof aiDraftFieldsSchema> & {
+export type AiDraftRequest = Omit<
+  z.infer<typeof aiDraftFieldsSchema>,
+  "consent"
+> & {
   images: { base64: string; mimeType: "image/webp" }[];
   workshopContext: {
     workshopName: string;
@@ -130,6 +137,303 @@ function requestTimedOut(error: unknown, signal: AbortSignal): boolean {
   return (
     signal.aborted || (error instanceof Error && error.name === "TimeoutError")
   );
+}
+
+export const GEMINI_MODEL_HYDROGEN = "gemini-4-hydrogen";
+export const GEMINI_MODEL_FLASH = "gemini-flash-latest";
+export const GEMINI_MODEL_FLASH_LITE = "gemini-flash-lite-latest";
+const GEMINI_MODEL_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
+
+export type GeminiPhoto = { mimeType: string; base64: string };
+
+export type GeminiStructuredRequest = {
+  model: string;
+  apiKey: string;
+  instructions: string;
+  data: unknown;
+  schema: Record<string, unknown>;
+  photos?: GeminiPhoto[];
+  timeoutMs: number;
+};
+
+function toGeminiSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(toGeminiSchema);
+  if (!value || typeof value !== "object") return value;
+  const schema = value as Record<string, unknown>;
+  const converted: Record<string, unknown> = {};
+  const rawType = schema.type;
+  const nullableUnion = Array.isArray(rawType) && rawType.includes("null");
+  for (const [key, item] of Object.entries(schema)) {
+    if (key === "additionalProperties" || key === "$schema" || key === "$id") {
+      continue;
+    }
+    if (key === "properties" && item && typeof item === "object") {
+      converted[key] = Object.fromEntries(
+        Object.entries(item).map(([name, child]) => [
+          name,
+          toGeminiSchema(child),
+        ]),
+      );
+    } else if (key === "type" && typeof item === "string") {
+      converted[key] = item.toUpperCase();
+    } else if (key === "type" && nullableUnion) {
+      const nonNullType = (item as unknown[]).find((type) => type !== "null");
+      if (typeof nonNullType === "string")
+        converted[key] = nonNullType.toUpperCase();
+    } else if (key === "nullable" && nullableUnion) {
+      converted[key] = true;
+    } else if (key === "enum" && nullableUnion && Array.isArray(item)) {
+      converted[key] = item.filter((entry) => entry !== null);
+    } else if (key === "items") {
+      converted[key] = toGeminiSchema(item);
+    } else if (key === "required" || key === "enum") {
+      converted[key] = item;
+    } else {
+      converted[key] = item;
+    }
+  }
+  if (nullableUnion) converted["nullable"] = true;
+  return converted;
+}
+
+function matchesJsonSchema(value: unknown, schemaValue: unknown): boolean {
+  if (
+    !schemaValue ||
+    typeof schemaValue !== "object" ||
+    Array.isArray(schemaValue)
+  ) {
+    return true;
+  }
+  const schema = schemaValue as Record<string, unknown>;
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return false;
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (
+    types[0] !== undefined &&
+    !types.some((type) => {
+      switch (type) {
+        case "null":
+          return value === null;
+        case "object":
+          return (
+            value !== null && typeof value === "object" && !Array.isArray(value)
+          );
+        case "array":
+          return Array.isArray(value);
+        case "integer":
+          return typeof value === "number" && Number.isInteger(value);
+        case "number":
+          return typeof value === "number" && Number.isFinite(value);
+        case "string":
+          return typeof value === "string";
+        case "boolean":
+          return typeof value === "boolean";
+        default:
+          return true;
+      }
+    })
+  )
+    return false;
+
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength)
+      return false;
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength)
+      return false;
+    if (
+      typeof schema.pattern === "string" &&
+      !new RegExp(schema.pattern).test(value)
+    )
+      return false;
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum)
+      return false;
+    if (typeof schema.maximum === "number" && value > schema.maximum)
+      return false;
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems)
+      return false;
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems)
+      return false;
+    if (
+      schema.items !== undefined &&
+      !value.every((item) => matchesJsonSchema(item, schema.items))
+    )
+      return false;
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const object = value as Record<string, unknown>;
+    const properties =
+      schema.properties && typeof schema.properties === "object"
+        ? (schema.properties as Record<string, unknown>)
+        : {};
+    if (
+      Array.isArray(schema.required) &&
+      !schema.required.every(
+        (key) => typeof key === "string" && Object.hasOwn(object, key),
+      )
+    )
+      return false;
+    if (
+      schema.additionalProperties === false &&
+      Object.keys(object).some((key) => !Object.hasOwn(properties, key))
+    )
+      return false;
+    if (
+      !Object.entries(object).every(
+        ([key, item]) =>
+          properties[key] === undefined ||
+          matchesJsonSchema(item, properties[key]),
+      )
+    )
+      return false;
+  }
+  if (
+    Array.isArray(schema.allOf) &&
+    !schema.allOf.every((child) => matchesJsonSchema(value, child))
+  )
+    return false;
+  if (
+    Array.isArray(schema.anyOf) &&
+    !schema.anyOf.some((child) => matchesJsonSchema(value, child))
+  )
+    return false;
+  if (
+    Array.isArray(schema.oneOf) &&
+    schema.oneOf.filter((child) => matchesJsonSchema(value, child)).length !== 1
+  )
+    return false;
+  return true;
+}
+
+/**
+ * Make one strict-schema Gemini call for the provider fallback chain. This
+ * adapter deliberately does not retry or switch credentials; the caller owns
+ * sequential fallback and can treat `gemini_blocked` as a terminal decision.
+ */
+export async function generateGeminiStructured(
+  request: GeminiStructuredRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  const {
+    model,
+    apiKey,
+    instructions,
+    data,
+    schema,
+    photos = [],
+    timeoutMs,
+  } = request;
+  if (
+    !GEMINI_MODEL_PATTERN.test(model) ||
+    !apiKey.trim() ||
+    !Number.isFinite(timeoutMs) ||
+    timeoutMs < 1
+  ) {
+    throw new Error("gemini_invalid_request");
+  }
+  const signal = AbortSignal.timeout(timeoutMs);
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        redirect: "error",
+        signal,
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: instructions }] },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                ...photos.map(({ base64, mimeType }) => ({
+                  inline_data: { mime_type: mimeType, data: base64 },
+                })),
+                { text: JSON.stringify(data) },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: toGeminiSchema(schema),
+            temperature: 0,
+          },
+        }),
+      },
+    );
+  } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- Upstream causes may contain secrets.
+    throw new Error(
+      requestTimedOut(error, signal) ? "gemini_timeout" : "gemini_network",
+    );
+  }
+
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error(`gemini_http_${response.status}`);
+  }
+
+  try {
+    const payload = (await response.json()) as {
+      promptFeedback?: { blockReason?: unknown };
+      candidates?: {
+        finishReason?: unknown;
+        content?: { parts?: { text?: unknown; thought?: unknown }[] };
+      }[];
+    } | null;
+    if (
+      ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(
+        String(payload?.promptFeedback?.blockReason),
+      )
+    ) {
+      throw new Error("gemini_blocked");
+    }
+    if (payload?.candidates?.length !== 1) throw new Error("gemini_incomplete");
+    const candidate = payload.candidates[0];
+    if (
+      ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(
+        String(candidate?.finishReason),
+      )
+    ) {
+      throw new Error("gemini_blocked");
+    }
+    if (candidate?.finishReason === "MAX_TOKENS")
+      throw new Error("gemini_max_tokens");
+    if (candidate?.finishReason !== "STOP")
+      throw new Error("gemini_incomplete");
+    const text = candidate.content?.parts
+      ?.filter((part) => part.thought !== true && typeof part.text === "string")
+      .map((part) => part.text as string)
+      .join("");
+    if (!text?.trim()) throw new Error("gemini_incomplete");
+    let output: unknown;
+    try {
+      output = JSON.parse(text) as unknown;
+    } catch {
+      throw new Error("gemini_invalid_json");
+    }
+    if (!matchesJsonSchema(output, schema))
+      throw new Error("gemini_invalid_output");
+    return output;
+  } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- Never expose provider response content.
+    throw new Error(
+      requestTimedOut(error, signal)
+        ? "gemini_timeout"
+        : error instanceof Error &&
+            /^gemini_(?:blocked|incomplete|max_tokens|invalid_json|invalid_output)$/.test(
+              error.message,
+            )
+          ? error.message
+          : "gemini_invalid_json",
+    );
+  }
 }
 
 async function generateListingDraftWithGeminiOnce(

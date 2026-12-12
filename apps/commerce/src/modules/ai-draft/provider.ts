@@ -5,9 +5,16 @@ import {
   listingComplianceResponseProperties,
   listingDraftResponseProperties,
   validateListingDraft,
+  generateGeminiStructured,
+  GEMINI_MODEL_HYDROGEN,
+  GEMINI_MODEL_FLASH,
+  GEMINI_MODEL_FLASH_LITE,
+  type ListingComplianceInput,
+  type ListingComplianceResult,
   type AiDraftRequest,
   type AiDraftResult,
 } from "./gemini-client.js";
+import { readGeminiConfig, readGeminiFallbackConfig } from "./config.js";
 import { redactContacts } from "./assistant-contract.js";
 
 export const OPENAI_ASSISTANT_MODEL = "gpt-5.4";
@@ -15,13 +22,19 @@ const DAILY_TOKEN_LIMIT = 800_000;
 const MAX_DAILY_TOKEN_LIMIT = 800_000;
 const MAX_OUTPUT_TOKENS = 4_096;
 const MAX_REQUEST_JSON_BYTES = 100_000;
+const MAX_PHOTO_BYTES = 6_000_000;
+const MAX_REQUEST_BODY_BYTES = MAX_PHOTO_BYTES * 2 + MAX_REQUEST_JSON_BYTES;
+const IMAGE_TOKEN_RESERVE = 20_000;
 const REQUEST_TIMEOUT_MS = 90_000;
+const ROUTING_TIMEOUT_MS = 110_000;
+const FALLBACK_MODEL = "gpt-6-luna";
 let sharedPool: Pool | null = null;
 
 type OpenAiInput = {
   instructions: string;
   data: unknown;
   schema: Record<string, unknown>;
+  photos?: { mimeType: string; base64: string }[];
 };
 
 type Usage = {
@@ -42,22 +55,36 @@ type Runtime = {
   maxOutputTokens: number;
 };
 
+export type AssistantMode = "chat" | "review";
+export type AssistantReasoning = "low" | "medium" | "high";
+export type AssistantOptions = {
+  mode?: AssistantMode;
+  reasoning?: AssistantReasoning;
+  timeoutMs?: number;
+  validate?: (output: unknown) => unknown;
+};
+
 export function readOpenAiConfig(env: NodeJS.ProcessEnv = process.env) {
   const apiKey = env["OPENAI_API_KEY"]?.trim();
-  const assistantEnabled = env["OPENAI_ASSISTANT_ENABLED"] === "true";
+  const assistantRequested = env["OPENAI_ASSISTANT_ENABLED"] === "true";
   const rawMode = env["OPENAI_DRAFT_REASONING"]?.trim();
   const draftReasoning: "high" | "medium" =
-    rawMode === "medium" ? "medium" : "high";
+    rawMode === "high" ? "high" : "medium";
   return {
     apiKey: apiKey || null,
-    assistantEnabled: Boolean(apiKey && assistantEnabled),
-    draftEnabled: Boolean(apiKey && env["AI_DRAFT_PROVIDER"] === "openai"),
+    assistantEnabled: Boolean(
+      assistantRequested &&
+      (apiKey ||
+        env["GEMINI_API_KEY"]?.trim() ||
+        env["GEMINI_FALLBACK_API_KEY"]?.trim()),
+    ),
+    draftEnabled: Boolean(
+      apiKey ||
+      env["GEMINI_API_KEY"]?.trim() ||
+      env["GEMINI_FALLBACK_API_KEY"]?.trim(),
+    ),
     draftReasoning,
   };
-}
-
-export function assistantEnabled(): boolean {
-  return readOpenAiConfig().assistantEnabled;
 }
 
 function safePositiveInt(value: string | undefined, fallback: number): number {
@@ -135,13 +162,40 @@ function createRuntime(
 function createRequestBody(
   runtime: Runtime,
   input: OpenAiInput,
-  reasoning: "high" | "medium",
+  reasoning: AssistantReasoning,
 ): string {
+  const textBytes = Buffer.byteLength(
+    JSON.stringify({
+      instructions: input.instructions,
+      data: input.data,
+      schema: input.schema,
+    }),
+    "utf8",
+  );
+  const photoBytes =
+    input.photos?.reduce(
+      (total, photo) => total + Math.ceil(photo.base64.length * 0.75),
+      0,
+    ) ?? 0;
+  if (textBytes > MAX_REQUEST_JSON_BYTES || photoBytes > MAX_PHOTO_BYTES) {
+    throw new Error("ai_unavailable");
+  }
   const body = JSON.stringify({
     model: runtime.model,
     store: false,
     instructions: input.instructions,
-    input: JSON.stringify(input.data),
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_text", text: JSON.stringify(input.data) },
+          ...(input.photos ?? []).map(({ mimeType, base64 }) => ({
+            type: "input_image",
+            image_url: `data:${mimeType};base64,${base64}`,
+          })),
+        ],
+      },
+    ],
     max_output_tokens: runtime.maxOutputTokens,
     reasoning: { effort: reasoning },
     text: {
@@ -153,7 +207,7 @@ function createRequestBody(
       },
     },
   });
-  if (Buffer.byteLength(body, "utf8") > MAX_REQUEST_JSON_BYTES) {
+  if (Buffer.byteLength(body, "utf8") > MAX_REQUEST_BODY_BYTES) {
     throw new Error("ai_unavailable");
   }
   return body;
@@ -233,7 +287,7 @@ function openAiSchema(value: unknown): Record<string, unknown> {
 async function invoke(
   runtime: Runtime,
   input: OpenAiInput,
-  reasoning: "high" | "medium" = "high",
+  reasoning: AssistantReasoning = "high",
 ): Promise<unknown> {
   let body: string;
   try {
@@ -241,9 +295,19 @@ async function invoke(
   } catch {
     throw new Error("ai_unavailable");
   }
-  // The serialized UTF-8 request size bounds input tokens; reserve the full output cap.
+  // Reserve text tokens plus a conservative per-image allowance and full output cap.
   const reservation =
-    Buffer.byteLength(body, "utf8") + 1_024 + runtime.maxOutputTokens;
+    Buffer.byteLength(
+      JSON.stringify({
+        instructions: input.instructions,
+        data: input.data,
+        schema: input.schema,
+      }),
+      "utf8",
+    ) +
+    1_024 +
+    runtime.maxOutputTokens +
+    (input.photos?.length ?? 0) * IMAGE_TOKEN_RESERVE;
 
   let reservationDay: string | null;
   try {
@@ -292,11 +356,27 @@ async function invoke(
   }
 
   if (!response.ok) {
+    if (!(Number.isSafeInteger(totalTokens) && totalTokens > 0)) {
+      await runtime.quota.settle(reservationDay, reservation, 0);
+    }
     void response.body?.cancel().catch(() => undefined);
-    if (response.status === 429) throw new Error("ai_quota");
+    if (response.status === 429) {
+      const error =
+        payload && typeof payload === "object"
+          ? (payload as { error?: { code?: unknown; type?: unknown } }).error
+          : undefined;
+      const reason = `${String(error?.code ?? "")} ${String(error?.type ?? "")}`;
+      throw new Error(
+        /insufficient_quota|quota_exceeded|billing|budget/i.test(reason)
+          ? "ai_quota"
+          : "ai_rate_limited",
+      );
+    }
     if (response.status >= 500) throw new Error("ai_unavailable");
     throw new Error("ai_failed");
   }
+
+  if (hasSafetyRefusal(payload)) throw new Error("ai_blocked");
 
   const responseRecord =
     payload && typeof payload === "object"
@@ -306,6 +386,14 @@ async function invoke(
     responseRecord?.status !== "completed" ||
     responseRecord.incomplete_details
   ) {
+    const incomplete = responseRecord?.incomplete_details;
+    if (
+      incomplete &&
+      typeof incomplete === "object" &&
+      (incomplete as { reason?: unknown }).reason === "content_filter"
+    ) {
+      throw new Error("ai_blocked");
+    }
     throw new Error("ai_failed");
   }
 
@@ -318,82 +406,216 @@ async function invoke(
   }
 }
 
-function createRequester(runtime: Runtime) {
-  return (input: OpenAiInput) => invoke(runtime, input);
-}
-
-let defaultRequester: ((input: OpenAiInput) => Promise<unknown>) | null = null;
-
-export async function requestAssistant(input: OpenAiInput): Promise<unknown> {
-  const config = readOpenAiConfig();
-  if (!config.assistantEnabled || !config.apiKey) {
-    throw new Error("ai_unavailable");
-  }
-  if (!defaultRequester) {
-    const quota = databaseQuota();
-    if (!quota) throw new Error("ai_unavailable");
-    defaultRequester = createRequester(
-      createRuntime(
-        config.apiKey,
-        quota,
-        fetch,
-        REQUEST_TIMEOUT_MS,
-        OPENAI_ASSISTANT_MODEL,
-      ),
+function hasSafetyRefusal(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const output = (payload as { output?: unknown }).output;
+  if (!Array.isArray(output)) return false;
+  return output.some((item) => {
+    if (!item || typeof item !== "object") return false;
+    const content = (item as { content?: unknown }).content;
+    return (
+      Array.isArray(content) &&
+      content.some(
+        (part) =>
+          Boolean(part) &&
+          typeof part === "object" &&
+          (part as { type?: unknown }).type === "refusal",
+      )
     );
-  }
-  return defaultRequester(input);
+  });
 }
 
-export async function generateListingDraftWithOpenAi(
+function createRequester(runtime: Runtime) {
+  return (input: OpenAiInput, reasoning: AssistantReasoning = "high") =>
+    invoke(runtime, input, reasoning);
+}
+
+let sharedQuota: Quota | null = null;
+
+function getQuota(): Quota | null {
+  if (!sharedQuota) sharedQuota = databaseQuota();
+  return sharedQuota;
+}
+
+function isOpenAiEnabled(): boolean {
+  return Boolean(process.env["OPENAI_API_KEY"]?.trim());
+}
+
+export function assistantEnabled(): boolean {
+  return readOpenAiConfig().assistantEnabled;
+}
+
+export function draftEnabled(): boolean {
+  return isOpenAiEnabled() || hasGeminiCredential();
+}
+
+export function moderationEnabled(): boolean {
+  return isOpenAiEnabled() || hasGeminiCredential();
+}
+
+function geminiCredentials(): string[] {
+  const primary = readGeminiConfig();
+  const fallback = readGeminiFallbackConfig(primary);
+  return [
+    ...new Set(
+      [primary?.apiKey, fallback?.apiKey].filter((key): key is string =>
+        Boolean(key),
+      ),
+    ),
+  ];
+}
+
+function hasGeminiCredential(): boolean {
+  return geminiCredentials().length > 0;
+}
+
+function remainingTimeout(deadline: number): number {
+  return Math.max(0, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
+}
+
+function retryableError(error: unknown): boolean {
+  const code = error instanceof Error ? error.message : "";
+  return code !== "ai_blocked" && code !== "gemini_blocked";
+}
+
+async function runOpenAiChain(
+  input: OpenAiInput,
+  reasoning: AssistantReasoning,
+  deadline: number,
+  validate?: AssistantOptions["validate"],
+): Promise<unknown> {
+  const config = readOpenAiConfig();
+  const quota = getQuota();
+  if (!config.apiKey || !quota) throw new Error("ai_unavailable");
+  let lastError: unknown = new Error("ai_unavailable");
+  for (const model of [OPENAI_ASSISTANT_MODEL, FALLBACK_MODEL]) {
+    const timeoutMs = remainingTimeout(deadline);
+    if (timeoutMs < 1_000) throw lastError;
+    try {
+      const output = await createRequester(
+        createRuntime(config.apiKey, quota, fetch, timeoutMs, model),
+      )(input, model === OPENAI_ASSISTANT_MODEL ? reasoning : "medium");
+      return validateOutput(output, validate);
+    } catch (error) {
+      if (!retryableError(error)) throw error;
+      lastError = error;
+      if (error instanceof Error && error.message === "ai_quota") break;
+    }
+  }
+  throw lastError;
+}
+
+async function runGeminiChain(
+  input: OpenAiInput,
+  deadline: number,
+  photos?: { mimeType: string; base64: string }[],
+  validate?: AssistantOptions["validate"],
+): Promise<unknown> {
+  const credentials = geminiCredentials();
+  if (credentials.length === 0) throw new Error("ai_unavailable");
+  let lastError: unknown = new Error("ai_unavailable");
+  for (const model of [
+    GEMINI_MODEL_HYDROGEN,
+    GEMINI_MODEL_FLASH,
+    GEMINI_MODEL_FLASH_LITE,
+  ]) {
+    for (const apiKey of credentials) {
+      const timeoutMs = remainingTimeout(deadline);
+      if (timeoutMs < 1_000) throw lastError;
+      try {
+        const output = await generateGeminiStructured({
+          ...input,
+          model,
+          apiKey,
+          ...(photos ? { photos } : {}),
+          timeoutMs,
+        });
+        return validateOutput(output, validate);
+      } catch (error) {
+        if (!retryableError(error)) throw error;
+        lastError = error;
+      }
+    }
+  }
+  throw lastError;
+}
+
+function validateOutput(
+  output: unknown,
+  validate: AssistantOptions["validate"],
+): unknown {
+  if (!validate) return output;
+  try {
+    return validate(output);
+  } catch {
+    throw new Error("ai_invalid_output");
+  }
+}
+
+export async function requestAssistant(
+  input: OpenAiInput,
+  options: AssistantOptions = {},
+): Promise<unknown> {
+  if (!assistantEnabled()) throw new Error("ai_unavailable");
+  const mode = options.mode ?? "chat";
+  const reasoning = options.reasoning ?? (mode === "chat" ? "high" : "medium");
+  const timeoutMs = options.timeoutMs ?? ROUTING_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  if (isOpenAiEnabled()) {
+    try {
+      return await runOpenAiChain(input, reasoning, deadline, options.validate);
+    } catch (error) {
+      if (!retryableError(error)) throw error;
+    }
+  }
+
+  return runGeminiChain(input, deadline, undefined, options.validate);
+}
+
+export async function generateListingDraft(
   input: AiDraftRequest,
-  reasoning: "high" | "medium" = "high",
+  options: { timeoutMs?: number } = {},
 ): Promise<AiDraftResult> {
+  const deadline = Date.now() + (options.timeoutMs ?? ROUTING_TIMEOUT_MS);
+  const photos = input.images.map(({ base64, mimeType }) => ({
+    base64,
+    mimeType,
+  }));
+  const request: OpenAiInput = {
+    instructions: LISTING_DRAFT_SYSTEM_PROMPT,
+    data: { ...input, images: undefined },
+    schema: openAiDraftSchema(),
+    photos,
+  };
   const config = readOpenAiConfig();
-  if (!config.draftEnabled || !config.apiKey) throw new Error("ai_unavailable");
-  const quota = databaseQuota();
-  if (!quota) throw new Error("ai_unavailable");
-  const raw = await invoke(
-    createRuntime(config.apiKey, quota, fetch, 80_000, OPENAI_ASSISTANT_MODEL),
-    {
-      instructions: LISTING_DRAFT_SYSTEM_PROMPT,
-      data: input,
-      schema: openAiDraftSchema(),
-    },
-    reasoning,
-  );
-  return validateListingDraft(raw, input, "ai_failed");
-}
-
-export function moderationShadowEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return (
-    env["OPENAI_MODERATION_SHADOW_ENABLED"] === "true" &&
-    Boolean(env["OPENAI_API_KEY"]?.trim())
-  );
-}
-
-export async function runModerationShadowWithOpenAi(input: {
-  title: string;
-  description: string;
-  category_slug: string | null;
-  listing_type: string;
-  price_variants?: { label: string; description?: string }[];
-}): Promise<{
-  enabled: boolean;
-  durationMs?: number;
-  verdict?: "ok" | "suspicious";
-  riskLevel?: "none" | "low" | "high";
-  errorCode?: string;
-}> {
-  if (!moderationShadowEnabled()) return { enabled: false };
-  const config = readOpenAiConfig();
-  const quota = databaseQuota();
-  if (!config.apiKey || !quota) {
-    return { enabled: true, errorCode: "ai_unavailable" };
+  const validate = (output: unknown) =>
+    validateListingDraft(output, input, "ai_invalid_output");
+  if (config.apiKey) {
+    try {
+      return (await runOpenAiChain(
+        request,
+        config.draftReasoning,
+        deadline,
+        validate,
+      )) as AiDraftResult;
+    } catch (error) {
+      if (!retryableError(error)) throw error;
+    }
   }
-  const startedAt = Date.now();
+
+  return (await runGeminiChain(
+    { ...request, photos: undefined },
+    deadline,
+    photos,
+    validate,
+  )) as AiDraftResult;
+}
+
+export async function checkListingCompliance(
+  input: ListingComplianceInput,
+  options: { timeoutMs?: number } = {},
+): Promise<ListingComplianceResult> {
+  const deadline = Date.now() + (options.timeoutMs ?? ROUTING_TIMEOUT_MS);
   const safeInput = {
     title: redactContacts(input.title),
     description: redactContacts(input.description),
@@ -412,69 +634,89 @@ export async function runModerationShadowWithOpenAi(input: {
         }
       : {}),
   };
-  try {
-    const output = await invoke(
-      createRuntime(
-        config.apiKey,
-        quota,
-        fetch,
-        REQUEST_TIMEOUT_MS,
-        OPENAI_ASSISTANT_MODEL,
-        1_024,
-      ),
-      {
-        instructions: LISTING_COMPLIANCE_SYSTEM_PROMPT,
-        data: safeInput,
-        schema: openAiSchema({
-          type: "OBJECT",
-          properties: listingComplianceResponseProperties,
-          required: Object.keys(listingComplianceResponseProperties),
-        }),
-      },
-      "medium",
-    );
-    if (!output || typeof output !== "object") {
-      return {
-        enabled: true,
-        durationMs: Date.now() - startedAt,
-        errorCode: "ai_failed",
-      };
+  const inputRequest: OpenAiInput = {
+    instructions: LISTING_COMPLIANCE_SYSTEM_PROMPT,
+    data: safeInput,
+    schema: openAiSchema({
+      type: "OBJECT",
+      properties: listingComplianceResponseProperties,
+      required: Object.keys(listingComplianceResponseProperties),
+    }),
+  };
+  const validate = validateComplianceOutput;
+  const complexity = safeInput.description.length + safeInput.title.length;
+  const reasoning: AssistantReasoning =
+    complexity > 1_500 || (safeInput.price_variants?.length ?? 0) >= 3
+      ? "high"
+      : "medium";
+  if (isOpenAiEnabled()) {
+    try {
+      return (await runOpenAiChain(
+        inputRequest,
+        reasoning,
+        deadline,
+        validate,
+      )) as ListingComplianceResult;
+    } catch (error) {
+      if (!retryableError(error)) throw error;
     }
-    const candidate = output as Record<string, unknown>;
-    const verdict = candidate["verdict"];
-    const riskLevel = candidate["risk_level"];
-    if (
-      (verdict !== "ok" && verdict !== "suspicious") ||
-      (riskLevel !== "none" && riskLevel !== "low" && riskLevel !== "high") ||
-      (verdict === "ok" && riskLevel === "high") ||
-      !Array.isArray(candidate["reasons"]) ||
-      candidate["reasons"].length > 3 ||
-      candidate["reasons"].some(
-        (reason) => typeof reason !== "string" || reason.length > 120,
-      )
-    ) {
-      return {
-        enabled: true,
-        durationMs: Date.now() - startedAt,
-        errorCode: "ai_failed",
-      };
-    }
-    return {
-      enabled: true,
-      durationMs: Date.now() - startedAt,
-      verdict,
-      riskLevel,
-    };
-  } catch (error) {
-    const code = error instanceof Error ? error.message : "";
-    return {
-      enabled: true,
-      durationMs: Date.now() - startedAt,
-      errorCode: /^ai_(?:quota|timeout|unavailable|failed)$/.test(code)
-        ? code
-        : "ai_failed",
-    };
   }
+
+  return (await runGeminiChain(
+    inputRequest,
+    deadline,
+    undefined,
+    validate,
+  )) as ListingComplianceResult;
+}
+
+function validateComplianceOutput(output: unknown): ListingComplianceResult {
+  if (!output || typeof output !== "object" || Array.isArray(output)) {
+    throw new Error("ai_invalid_output");
+  }
+  const candidate = output as Record<string, unknown>;
+  if (
+    (candidate["verdict"] !== "ok" && candidate["verdict"] !== "suspicious") ||
+    (candidate["risk_level"] !== "none" &&
+      candidate["risk_level"] !== "low" &&
+      candidate["risk_level"] !== "high") ||
+    (candidate["verdict"] === "ok" && candidate["risk_level"] === "high") ||
+    !Array.isArray(candidate["reasons"]) ||
+    candidate["reasons"].length > 3 ||
+    candidate["reasons"].some(
+      (reason) =>
+        typeof reason !== "string" ||
+        reason.trim().length === 0 ||
+        reason.length > 120,
+    ) ||
+    Object.keys(candidate).some(
+      (key) => !["verdict", "risk_level", "reasons"].includes(key),
+    )
+  ) {
+    throw new Error("ai_invalid_output");
+  }
+  return candidate as ListingComplianceResult;
+}
+
+// Compatibility exports for the pre-router call sites. The authoritative
+// moderation path is sequential; shadow mode is intentionally always off.
+export async function generateListingDraftWithOpenAi(
+  input: AiDraftRequest,
+  reasoning: "high" | "medium" = "medium",
+): Promise<AiDraftResult> {
+  void reasoning;
+  return generateListingDraft(input);
+}
+
+export function moderationShadowEnabled(): boolean {
+  return false;
+}
+
+export async function runModerationShadowWithOpenAi(
+  input: ListingComplianceInput,
+) {
+  void input;
+  return { enabled: false as const };
 }
 
 export function __createRequesterForTest(options: {
@@ -483,7 +725,7 @@ export function __createRequesterForTest(options: {
   fetch: typeof fetch;
   timeoutMs?: number;
   model?: string;
-  reasoning?: "high" | "medium";
+  reasoning?: AssistantReasoning;
 }) {
   const runtime = createRuntime(
     options.apiKey,

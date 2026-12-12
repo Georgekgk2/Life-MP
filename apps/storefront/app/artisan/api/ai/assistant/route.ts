@@ -9,7 +9,7 @@ import {
 } from "@/lib/artisan-bff";
 
 const MAX_JSON_BYTES = 64 * 1024;
-const UPSTREAM_TIMEOUT_MS = 105_000;
+const UPSTREAM_TIMEOUT_MS = 120_000;
 
 function errorResponse(status: number, code: string, message: string) {
   return NextResponse.json(

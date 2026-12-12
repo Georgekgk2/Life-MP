@@ -132,12 +132,20 @@ export async function POST(
     ),
   });
   try {
-    const output = await requestAssistant({
-      instructions: prompt.instructions,
-      data: prompt.data,
-      schema: outputSchema,
-    });
-    return res.status(200).json(validateAssistantResponse(output, safeRequest));
+    const output = await requestAssistant(
+      {
+        instructions: prompt.instructions,
+        data: prompt.data,
+        schema: outputSchema,
+      },
+      {
+        mode: request.mode,
+        reasoning: request.mode === "review" ? "low" : "high",
+        timeoutMs: 110_000,
+        validate: (value) => validateAssistantResponse(value, safeRequest),
+      },
+    );
+    return res.status(200).json(output);
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     if (code === "ai_quota") {

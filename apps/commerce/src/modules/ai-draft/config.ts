@@ -2,7 +2,11 @@ const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const DEFAULT_GEMINI_MODERATION_MODEL = "gemini-4-hydrogen";
 const MODEL_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
 
-export type GeminiConfig = { apiKey: string; model: string };
+export type GeminiConfig = {
+  apiKey: string;
+  model: string;
+  timeoutMs?: number;
+};
 
 export function readGeminiConfig(
   env: NodeJS.ProcessEnv = process.env,
@@ -14,6 +18,23 @@ export function readGeminiConfig(
   return {
     apiKey,
     model: model && MODEL_PATTERN.test(model) ? model : DEFAULT_GEMINI_MODEL,
+  };
+}
+
+export function readGeminiFallbackConfig(
+  primary: GeminiConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): GeminiConfig | null {
+  const apiKey = env["GEMINI_FALLBACK_API_KEY"]?.trim();
+  if (!apiKey || apiKey === primary.apiKey) return null;
+  const fallbackModel = env["GEMINI_FALLBACK_MODEL"]?.trim();
+  return {
+    apiKey,
+    model:
+      fallbackModel && MODEL_PATTERN.test(fallbackModel)
+        ? fallbackModel
+        : primary.model,
+    timeoutMs: primary.timeoutMs,
   };
 }
 

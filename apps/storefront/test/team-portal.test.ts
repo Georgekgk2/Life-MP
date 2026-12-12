@@ -166,7 +166,10 @@ describe("team portal gate", () => {
       moderationRoute(
         request(`/team/api/listings/${LISTING_ID}/moderation`, {
           method: "POST",
-          body: { target_state: "approved" },
+          body: {
+            target_state: "approved",
+            expected_updated_at: "2026-12-12T12:00:00.000Z",
+          },
           cookie: sessionCookie,
           headers: sameOriginHeaders(),
         }),
@@ -596,7 +599,10 @@ describe("team queue routes", () => {
     const dots = await moderationRoute(
       request("/team/api/listings/x/moderation", {
         method: "POST",
-        body: { target_state: "approved" },
+        body: {
+          target_state: "approved",
+          expected_updated_at: "2026-12-12T12:00:00.000Z",
+        },
         cookie: sessionCookie,
         headers: sameOriginHeaders(),
       }),
@@ -695,7 +701,10 @@ describe("team queue routes", () => {
     const res = await moderationRoute(
       request(`/team/api/listings/${LISTING_ID}/moderation`, {
         method: "POST",
-        body: { target_state: "approved" },
+        body: {
+          target_state: "approved",
+          expected_updated_at: "2026-12-12T12:00:00.000Z",
+        },
         cookie: sessionCookie,
         headers: sameOriginHeaders(),
       }),
@@ -704,6 +713,7 @@ describe("team queue routes", () => {
     expect(res.status).toBe(200);
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
       target_state: "approved",
+      expected_updated_at: "2026-12-12T12:00:00.000Z",
     });
   });
 
@@ -779,6 +789,7 @@ describe("team schemas", () => {
           listings: [
             {
               id: LISTING_ID,
+              updated_at: "2026-12-12T12:00:00.000Z",
               listing_type: "service",
               category_slug: "tilesni-praktyky",
               service_formats: ["online", "on_site"],
@@ -791,11 +802,13 @@ describe("team schemas", () => {
             },
             {
               id: "lst_legacy",
+              updated_at: "2026-12-12T12:00:00.000Z",
               listing_type: "service",
               service_format: "offline_studio",
             },
             {
               id: "lst_product",
+              updated_at: "2026-12-12T12:00:00.000Z",
               listing_type: "product",
               category_slug: "svichky-i-aromaty",
               price_variants: [
@@ -856,27 +869,36 @@ describe("team schemas", () => {
   });
 
   it("requires a rationale only for the two states that show one to the artisan", () => {
+    const updatedAt = "2026-12-12T12:00:00.000Z";
     expect(
-      teamListingModerationSchema.safeParse({ target_state: "approved" })
-        .success,
+      teamListingModerationSchema.safeParse({
+        target_state: "approved",
+        expected_updated_at: updatedAt,
+      }).success,
     ).toBe(true);
     expect(
-      teamListingModerationSchema.safeParse({ target_state: "under_review" })
-        .success,
+      teamListingModerationSchema.safeParse({
+        target_state: "under_review",
+        expected_updated_at: updatedAt,
+      }).success,
     ).toBe(true);
     expect(
       teamListingModerationSchema.safeParse({
         target_state: "changes_requested",
+        expected_updated_at: updatedAt,
       }).success,
     ).toBe(false);
     expect(
-      teamListingModerationSchema.safeParse({ target_state: "rejected" })
-        .success,
+      teamListingModerationSchema.safeParse({
+        target_state: "rejected",
+        expected_updated_at: updatedAt,
+      }).success,
     ).toBe(false);
     expect(
       teamListingModerationSchema.safeParse({
         target_state: "rejected",
         rationale: "Не відповідає.",
+        expected_updated_at: updatedAt,
       }).success,
     ).toBe(true);
   });

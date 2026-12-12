@@ -430,6 +430,7 @@ medusaIntegrationTestRunner({
             `/admin/marketplace/listings/${listing.id}/moderation`,
             {
               target_state: "changes_requested",
+              expected_updated_at: listedItem.updated_at,
             },
             authHeaders(staffToken),
           )
@@ -443,6 +444,7 @@ medusaIntegrationTestRunner({
             {
               target_state: "rejected",
               rationale: "   ",
+              expected_updated_at: listedItem.updated_at,
             },
             authHeaders(staffToken),
           )
@@ -455,6 +457,7 @@ medusaIntegrationTestRunner({
           {
             target_state: "changes_requested",
             rationale: "Будь ласка, вкажіть розмір та вагу виробу.",
+            expected_updated_at: listedItem.updated_at,
           },
           authHeaders(staffToken),
         );
@@ -470,15 +473,32 @@ medusaIntegrationTestRunner({
         );
 
         // 7. Extended transition: resubmit, then go straight from 'submitted' to 'approved'
-        await marketplaceService.updateCatalogListings({
-          id: listing.id,
-          state: "submitted",
-        });
+        const resubmittedListing =
+          await marketplaceService.updateCatalogListings({
+            id: listing.id,
+            state: "submitted",
+            submitted_at: new Date(),
+          });
+
+        const staleDecision = await api
+          .post(
+            "/admin/marketplace/listings/" + listing.id + "/moderation",
+            {
+              target_state: "approved",
+              expected_updated_at: listedItem.updated_at,
+            },
+            authHeaders(staffToken),
+          )
+          .catch((err: unknown) => (err as ErrorWithResponse).response);
+        expect(staleDecision.status).toBe(409);
 
         const directApproveRes = await api.post(
           `/admin/marketplace/listings/${listing.id}/moderation`,
           {
             target_state: "approved",
+            expected_updated_at: (
+              resubmittedListing as unknown as { updated_at: Date }
+            ).updated_at,
           },
           authHeaders(staffToken),
         );
@@ -491,6 +511,7 @@ medusaIntegrationTestRunner({
           {
             target_state: "rejected",
             rationale: "Невідповідність стандартам безпеки.",
+            expected_updated_at: directApproveRes.data.listing.updated_at,
           },
           authHeaders(staffToken),
         );
@@ -500,14 +521,15 @@ medusaIntegrationTestRunner({
         // 9. Invalid transition: cannot transition from rejected to approved
         const invalidTransition = await api
           .post(
-            `/admin/marketplace/listings/${listing.id}/moderation`,
+            "/admin/marketplace/listings/" + listing.id + "/moderation",
             {
               target_state: "approved",
+              expected_updated_at: rejectApprovedRes.data.listing.updated_at,
             },
             authHeaders(staffToken),
           )
           .catch((err: unknown) => (err as ErrorWithResponse).response);
-        expect([400, 403, 405]).toContain(invalidTransition.status);
+        expect(invalidTransition.status).toBe(409);
       });
     });
   },

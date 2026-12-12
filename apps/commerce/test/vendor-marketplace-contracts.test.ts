@@ -783,14 +783,19 @@ describe("vendor listing route tenant and publish-state guards", () => {
       state: "draft",
       listing_type: "product",
       price_uah: 200,
+      updated_at: new Date("2026-12-12T12:00:00.123Z"),
     };
-    const updateCatalogListings = vi.fn(
-      async (data: Record<string, unknown>) => ({ ...listing, ...data }),
+    const updateVendorCatalogListing = vi.fn(
+      async ({ updates }: { updates: Record<string, unknown> }) => ({
+        ...listing,
+        ...updates,
+        state: listing.state === "approved" ? "draft" : listing.state,
+      }),
     );
     const service = {
       listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
       retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
-      updateCatalogListings,
+      updateVendorCatalogListing,
       listListingMedias: vi.fn().mockResolvedValue([]),
       listModerationDecisions: vi.fn().mockResolvedValue([]),
     };
@@ -808,14 +813,18 @@ describe("vendor listing route tenant and publish-state guards", () => {
       } as never,
       res.res as never,
     );
-    expect(updateCatalogListings).toHaveBeenCalledWith(
+    expect(updateVendorCatalogListing).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: "listing_1",
-        price_uah: 500,
-        price_variants: price_variants.map((variant) => ({
-          ...variant,
-          description: null,
-        })),
+        listingId: "listing_1",
+        vendorId: "vendor_1",
+        expectedUpdatedAt: "2026-12-12T12:00:00.123Z",
+        updates: expect.objectContaining({
+          price_uah: 500,
+          price_variants: price_variants.map((variant) => ({
+            ...variant,
+            description: null,
+          })),
+        }),
       }),
     );
     expect(res.status()).toBe(200);
@@ -870,18 +879,20 @@ describe("vendor listing route tenant and publish-state guards", () => {
       price_variants: null,
       submitted_at: "2026-10-01T12:00:00Z",
       published_at: "2026-10-02T12:00:00Z",
+      updated_at: new Date("2026-12-12T12:00:00.123Z"),
     };
-    const updateCatalogListings = vi
+    const updateVendorCatalogListing = vi
       .fn()
-      .mockImplementation(async (updates) => ({
+      .mockImplementation(async ({ updates }) => ({
         ...listing,
         ...updates,
+        state: "draft",
       }));
     const createAuditEvents = vi.fn().mockResolvedValue({ id: "audit_1" });
     const service = {
       listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
       retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
-      updateCatalogListings,
+      updateVendorCatalogListing,
       createAuditEvents,
       listListingMedias: vi.fn().mockResolvedValue([]),
       listModerationDecisions: vi.fn().mockResolvedValue([]),
@@ -896,27 +907,17 @@ describe("vendor listing route tenant and publish-state guards", () => {
       } as never,
       res.res as never,
     );
-    expect(updateCatalogListings).toHaveBeenCalledWith(
+    expect(updateVendorCatalogListing).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: "listing_approved",
-        title: "Оновлена назва",
-        state: "draft",
-        submitted_at: null,
-        published_at: null,
+        listingId: "listing_approved",
+        vendorId: "vendor_1",
+        expectedUpdatedAt: "2026-12-12T12:00:00.123Z",
+        updates: expect.objectContaining({
+          title: "Оновлена назва",
+        }),
       }),
     );
-    expect(createAuditEvents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "vendor_listing_edited_from_approved",
-        actor_type: "vendor_member",
-        tenant_id: "vendor_1",
-        listing_id: "listing_approved",
-        payload: {
-          from_state: "approved",
-          to_state: "draft",
-        },
-      }),
-    );
+    expect(createAuditEvents).not.toHaveBeenCalled();
     expect(res.status()).toBe(200);
     expect(res.body()).toMatchObject({
       listing: expect.objectContaining({
@@ -939,18 +940,15 @@ describe("vendor listing route tenant and publish-state guards", () => {
         vendor_id: "vendor_1",
         state,
         listing_type: "product",
+        updated_at: new Date("2026-12-12T12:00:00.123Z"),
       };
-      const updateCatalogListings = vi.fn().mockResolvedValue({});
-      const softDeleteCatalogListings = vi.fn().mockResolvedValue({});
-      const createAuditEvents = vi.fn().mockResolvedValue({ id: "audit_1" });
+      const archiveVendorCatalogListing = vi.fn().mockResolvedValue(undefined);
       const service = {
         listVendorMembers: vi
           .fn()
           .mockResolvedValue([{ vendor_id: "vendor_1" }]),
         retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
-        updateCatalogListings,
-        softDeleteCatalogListings,
-        createAuditEvents,
+        archiveVendorCatalogListing,
       };
       const res = response();
       await deleteVendorListing(
@@ -961,22 +959,12 @@ describe("vendor listing route tenant and publish-state guards", () => {
         } as never,
         res.res as never,
       );
-      expect(updateCatalogListings).toHaveBeenCalledWith({
-        id: listing.id,
-        state: "archived",
+      expect(archiveVendorCatalogListing).toHaveBeenCalledWith({
+        listingId: listing.id,
+        vendorId: "vendor_1",
+        expectedUpdatedAt: "2026-12-12T12:00:00.123Z",
+        actorId: "auth_1",
       });
-      expect(softDeleteCatalogListings).toHaveBeenCalledWith([listing.id]);
-      expect(createAuditEvents).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: "vendor_listing_archived",
-          tenant_id: "vendor_1",
-          listing_id: listing.id,
-          payload: {
-            from_state: state,
-            to_state: "archived",
-          },
-        }),
-      );
       expect(res.status()).toBe(200);
       expect(res.body()).toEqual({ deleted: true, id: listing.id });
     }
@@ -1010,7 +998,16 @@ describe("vendor listing route tenant and publish-state guards", () => {
         id: "listing_archived",
         vendor_id: "vendor_1",
         state: "archived",
+        updated_at: new Date("2026-12-12T12:00:00.123Z"),
       }),
+      archiveVendorCatalogListing: vi
+        .fn()
+        .mockRejectedValue(
+          new MedusaError(
+            MedusaError.Types.NOT_ALLOWED,
+            "Неможливо видалити позицію в цьому статусі.",
+          ),
+        ),
     };
     await expect(
       deleteVendorListing(

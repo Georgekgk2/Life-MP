@@ -16,6 +16,7 @@ import {
   type ArtisanProfileUpdateInput,
   type ArtisanRegisterInput,
 } from "@/schema/artisan-cabinet";
+import type { ArtisanListingDraft } from "@/lib/artisan-draft-storage";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 // A photo of several megabytes needs time on a slow mobile connection.
@@ -105,8 +106,32 @@ type VendorListingResponse = Omit<VendorListing, OptionalListingFields> &
 export type ArtisanListingsResponse = {
   listings: VendorListing[];
   mediaUpload: ArtisanMediaUpload;
-  ai_draft?: { enabled: boolean };
+  ai_draft?: { enabled: boolean; assistant_enabled?: boolean };
 };
+
+export type ArtisanAssistantMessage = {
+  role: "user" | "assistant";
+  text: string;
+};
+
+export type ArtisanAssistantSuggestion = {
+  field: string;
+  value: string;
+  reason: string;
+};
+
+const artisanAssistantResponseSchema = z.strictObject({
+  reply: z.string().max(1500),
+  suggestions: z
+    .array(
+      z.strictObject({
+        field: z.string().max(80),
+        value: z.string().max(5000),
+        reason: z.string().max(300),
+      }),
+    )
+    .max(12),
+});
 
 const artisanAiDraftSchema = z.strictObject({
   title: z.string().min(1).max(160),
@@ -533,7 +558,7 @@ export async function getArtisanListings(): Promise<ArtisanListingsResponse> {
   const data = await safeJson<{
     listings?: VendorListingResponse[];
     media_upload?: unknown;
-    ai_draft?: { enabled?: unknown };
+    ai_draft?: { enabled?: unknown; assistant_enabled?: unknown };
   }>(res);
   if (!data || !Array.isArray(data.listings)) {
     throw new ArtisanApiError(
@@ -546,8 +571,81 @@ export async function getArtisanListings(): Promise<ArtisanListingsResponse> {
   return {
     listings: data.listings.map((listing) => normalizeListing(listing)),
     mediaUpload: artisanMediaUploadSchema.parse(data.media_upload ?? {}),
-    ai_draft: { enabled: data.ai_draft?.enabled === true },
+    ai_draft: {
+      enabled: data.ai_draft?.enabled === true,
+      assistant_enabled: data.ai_draft?.assistant_enabled === true,
+    },
   };
+}
+
+export async function requestArtisanAssistant(input: {
+  mode: "chat" | "review";
+  scope?: "listing" | "profile";
+  messages: ArtisanAssistantMessage[];
+  fields: ArtisanListingDraft;
+  consent: true;
+  focus?: string;
+  signal?: AbortSignal;
+}): Promise<z.infer<typeof artisanAssistantResponseSchema>> {
+  let response: Response;
+  try {
+    response = await fetch(`${ARTISAN_API_BASE}/ai/assistant`, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: input.mode,
+        scope: input.scope ?? "listing",
+        messages: input.messages,
+        fields:
+          input.scope === "profile"
+            ? { description: input.fields.description }
+            : input.fields,
+        consent: input.consent,
+        ...(input.focus ? { focus: input.focus } : {}),
+      }),
+      signal: AbortSignal.any([
+        AbortSignal.timeout(115_000),
+        ...(input.signal ? [input.signal] : []),
+      ]),
+    });
+  } catch (error) {
+    if (input.signal?.aborted) throw error;
+    throw new ArtisanApiError(
+      0,
+      "network",
+      "Асистент не відповів вчасно. Спробуйте ще раз або продовжте самостійно.",
+    );
+  }
+  if (!response.ok) {
+    const body = await safeJson<{ code?: unknown }>(response);
+    if (response.status === 503 || body?.code === "ai_unavailable") {
+      throw new ArtisanApiError(
+        503,
+        "server",
+        "AI-асистент тимчасово недоступний.",
+      );
+    }
+    if (response.status === 504 || body?.code === "ai_timeout") {
+      throw new ArtisanApiError(
+        504,
+        "server",
+        "Відповідь зайняла забагато часу. Спробуйте ще раз.",
+      );
+    }
+    throw await mapResponseToError(response, "cabinet");
+  }
+  const data = await safeJson<unknown>(response);
+  const parsed = artisanAssistantResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new ArtisanApiError(
+      502,
+      "server",
+      "Не вдалося прочитати відповідь асистента.",
+    );
+  }
+  return parsed.data;
 }
 
 export async function generateArtisanAiDraft(input: {
@@ -578,7 +676,7 @@ export async function generateArtisanAiDraft(input: {
   const res = await fetchWithTimeout(
     `${getArtisanApiBase()}/ai/draft`,
     init,
-    files?.length ? UPLOAD_TIMEOUT_MS : 25_000,
+    files?.length ? UPLOAD_TIMEOUT_MS : 115_000,
   );
   if (!res.ok) throw await mapResponseToError(res, "cabinet");
 
@@ -692,7 +790,7 @@ export async function submitArtisanListing(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     },
-    60_000,
+    115_000,
   );
 
   if (!res.ok) {

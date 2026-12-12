@@ -51,11 +51,16 @@ function listingDetails(body: Partial<MockListing>) {
   };
 }
 
-function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
+function setupMockArtisanBackend(
+  page: Page,
+  enableMediaUpload = false,
+  enableAssistant = false,
+) {
   let isAuthenticated = false;
   let listingCounter = 1;
   const capturedCreatePayloads: Record<string, unknown>[] = [];
   const capturedRegisterPayloads: Record<string, unknown>[] = [];
+  const capturedAssistantRequests: Record<string, unknown>[] = [];
   let profileState = {
     vendor: {
       id: "vnd_e2e_01",
@@ -79,6 +84,35 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
   let listings: MockListing[] = [];
 
   const registerRoutes = async () => {
+    await page.route("**/artisan/api/ai/assistant", async (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      capturedAssistantRequests.push(body);
+      if ([1, 3].includes(capturedAssistantRequests.length)) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "ai_unavailable",
+            message: "AI-асистент тимчасово недоступний.",
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          reply: "Я поставив кілька запитань і підготував варіант опису.",
+          suggestions: [
+            {
+              field: "description",
+              value: "Кераміка ручної роботи, створена у Львові.",
+              reason: "Коротко пояснює, чим займається майстерня.",
+            },
+          ],
+        }),
+      });
+    });
     await page.route("**/artisan/api/register", async (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       capturedRegisterPayloads.push(body);
@@ -269,6 +303,7 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
           body: JSON.stringify({
             listings,
             media_upload: { enabled: enableMediaUpload },
+            ai_draft: { enabled: false, assistant_enabled: enableAssistant },
           }),
         });
         return;
@@ -304,6 +339,7 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
     registerRoutes,
     getCreatePayloads: () => capturedCreatePayloads,
     getRegisterPayloads: () => capturedRegisterPayloads,
+    getAssistantRequests: () => capturedAssistantRequests,
     setListings: (items: MockListing[]) => {
       listings = items;
     },
@@ -333,7 +369,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
       }
     });
 
-    const backend = setupMockArtisanBackend(page);
+    const backend = setupMockArtisanBackend(page, false, true);
     await backend.registerRoutes();
 
     // 1. Homepage CTA link to /artisan/register
@@ -412,6 +448,62 @@ test.describe("Real Artisan Cabinet E2E", () => {
 
     // 4. Edit profile via PATCH /artisan/api/profile
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
+    await page
+      .getByRole("textbox", { name: "Опис майстерні" })
+      .fill("Авторська кераміка ручної роботи.");
+    await page.getByLabel(/Дозволяю надіслати опис майстерні/).check();
+    await page.getByRole("button", { name: "Почати з питань" }).click();
+    await expect(
+      page.locator(".artisan-assistant").getByRole("alert"),
+    ).toContainText("AI-асистент тимчасово недоступний.");
+    const failedStartRequest = backend.getAssistantRequests()[0];
+    expect(failedStartRequest?.messages).toEqual([
+      {
+        role: "user",
+        text: "Постав мені кілька коротких запитань, щоб створити точний опис моєї майстерні. Питай по одному.",
+      },
+    ]);
+    await page.getByRole("button", { name: "Спробувати ще раз" }).click();
+    await expect(page.getByText("Я поставив кілька запитань")).toBeVisible();
+    expect(backend.getAssistantRequests()[1]).toEqual(failedStartRequest);
+    const profileAssistantRequest = backend.getAssistantRequests()[0];
+    expect(profileAssistantRequest).toMatchObject({
+      scope: "profile",
+      consent: true,
+    });
+    expect(profileAssistantRequest?.fields).toEqual({
+      description: "Авторська кераміка ручної роботи.",
+    });
+    expect(profileAssistantRequest).not.toHaveProperty("contacts");
+    await page.getByRole("button", { name: "Застосувати" }).click();
+    await expect(
+      page.getByRole("textbox", { name: "Опис майстерні" }),
+    ).toHaveValue("Кераміка ручної роботи, створена у Львові.");
+    await page.getByRole("button", { name: "Почати з питань" }).click();
+    await expect(
+      page.locator(".artisan-assistant").getByRole("alert"),
+    ).toContainText("AI-асистент тимчасово недоступний.");
+    await page.getByLabel(/Дозволяю надіслати опис майстерні/).uncheck();
+    await expect(
+      page.getByRole("button", { name: "Спробувати ще раз" }),
+    ).toHaveCount(0);
+    await page.getByLabel(/Дозволяю надіслати опис майстерні/).check();
+    await page.getByLabel(/Пропонувати перевірку після паузи/).check();
+    const proactiveRequest = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/artisan/api/ai/assistant") &&
+        request.postDataJSON()?.mode === "review",
+    );
+    await page
+      .getByRole("textbox", { name: "Опис майстерні" })
+      .fill("Кераміка авторського формування.");
+    expect((await proactiveRequest).postDataJSON()).toMatchObject({
+      mode: "review",
+      scope: "profile",
+      focus: "description",
+      fields: { description: "Кераміка авторського формування." },
+    });
     await page.getByLabel(/Місто або регіон/).fill("Івано-Франківськ");
     await page.getByRole("button", { name: "Зберегти профіль" }).click();
     await expect(

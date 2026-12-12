@@ -34,14 +34,14 @@ medusaIntegrationTestRunner({
   inApp: true,
   env: {
     ALLOW_SYNTHETIC_CATALOG: "true",
+    OPENAI_API_KEY: "test-key-only",
+    OPENAI_ASSISTANT_ENABLED: "true",
   },
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConfig }) => {
     let vendorA: VendorRecord;
     let vendorB: VendorRecord;
-    let listingA: ListingRecord;
     let listingB: ListingRecord;
     let vendorAToken = "";
-    let vendorBToken = "";
 
     const authHeaders = (token: string) => ({
       Authorization: `Bearer ${token}`,
@@ -85,15 +85,11 @@ medusaIntegrationTestRunner({
         handle: "polissia-craft",
       });
 
-      [listingA] = await marketplaceService.listCatalogListings({
-        vendor_id: vendorA.id,
-      });
       [listingB] = await marketplaceService.listCatalogListings({
         vendor_id: vendorB.id,
       });
 
       vendorAToken = createVendorToken("auth_identity_vendor_a_owner");
-      vendorBToken = createVendorToken("auth_identity_vendor_b_owner");
     });
 
     describe("Authenticated vendor tenant isolation", () => {
@@ -165,6 +161,13 @@ medusaIntegrationTestRunner({
           vendor_id: vendorA.id,
           state: "submitted",
         });
+
+        const deleteResponse = await api.delete(
+          `/vendor/marketplace/listings/${created.id}`,
+          { headers: authHeaders(vendorAToken) },
+        );
+        expect(deleteResponse.status).toBe(200);
+        expect(deleteResponse.data).toEqual({ deleted: true, id: created.id });
       });
 
       it("does not accept a client-supplied vendor identity during creation", async () => {
@@ -182,6 +185,117 @@ medusaIntegrationTestRunner({
           .catch((err: unknown) => (err as ErrorWithResponse).response);
 
         expect([400, 422]).toContain(response.status);
+      });
+
+      it("requires authentication and explicit consent for the assistant", async () => {
+        const body = {
+          scope: "listing",
+          mode: "chat",
+          messages: [{ role: "user", text: "Допоможи з описом." }],
+          consent: true,
+          fields: {
+            type: "service",
+            categorySlug: "tilesni-praktyky",
+            serviceFormat: "",
+            serviceFormats: [],
+            duration: "",
+            title: "Масаж для розслаблення",
+            description: "Опис послуги.",
+            priceUah: "",
+            priceVariants: [],
+            serviceParticipation: [],
+            minParticipants: "",
+            maxParticipants: "",
+            priceUnit: "",
+          },
+        };
+
+        const unauthenticated = await api
+          .post("/vendor/marketplace/ai/assistant", body)
+          .catch((err: unknown) => (err as ErrorWithResponse).response);
+        const withoutConsent = await api
+          .post(
+            "/vendor/marketplace/ai/assistant",
+            { ...body, consent: false },
+            { headers: authHeaders(vendorAToken) },
+          )
+          .catch((err: unknown) => (err as ErrorWithResponse).response);
+
+        expect(unauthenticated.status).toBe(401);
+        expect(withoutConsent.status).toBe(400);
+      });
+
+      it("returns a structured assistant reply for the authenticated vendor", async () => {
+        const previousFetch = globalThis.fetch;
+        const previousDatabaseUrl = process.env.DATABASE_URL;
+        if (!dbConfig.clientUrl) {
+          throw new Error(
+            "Could not resolve the isolated integration database.",
+          );
+        }
+        process.env.DATABASE_URL = dbConfig.clientUrl;
+        globalThis.fetch = (async () =>
+          new Response(
+            JSON.stringify({
+              status: "completed",
+              usage: { total_tokens: 100 },
+              output: [
+                {
+                  content: [
+                    {
+                      type: "output_text",
+                      text: JSON.stringify({
+                        reply: "Який формат проведення послуги?",
+                        suggestions: [],
+                      }),
+                    },
+                  ],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )) as typeof globalThis.fetch;
+
+        try {
+          const response = await api.post(
+            "/vendor/marketplace/ai/assistant",
+            {
+              scope: "listing",
+              mode: "chat",
+              messages: [{ role: "user", text: "Допоможи з описом." }],
+              consent: true,
+              fields: {
+                type: "service",
+                categorySlug: "tilesni-praktyky",
+                serviceFormat: "",
+                serviceFormats: [],
+                duration: "",
+                title: "Масаж для розслаблення",
+                description: "Опис послуги.",
+                priceUah: "",
+                priceVariants: [],
+                serviceParticipation: [],
+                minParticipants: "",
+                maxParticipants: "",
+                priceUnit: "",
+              },
+            },
+            { headers: authHeaders(vendorAToken) },
+          );
+
+          expect(response.status).toBe(200);
+          expect(response.data).toEqual({
+            reply: "Який формат проведення послуги?",
+            suggestions: [],
+          });
+        } finally {
+          globalThis.fetch = previousFetch;
+          if (previousDatabaseUrl) {
+            process.env.DATABASE_URL = previousDatabaseUrl;
+          } else {
+            delete process.env.DATABASE_URL;
+          }
+        }
       });
     });
   },

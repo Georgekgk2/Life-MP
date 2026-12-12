@@ -28,6 +28,7 @@ type ProductDetailPageProps = Readonly<{
     category: string;
     slug: string;
   }>;
+  searchParams?: Promise<{ from?: string }>;
 }>;
 
 export function generateStaticParams() {
@@ -92,8 +93,10 @@ export async function generateMetadata({
 
 export default async function ProductDetailPage({
   params,
+  searchParams,
 }: ProductDetailPageProps) {
   const { category: categorySlug, slug: productSlug } = await params;
+  const { from } = (await searchParams) ?? {};
   if (isShowcaseEnabled()) {
     const listings = await getShowcaseListings();
     const isRealListing = listings?.some(
@@ -101,7 +104,13 @@ export default async function ProductDetailPage({
         id === productSlug && category_slug === categorySlug,
     );
     if (isRealListing) {
-      return <ShowcaseListingView category={categorySlug} id={productSlug} />;
+      return (
+        <ShowcaseListingView
+          category={categorySlug}
+          id={productSlug}
+          returnTo={from}
+        />
+      );
     }
     return <ShowcaseDemoListingView category={categorySlug} id={productSlug} />;
   }

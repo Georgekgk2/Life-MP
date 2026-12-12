@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   notifyApplicationDecision: vi.fn(),
   notifyStaffModerationWarning: vi.fn(),
   checkCompliance: vi.fn(),
+  moderationShadowEnabled: vi.fn(() => false),
+  runModerationShadowWithOpenAi: vi.fn(),
 }));
 
 vi.mock("../src/workflows/submit-catalog-listing", () => ({
@@ -36,6 +38,11 @@ vi.mock("../src/utils/artisan-email", () => ({
 
 vi.mock("../src/modules/ai-draft/gemini-client.js", () => ({
   checkListingComplianceWithGemini: mocks.checkCompliance,
+}));
+
+vi.mock("../src/modules/ai-draft/provider.js", () => ({
+  moderationShadowEnabled: mocks.moderationShadowEnabled,
+  runModerationShadowWithOpenAi: mocks.runModerationShadowWithOpenAi,
 }));
 
 const ENV_KEYS = [
@@ -75,6 +82,7 @@ function baseListing() {
     description: "Горнятко для улюблених напоїв.",
     category_slug: "keramika-i-posud",
     listing_type: "product",
+    updated_at: new Date("2026-12-12T12:00:00.123Z"),
   };
 }
 
@@ -332,6 +340,8 @@ describe("vendor listing submit auto-approve", () => {
         targetState: "approved",
         rationale:
           "Автоматичне схвалення під час закритої бета (AUTO_APPROVE_LISTINGS)",
+        expectedState: "submitted",
+        expectedUpdatedAt: "2026-12-12T12:00:00.123Z",
       },
     });
     expect(mocks.notifyListingDecision).toHaveBeenCalledWith(
@@ -346,6 +356,58 @@ describe("vendor listing submit auto-approve", () => {
     );
     expect(mocks.notifyStaffOfSubmission).not.toHaveBeenCalled();
     expect(mocks.notifyStaffModerationWarning).not.toHaveBeenCalled();
+  });
+
+  it("keeps Gemini authoritative when the asynchronous shadow verdict disagrees", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    mocks.moderationShadowEnabled.mockReturnValueOnce(true);
+    mocks.runModerationShadowWithOpenAi.mockResolvedValue({
+      enabled: true,
+      verdict: "suspicious",
+      riskLevel: "high",
+      durationMs: 12,
+    });
+    mocks.checkCompliance.mockResolvedValue({
+      verdict: "ok",
+      risk_level: "none",
+      reasons: [],
+    });
+    const ctx = makeSubmitContext();
+    setupSubmitMocks(ctx.listing);
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(mocks.runModerationShadowWithOpenAi).toHaveBeenCalledOnce();
+    expect(ctx.getBody().listing.state).toBe("approved");
+    expect(mocks.decideRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not block or fail moderation when the asynchronous shadow errors", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    mocks.moderationShadowEnabled.mockReturnValueOnce(true);
+    mocks.runModerationShadowWithOpenAi.mockRejectedValue(
+      new Error("private provider details"),
+    );
+    mocks.checkCompliance.mockResolvedValue({
+      verdict: "ok",
+      risk_level: "none",
+      reasons: [],
+    });
+    const ctx = makeSubmitContext();
+    setupSubmitMocks(ctx.listing);
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(ctx.getBody().listing.state).toBe("approved");
+    expect(mocks.decideRun).toHaveBeenCalledTimes(1);
   });
 
   it("flag on but not closed-beta: still submitted with staff email (production never auto-approves)", async () => {
@@ -653,6 +715,11 @@ describe("vendor listing submit auto-approve", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const ctx = makeSubmitContext();
     setupSubmitMocks(ctx.listing);
+    ctx.service.retrieveCatalogListing.mockResolvedValue({
+      ...ctx.listing,
+      state: "submitted",
+      submitted_at: submittedAt,
+    });
     mocks.checkCompliance.mockResolvedValue({
       verdict: "ok",
       risk_level: "none",
@@ -729,6 +796,27 @@ describe("listing compliance guard", () => {
     ]);
   });
 
+  it.each([
+    "Знімає біль",
+    "Допомагає позбутися безсоння",
+    "Гарантовано нормалізує тиск",
+    "Зменшує сильний біль у спині",
+    "Лікує мігрень",
+    "Зменшення набряків",
+    "Відновлює функції печінки",
+  ])(
+    "routes the audited health promise to manual review: %s",
+    (description) => {
+      expect(
+        findHighRiskComplianceReasons({
+          title: "Послуга",
+          description: "",
+          price_variants: [{ label: "Варіант", description }],
+        }),
+      ).toHaveLength(1);
+    },
+  );
+
   it("does not flag ordinary Ukrainian words containing the stem ліку", () => {
     expect(
       findHighRiskComplianceReasons({
@@ -778,6 +866,85 @@ describe("runComplianceCheckWithRetry", () => {
       expect(check).toHaveBeenCalledTimes(1);
     },
   );
+
+  it.each(["gemini_max_tokens", "gemini_blocked", "gemini_incomplete"])(
+    "does not retry non-transient completion failure %s",
+    async (code) => {
+      const error = new Error(code);
+      const check = vi.fn().mockRejectedValue(error);
+      expect(
+        await runComplianceCheckWithRetry(
+          check,
+          mockConfig,
+          mockInput,
+          [500, 1000],
+        ),
+      ).toEqual({ result: null, lastError: error });
+      expect(check).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("gives each model attempt at most 90 seconds within the 95-second deadline", async () => {
+    const now = vi.fn(() => 1_000);
+    const check = vi
+      .fn()
+      .mockResolvedValue({ verdict: "ok", risk_level: "none", reasons: [] });
+    await runComplianceCheckWithRetry(
+      check,
+      mockConfig,
+      mockInput,
+      [500],
+      95_000,
+      now,
+    );
+    expect(check.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 90_000 });
+  });
+
+  it("skips retry when fewer than five seconds remain", async () => {
+    let time = 0;
+    const now = () => time;
+    const check = vi.fn(async () => {
+      time += 90_001;
+      throw new Error("gemini_timeout");
+    });
+    const delay = vi.spyOn(global, "setTimeout");
+    const { result } = await runComplianceCheckWithRetry(
+      check,
+      mockConfig,
+      mockInput,
+      [0],
+      95_000,
+      now,
+    );
+    expect(result).toBeNull();
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(delay).not.toHaveBeenCalled();
+  });
+
+  it("clamps a retry timeout to the remaining budget", async () => {
+    let time = 0;
+    const check = vi.fn(async (config: { timeoutMs?: number }) => {
+      if (check.mock.calls.length === 1) {
+        time = 85_000;
+        throw new Error("gemini_timeout");
+      }
+      expect(config.timeoutMs).toBe(10_000);
+      return {
+        verdict: "ok" as const,
+        risk_level: "none" as const,
+        reasons: [],
+      };
+    });
+    await runComplianceCheckWithRetry(
+      check,
+      mockConfig,
+      mockInput,
+      [0],
+      95_000,
+      () => time,
+    );
+    expect(check).toHaveBeenCalledTimes(2);
+  });
 
   it("ok on first try: returns result, 1 call", async () => {
     const checkFn = vi

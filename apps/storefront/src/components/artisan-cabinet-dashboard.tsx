@@ -19,6 +19,10 @@ import {
 import { parseContactForm, type ContactDraft } from "@/lib/public-contacts";
 import { ListingPhoto } from "@/components/artisan-listing-photos";
 import { ArtisanAiAssistant } from "@/components/artisan-ai-assistant";
+import {
+  ARTISAN_AI_DRAFT_CONSENT,
+  ARTISAN_AI_DRAFT_PRIVACY,
+} from "@/components/artisan-ai-disclosure";
 import { formatHryvnia } from "@/formatters";
 import {
   ArtisanApiError,
@@ -2097,8 +2101,7 @@ export function ArtisanCabinetDashboard() {
                               setAiDataConsent(event.target.checked)
                             }
                           />{" "}
-                          Дозволяю передавати текст і фото OpenAI, а за потреби
-                          — Google Gemini
+                          {ARTISAN_AI_DRAFT_CONSENT}
                         </label>
                       </div>
                     ) : null}
@@ -2515,11 +2518,7 @@ export function ArtisanCabinetDashboard() {
                 {editor.kind === "create" && aiDraftEnabled ? (
                   <div className="form-group artisan-cabinet__field-full artisan-ai-box">
                     <p className="artisan-cabinet__hint">
-                      Після згоди OpenAI для GPT-5.4 отримає нотатку, фото,
-                      заповнені поля, опис майстерні та до 5 останніх позицій.
-                      Якщо GPT-5.4 не відповість, запит може перейти до
-                      резервних моделей, зокрема Google Gemini. Чернетка не
-                      публікується автоматично.
+                      {ARTISAN_AI_DRAFT_PRIVACY}
                     </p>
                     <label
                       htmlFor="artisan-ai-note"

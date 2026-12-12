@@ -1,0 +1,128 @@
+type OpenRouterInput = {
+  instructions: string;
+  data: unknown;
+  schema: Record<string, unknown>;
+  photos?: { mimeType: string; base64: string }[];
+  model: string;
+  apiKey: string;
+  timeoutMs: number;
+  validate: (output: unknown) => unknown;
+  schemaSupported?: boolean;
+};
+
+const MAX_REQUEST_BYTES = 12_000_000;
+
+export async function generateOpenRouterStructured({
+  instructions,
+  data,
+  schema,
+  photos = [],
+  model,
+  apiKey,
+  timeoutMs,
+  validate,
+  schemaSupported = true,
+}: OpenRouterInput): Promise<unknown> {
+  if (!apiKey || timeoutMs < 1_000) throw new Error("ai_unavailable");
+  const system = schemaSupported
+    ? instructions
+    : `${instructions}\nReturn only one JSON object conforming exactly to this JSON Schema:\n${JSON.stringify(schema)}`;
+  const content: Record<string, unknown>[] = [
+    { type: "text", text: JSON.stringify(data) },
+    ...photos.map(({ mimeType, base64 }) => ({
+      type: "image_url",
+      image_url: { url: `data:${mimeType};base64,${base64}` },
+    })),
+  ];
+  const body = JSON.stringify({
+    model,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content },
+    ],
+    max_tokens: 4096,
+    temperature: 0.2,
+    ...(model === "nvidia/nemotron-3-ultra-550b-a55b:free"
+      ? {}
+      : { provider: { data_collection: "deny" } }),
+    ...(schemaSupported
+      ? {
+          response_format: {
+            type: "json_schema",
+            json_schema: { name: "life_result", strict: true, schema },
+          },
+        }
+      : {}),
+  });
+  if (Buffer.byteLength(body) > MAX_REQUEST_BYTES)
+    throw new Error("ai_unavailable");
+  let response: Response;
+  try {
+    response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body,
+    });
+  } catch {
+    throw new Error("ai_unavailable");
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("ai_failed");
+  }
+  if (!response.ok) {
+    const error =
+      payload && typeof payload === "object"
+        ? (payload as { error?: { code?: unknown } }).error
+        : undefined;
+    const reason = String(error?.code ?? "");
+    const errorDetails = JSON.stringify(error ?? payload);
+    const numericCode =
+      typeof error?.code === "number" ||
+      (typeof error?.code === "string" && /^\d{3,4}$/.test(error.code));
+    const moderationMetadata =
+      /safety|moderation|content[\s_-]?filter|policy[\s_-]?violation|blocked by/i.test(
+        errorDetails,
+      );
+    if (
+      /safety|moderation|content_filter/i.test(reason) ||
+      (moderationMetadata && (numericCode || response.status >= 400))
+    )
+      throw new Error("ai_blocked");
+    if (
+      response.status === 429 &&
+      /quota|credits|billing|limit/i.test(JSON.stringify(payload))
+    )
+      throw new Error("ai_quota");
+    if (response.status >= 500 || response.status === 429)
+      throw new Error("ai_unavailable");
+    throw new Error("ai_failed");
+  }
+  const record = payload as {
+    choices?: {
+      finish_reason?: string;
+      message?: { content?: unknown; refusal?: unknown };
+    }[];
+  };
+  const choice = record.choices?.[0];
+  if (choice?.message?.refusal) throw new Error("ai_blocked");
+  if (choice?.finish_reason === "content_filter") throw new Error("ai_blocked");
+  if (
+    choice?.finish_reason !== "stop" ||
+    typeof choice.message?.content !== "string"
+  )
+    throw new Error("ai_failed");
+  try {
+    const output = JSON.parse(choice.message.content) as unknown;
+    return validate(output);
+  } catch {
+    throw new Error("ai_invalid_output");
+  }
+}

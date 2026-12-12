@@ -14,18 +14,10 @@ import {
   notifyStaffOfSubmission,
 } from "../../../../../../utils/artisan-email";
 import {
-  readGeminiConfig,
-  readGeminiModerationModel,
-} from "../../../../../../modules/ai-draft/config.js";
-import {
-  checkListingComplianceWithGemini,
-  type ListingComplianceResult,
-  type GeminiModerationConfig,
-} from "../../../../../../modules/ai-draft/gemini-client.js";
-import {
-  moderationShadowEnabled,
-  runModerationShadowWithOpenAi,
+  checkListingCompliance,
+  moderationEnabled,
 } from "../../../../../../modules/ai-draft/provider.js";
+import type { ListingComplianceResult } from "../../../../../../modules/ai-draft/gemini-client.js";
 import {
   findHighRiskComplianceReasons,
   parseCompliancePriceVariants,
@@ -41,86 +33,15 @@ const COMPLIANCE_UNAVAILABLE_REASON =
   "Автоматична перевірка відповідності тимчасово недоступна.";
 const INVALID_VARIANTS_REASON =
   "Збережені варіанти позиції мають некоректний формат; потрібна ручна перевірка.";
-const COMPLIANCE_TOTAL_TIMEOUT_MS = 95_000;
-const COMPLIANCE_ATTEMPT_TIMEOUT_MS = 90_000;
-const COMPLIANCE_MIN_ATTEMPT_MS = 5_000;
 
 /** Logs our own short error code only; upstream messages may carry secrets. */
 function autoApproveLogCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  return /^(?:gemini_(?:http_\d{3}|timeout|network|invalid_json|invalid_output|invalid_request|unavailable|incomplete|max_tokens|blocked)|auto_approve_invalid_listing)$/.test(
+  return /^(?:ai_(?:http_\d{3}|timeout|network|invalid_json|invalid_output|invalid_request|unavailable|incomplete|max_tokens|blocked|quota)|gemini_(?:http_\d{3}|timeout|network|invalid_json|invalid_output|invalid_request|unavailable|incomplete|max_tokens|blocked)|auto_approve_invalid_listing)$/.test(
     message,
   )
     ? message
     : "auto_approve_failed";
-}
-
-/**
- * Runs a compliance check with retry/backoff on transient errors.
- * Does NOT retry on successful verdict returns (ok/suspicious) — only on thrown errors.
- * @param checkFn The compliance check function to call
- * @param config Gemini moderation configuration (includes optional moderationModel)
- * @param input Listing compliance input
- * @param delaysMs Delay sequence in ms for each retry attempt (default: [500, 1000])
- * @returns Object with result (or null if all attempts failed) and lastError (or null on success)
- */
-export async function runComplianceCheckWithRetry(
-  checkFn: (
-    config: GeminiModerationConfig,
-    input: import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceInput,
-  ) => Promise<
-    import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceResult
-  >,
-  config: GeminiModerationConfig,
-  input: import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceInput,
-  delaysMs: number[] = [500, 1000],
-  totalTimeoutMs = COMPLIANCE_TOTAL_TIMEOUT_MS,
-  now: () => number = Date.now,
-): Promise<{
-  result:
-    | import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceResult
-    | null;
-  lastError: unknown;
-}> {
-  let lastError: unknown = null;
-  const deadline = now() + totalTimeoutMs;
-
-  for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
-    const remainingMs = deadline - now();
-    if (remainingMs < COMPLIANCE_MIN_ATTEMPT_MS) {
-      lastError ??= new Error("gemini_timeout");
-      break;
-    }
-    try {
-      const result = await checkFn(
-        {
-          ...config,
-          timeoutMs: Math.min(COMPLIANCE_ATTEMPT_TIMEOUT_MS, remainingMs),
-        },
-        input,
-      );
-      // Successful verdict returned (ok or suspicious) — never retry
-      return { result, lastError: null };
-    } catch (error) {
-      lastError = error;
-      if (
-        !/^gemini_(?:timeout|network|http_(?:408|429|5\d\d))$/.test(
-          autoApproveLogCode(error),
-        )
-      )
-        break;
-      if (attempt < delaysMs.length) {
-        const delayMs = delaysMs[attempt];
-        if (deadline - now() < delayMs + COMPLIANCE_MIN_ATTEMPT_MS) {
-          break;
-        }
-        await new Promise((r) => setTimeout(r, delayMs));
-      }
-    }
-  }
-
-  // All attempts exhausted
-  return { result: null, lastError };
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -182,7 +103,6 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     ...(priceVariants ? { price_variants: priceVariants } : {}),
   };
 
-  const geminiConfig = readGeminiConfig();
   let compliance: ListingComplianceResult | null;
   let complianceError: unknown;
 
@@ -202,58 +122,18 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         reasons: deterministicReasons,
       };
       complianceError = null;
-    } else if (!geminiConfig) {
+    } else if (!moderationEnabled()) {
       compliance = null;
-      complianceError = new Error("gemini_unavailable");
+      complianceError = new Error("ai_unavailable");
     } else {
-      const shadowCheck = moderationShadowEnabled()
-        ? runModerationShadowWithOpenAi(complianceInput).catch(
-            (): Awaited<ReturnType<typeof runModerationShadowWithOpenAi>> => ({
-              enabled: true,
-              errorCode: "ai_failed",
-            }),
-          )
-        : null;
-      const geminiStartedAt = Date.now();
-      let geminiDurationMs = 0;
-      const { result, lastError } = await runComplianceCheckWithRetry(
-        checkListingComplianceWithGemini,
-        {
-          ...geminiConfig,
-          moderationModel: readGeminiModerationModel(),
-        },
-        complianceInput,
-      );
-      compliance = result;
-      complianceError = lastError;
-      geminiDurationMs = Date.now() - geminiStartedAt;
-      if (shadowCheck) {
-        void shadowCheck.then((shadow) => {
-          if (!shadow.enabled) return;
-          const geminiVerdict = compliance?.verdict ?? "unknown";
-          const openAiVerdict = shadow.verdict ?? "unknown";
-          console.info("[moderation-shadow]", {
-            models: {
-              authoritative: readGeminiModerationModel(),
-              shadow: "gpt-5.4",
-            },
-            reasoning: { authoritative: "provider-default", shadow: "medium" },
-            verdicts: { gemini: geminiVerdict, openai: openAiVerdict },
-            risk_levels: {
-              gemini: compliance?.risk_level ?? "unknown",
-              openai: shadow.riskLevel ?? "unknown",
-            },
-            mismatch:
-              geminiVerdict === "unknown" || openAiVerdict === "unknown"
-                ? null
-                : geminiVerdict !== openAiVerdict,
-            duration_ms: {
-              gemini: geminiDurationMs,
-              openai: shadow.durationMs ?? null,
-            },
-            error_codes: { openai: shadow.errorCode ?? null },
-          });
+      try {
+        compliance = await checkListingCompliance(complianceInput, {
+          timeoutMs: 110_000,
         });
+        complianceError = null;
+      } catch (error) {
+        compliance = null;
+        complianceError = error;
       }
     }
   }

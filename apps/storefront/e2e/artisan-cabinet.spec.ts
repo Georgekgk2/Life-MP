@@ -451,7 +451,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page
       .getByRole("textbox", { name: "Опис майстерні" })
       .fill("Авторська кераміка ручної роботи.");
-    await page.getByLabel(/Дозволяю надіслати опис майстерні/).check();
+    await page.getByLabel(/Дозволяю передавати цей текст/).check();
     await page.getByRole("button", { name: "Почати з питань" }).click();
     await expect(
       page.locator(".artisan-assistant").getByRole("alert"),
@@ -483,11 +483,11 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(
       page.locator(".artisan-assistant").getByRole("alert"),
     ).toContainText("AI-асистент тимчасово недоступний.");
-    await page.getByLabel(/Дозволяю надіслати опис майстерні/).uncheck();
+    await page.getByLabel(/Дозволяю передавати цей текст/).uncheck();
     await expect(
       page.getByRole("button", { name: "Спробувати ще раз" }),
     ).toHaveCount(0);
-    await page.getByLabel(/Дозволяю надіслати опис майстерні/).check();
+    await page.getByLabel(/Дозволяю передавати цей текст/).check();
     await page.getByLabel(/Пропонувати перевірку після паузи/).check();
     const proactiveRequest = page.waitForRequest(
       (request) =>

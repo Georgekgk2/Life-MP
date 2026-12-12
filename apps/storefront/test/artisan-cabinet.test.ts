@@ -997,7 +997,7 @@ describe("artisan BFF route handlers", () => {
         vi.fn(async () => jsonResponse({ listing: { state: "submitted" } })),
       );
       await submitArtisanListing("lst_1");
-      expect(timeout).toHaveBeenCalledWith(115_000);
+      expect(timeout).toHaveBeenCalledWith(125_000);
       const request = new NextRequest(
         "http://localhost:3100/artisan/api/listings/lst_1/submit",
         {
@@ -1012,7 +1012,7 @@ describe("artisan BFF route handlers", () => {
         params: Promise.resolve({ id: "lst_1" }),
       });
       expect(result.status).toBe(200);
-      expect(timeout).toHaveBeenCalledWith(105_000);
+      expect(timeout).toHaveBeenCalledWith(120_000);
     } finally {
       timeout.mockRestore();
     }

@@ -1,16 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
+import { POST as postAiDraft } from "../src/api/vendor/marketplace/ai/draft/route.js";
 import {
   isGeminiDraftEnabled,
   readGeminiConfig,
+  readGeminiFallbackConfig,
   readGeminiModerationModel,
 } from "../src/modules/ai-draft/config.js";
 import {
   checkListingComplianceWithGemini,
+  aiDraftFieldsSchema,
+  generateGeminiStructured,
   generateListingDraftWithGemini,
+  GEMINI_MODEL_FLASH,
+  GEMINI_MODEL_FLASH_LITE,
+  GEMINI_MODEL_HYDROGEN,
   type AiDraftRequest,
   type ListingComplianceInput,
 } from "../src/modules/ai-draft/gemini-client.js";
 import { catalogCategorySlugs } from "../src/modules/marketplace/constants.js";
+
+const { generateListingDraftMock } = vi.hoisted(() => ({
+  generateListingDraftMock: vi.fn(async (request: unknown) =>
+    request ? { title: "Чернетка" } : { title: "Порожньо" },
+  ),
+}));
+vi.mock("../src/modules/ai-draft/provider.js", () => ({
+  draftEnabled: () => true,
+  generateListingDraft: generateListingDraftMock,
+}));
 
 const config = {
   apiKey: "fake-api-key-do-not-echo",
@@ -32,6 +49,38 @@ const input: AiDraftRequest = {
     ],
   },
 };
+
+async function callDraftRoute(
+  body: Record<string, unknown>,
+  contentType: "application/json" | "multipart/form-data",
+) {
+  const service = {
+    retrieveVendor: vi.fn(async () => ({ name: "Тиха глина" })),
+    listVendorProfiles: vi.fn(async () => [{ summary: null }]),
+    listCatalogListings: vi.fn(async () => []),
+  };
+  const req = {
+    body,
+    files: [],
+    vendorMember: { vendor_id: "vendor-1" },
+    is: (type: string) => type === contentType,
+    scope: { resolve: () => service },
+  } as never;
+  const res = {
+    statusCode: 0,
+    body: undefined as unknown,
+    status(status: number) {
+      this.statusCode = status;
+      return this;
+    },
+    json(value: unknown) {
+      this.body = value;
+      return this;
+    },
+  };
+  await postAiDraft(req, res as never);
+  return res;
+}
 const validDraft = {
   title: "Глиняне горнятко",
   description: "Горнятко з глини для улюблених напоїв.",
@@ -55,6 +104,23 @@ function fetchReturningDraft(overrides: Record<string, unknown> = {}) {
 }
 
 describe("Gemini draft configuration", () => {
+  it("requires affirmative consent and accepts JSON and multipart representations", () => {
+    const base = { mode: "draft", note: "Опис" };
+    expect(
+      aiDraftFieldsSchema.safeParse({ ...base, consent: true }).data?.consent,
+    ).toBe(true);
+    expect(
+      aiDraftFieldsSchema.safeParse({ ...base, consent: "true" }).data?.consent,
+    ).toBe(true);
+    expect(aiDraftFieldsSchema.safeParse(base).success).toBe(false);
+    expect(
+      aiDraftFieldsSchema.safeParse({ ...base, consent: false }).success,
+    ).toBe(false);
+    expect(
+      aiDraftFieldsSchema.safeParse({ ...base, consent: "false" }).success,
+    ).toBe(false);
+  });
+
   it("is disabled when the key is missing or blank", () => {
     expect(readGeminiConfig({ GEMINI_MODEL: "gemini-2.5-flash" })).toBeNull();
     expect(isGeminiDraftEnabled({ GEMINI_API_KEY: "  " })).toBe(false);
@@ -80,6 +146,133 @@ describe("Gemini draft configuration", () => {
         readGeminiConfig({ GEMINI_API_KEY: "test", GEMINI_MODEL: model }),
       ).toEqual({ apiKey: "test", model: "gemini-2.5-flash" });
     }
+  });
+
+  it("recognizes a fallback-only Gemini key and selects a fallback model", () => {
+    const env = { GEMINI_FALLBACK_API_KEY: " backup-key " };
+    expect(isGeminiDraftEnabled(env)).toBe(true);
+    expect(readGeminiFallbackConfig(null, env)).toEqual({
+      apiKey: "backup-key",
+      model: "gemini-flash-latest",
+      timeoutMs: undefined,
+    });
+    expect(
+      readGeminiFallbackConfig(null, { GEMINI_API_KEY: "primary-only" }),
+    ).toMatchObject({ apiKey: "primary-only", model: "gemini-flash-latest" });
+    expect([
+      GEMINI_MODEL_HYDROGEN,
+      GEMINI_MODEL_FLASH,
+      GEMINI_MODEL_FLASH_LITE,
+    ]).toEqual([
+      "gemini-4-hydrogen",
+      "gemini-flash-latest",
+      "gemini-flash-lite-latest",
+    ]);
+  });
+});
+
+describe("AI draft route consent", () => {
+  it("returns 400 and does not call a provider when consent is missing or false", async () => {
+    for (const body of [
+      { mode: "draft", note: "Опис" },
+      { mode: "draft", note: "Опис", consent: false },
+      { mode: "draft", note: "Опис", consent: "false" },
+    ]) {
+      generateListingDraftMock.mockClear();
+      const response = await callDraftRoute(body, "application/json");
+      expect(response.statusCode).toBe(400);
+      expect(generateListingDraftMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("accepts affirmative JSON and multipart consent without forwarding consent to the provider", async () => {
+    for (const [body, contentType] of [
+      [{ mode: "draft", note: "Опис", consent: true }, "application/json"],
+      [{ mode: "draft", note: "Опис", consent: "true" }, "multipart/form-data"],
+    ] as const) {
+      generateListingDraftMock.mockClear();
+      const response = await callDraftRoute(body, contentType);
+      expect(response.statusCode).toBe(200);
+      expect(generateListingDraftMock).toHaveBeenCalledTimes(1);
+      const [providerRequest] = generateListingDraftMock.mock.calls[0]!;
+      expect(providerRequest).not.toHaveProperty("consent");
+    }
+  });
+});
+
+describe("unified Gemini fallback adapter", () => {
+  const request = {
+    model: GEMINI_MODEL_HYDROGEN,
+    apiKey: "fallback-key-for-test",
+    instructions: "Return structured output.",
+    data: { title: "Товар" },
+    schema: {
+      type: "object",
+      properties: {
+        ok: { type: "boolean" },
+        name: { type: ["string", "null"] },
+      },
+      required: ["ok"],
+      additionalProperties: false,
+    },
+    photos: [{ mimeType: "image/webp", base64: "UklGRg==" }],
+    timeoutMs: 2_000,
+  };
+
+  it("sends instruction, data, photo and strict JSON response schema in one call", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      geminiResponse('{"ok":true,"name":null}'),
+    );
+    await expect(generateGeminiStructured(request, fetchImpl)).resolves.toEqual(
+      {
+        ok: true,
+        name: null,
+      },
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toContain("/models/gemini-4-hydrogen:generateContent");
+    expect(new Headers(init?.headers).get("x-goog-api-key")).toBe(
+      request.apiKey,
+    );
+    const body = JSON.parse(String(init?.body)) as {
+      system_instruction: { parts: { text: string }[] };
+      contents: { parts: Record<string, unknown>[] }[];
+      generationConfig: { responseSchema: Record<string, unknown> };
+    };
+    expect(body.system_instruction.parts[0]?.text).toBe(request.instructions);
+    expect(body.contents[0]?.parts[0]).toEqual({
+      inline_data: { mime_type: "image/webp", data: "UklGRg==" },
+    });
+    expect(body.generationConfig.responseSchema).toEqual({
+      type: "OBJECT",
+      properties: {
+        ok: { type: "BOOLEAN" },
+        name: { type: "STRING", nullable: true },
+      },
+      required: ["ok"],
+    });
+  });
+
+  it("treats provider safety blocks as terminal and does not retry", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        candidates: [{ finishReason: "SAFETY" }],
+      }),
+    );
+    await expect(
+      generateGeminiStructured(request, fetchImpl),
+    ).rejects.toHaveProperty("message", "gemini_blocked");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects output that does not satisfy the requested strict schema", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      geminiResponse('{"ok":"yes"}'),
+    );
+    await expect(
+      generateGeminiStructured(request, fetchImpl),
+    ).rejects.toHaveProperty("message", "gemini_invalid_output");
   });
 });
 

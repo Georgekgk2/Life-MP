@@ -606,7 +606,7 @@ export async function requestArtisanAssistant(input: {
         ...(input.focus ? { focus: input.focus } : {}),
       }),
       signal: AbortSignal.any([
-        AbortSignal.timeout(115_000),
+        AbortSignal.timeout(125_000),
         ...(input.signal ? [input.signal] : []),
       ]),
     });
@@ -650,6 +650,7 @@ export async function requestArtisanAssistant(input: {
 
 export async function generateArtisanAiDraft(input: {
   mode: "draft" | "improve_description";
+  consent: true;
   note?: string;
   files?: File[];
   currentTitle?: string;
@@ -661,7 +662,7 @@ export async function generateArtisanAiDraft(input: {
   if (files?.length) {
     const body = new FormData();
     for (const [key, value] of Object.entries(fields)) {
-      if (value !== undefined) body.append(key, value);
+      if (value !== undefined) body.append(key, String(value));
     }
     for (const file of files) body.append("files", file);
     init = { method: "POST", body };
@@ -676,7 +677,7 @@ export async function generateArtisanAiDraft(input: {
   const res = await fetchWithTimeout(
     `${getArtisanApiBase()}/ai/draft`,
     init,
-    files?.length ? UPLOAD_TIMEOUT_MS : 115_000,
+    125_000,
   );
   if (!res.ok) throw await mapResponseToError(res, "cabinet");
 
@@ -790,7 +791,7 @@ export async function submitArtisanListing(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     },
-    115_000,
+    125_000,
   );
 
   if (!res.ok) {

@@ -17,7 +17,7 @@ export async function POST(
     {
       method: "POST",
       defaultBody: {},
-      timeoutMs: 105_000,
+      timeoutMs: 120_000,
     },
   );
 }

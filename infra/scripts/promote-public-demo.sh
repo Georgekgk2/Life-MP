@@ -7,9 +7,9 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-f06f428
-COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:977da96e7fdb5318223c096cff0e4896e159855b4ee4130df6d73300813d26e1'
-STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:497b990ee82906c2d8be264aff6983241825f6d7275e3c75821b6a332c0e66e4'
+STATE=/var/backups/life-mp/demo-d13c8c1
+COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:7061666cfabe102997b90fc417c1d4dea9648dd67b080ba941edadf255c86ae8'
+STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:d9eab0ebfebc5a6d6b99f0af2479dc4d3d9a186edd831cce3b01b22fec37dd98'
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 
 test "$(uname -m)" = x86_64
@@ -122,11 +122,11 @@ esac
 
 # Serialize mutations across terminals without touching other projects.
 test -w /var/backups/life-mp
-exec 9>/var/backups/life-mp/demo-f06f428.lock
+exec 9>/var/backups/life-mp/demo-d13c8c1.lock
 flock -n 9
 # Preserve only candidate YAML and sanitized comparison evidence.
 # mktemp creates a unique mode-0700 sibling directory for every invocation.
-PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-f06f428.preflight.XXXXXX")
+PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-d13c8c1.preflight.XXXXXX")
 CANDIDATE="$PREFLIGHT/candidate.yml"
 AUTH_CONFIG=
 MUTATED=0

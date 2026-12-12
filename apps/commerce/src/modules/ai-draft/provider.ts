@@ -14,7 +14,7 @@ import {
   type AiDraftRequest,
   type AiDraftResult,
 } from "./gemini-client.js";
-import { readGeminiConfig, readGeminiFallbackConfig } from "./config.js";
+import { readGeminiConfig } from "./config.js";
 import { redactContacts } from "./assistant-contract.js";
 
 export const OPENAI_ASSISTANT_MODEL = "gpt-5.4";
@@ -454,13 +454,12 @@ export function moderationEnabled(): boolean {
 }
 
 function geminiCredentials(): string[] {
-  const primary = readGeminiConfig();
-  const fallback = readGeminiFallbackConfig(primary);
   return [
     ...new Set(
-      [primary?.apiKey, fallback?.apiKey].filter((key): key is string =>
-        Boolean(key),
-      ),
+      [
+        readGeminiConfig()?.apiKey,
+        process.env["GEMINI_FALLBACK_API_KEY"]?.trim(),
+      ].filter((key): key is string => Boolean(key)),
     ),
   ];
 }
@@ -473,71 +472,135 @@ function remainingTimeout(deadline: number): number {
   return Math.max(0, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
 }
 
-function retryableError(error: unknown): boolean {
-  const code = error instanceof Error ? error.message : "";
-  return code !== "ai_blocked" && code !== "gemini_blocked";
-}
-
-async function runOpenAiChain(
+async function runOpenAiModel(
   input: OpenAiInput,
+  model: string,
   reasoning: AssistantReasoning,
   deadline: number,
   validate?: AssistantOptions["validate"],
 ): Promise<unknown> {
   const config = readOpenAiConfig();
   const quota = getQuota();
-  if (!config.apiKey || !quota) throw new Error("ai_unavailable");
+  const timeoutMs = remainingTimeout(deadline);
+  if (!config.apiKey || !quota || timeoutMs < 1_000)
+    throw new Error("ai_unavailable");
+  const output = await createRequester(
+    createRuntime(config.apiKey, quota, fetch, timeoutMs, model),
+  )(input, model === OPENAI_ASSISTANT_MODEL ? reasoning : "medium");
+  return validateOutput(output, validate);
+}
+
+async function runUnifiedChain(
+  input: OpenAiInput,
+  reasoning: AssistantReasoning,
+  deadline: number,
+  photos?: { mimeType: string; base64: string }[],
+  validate?: AssistantOptions["validate"],
+): Promise<unknown> {
+  const primary = readGeminiConfig()?.apiKey;
+  const backup = process.env["GEMINI_FALLBACK_API_KEY"]?.trim();
+  const steps: { openAi: boolean; run: () => Promise<unknown> }[] = [];
+  if (isOpenAiEnabled()) {
+    steps.push({
+      openAi: true,
+      run: () =>
+        runOpenAiModel(
+          input,
+          OPENAI_ASSISTANT_MODEL,
+          reasoning,
+          deadline,
+          validate,
+        ),
+    });
+  }
+  if (primary) {
+    steps.push({
+      openAi: false,
+      run: () =>
+        runGeminiModel(
+          input,
+          GEMINI_MODEL_FLASH,
+          primary,
+          deadline,
+          photos,
+          validate,
+        ),
+    });
+  }
+  if (isOpenAiEnabled()) {
+    steps.push({
+      openAi: true,
+      run: () =>
+        runOpenAiModel(input, FALLBACK_MODEL, reasoning, deadline, validate),
+    });
+  }
+  if (backup) {
+    steps.push({
+      openAi: false,
+      run: () =>
+        runGeminiModel(
+          input,
+          GEMINI_MODEL_FLASH_LITE,
+          backup,
+          deadline,
+          photos,
+          validate,
+        ),
+    });
+  }
+  if (primary) {
+    steps.push({
+      openAi: false,
+      run: () =>
+        runGeminiModel(
+          input,
+          GEMINI_MODEL_HYDROGEN,
+          primary,
+          deadline,
+          photos,
+          validate,
+        ),
+    });
+  }
+  if (steps.length === 0) throw new Error("ai_unavailable");
   let lastError: unknown = new Error("ai_unavailable");
-  for (const model of [OPENAI_ASSISTANT_MODEL, FALLBACK_MODEL]) {
-    const timeoutMs = remainingTimeout(deadline);
-    if (timeoutMs < 1_000) throw lastError;
+  let openAiQuotaExhausted = false;
+  for (const step of steps) {
+    if (openAiQuotaExhausted && step.openAi) continue;
     try {
-      const output = await createRequester(
-        createRuntime(config.apiKey, quota, fetch, timeoutMs, model),
-      )(input, model === OPENAI_ASSISTANT_MODEL ? reasoning : "medium");
-      return validateOutput(output, validate);
+      return await step.run();
     } catch (error) {
-      if (!retryableError(error)) throw error;
       lastError = error;
-      if (error instanceof Error && error.message === "ai_quota") break;
+      if (
+        step.openAi &&
+        error instanceof Error &&
+        error.message === "ai_quota"
+      ) {
+        openAiQuotaExhausted = true;
+      }
     }
   }
   throw lastError;
 }
 
-async function runGeminiChain(
+async function runGeminiModel(
   input: OpenAiInput,
+  model: string,
+  apiKey: string,
   deadline: number,
   photos?: { mimeType: string; base64: string }[],
   validate?: AssistantOptions["validate"],
 ): Promise<unknown> {
-  const credentials = geminiCredentials();
-  if (credentials.length === 0) throw new Error("ai_unavailable");
-  let lastError: unknown = new Error("ai_unavailable");
-  for (const model of [
-    GEMINI_MODEL_HYDROGEN,
-    GEMINI_MODEL_FLASH,
-    GEMINI_MODEL_FLASH_LITE,
-  ]) {
-    for (const apiKey of credentials) {
-      const timeoutMs = remainingTimeout(deadline);
-      if (timeoutMs < 1_000) throw lastError;
-      try {
-        const output = await generateGeminiStructured({
-          ...input,
-          model,
-          apiKey,
-          ...(photos ? { photos } : {}),
-          timeoutMs,
-        });
-        return validateOutput(output, validate);
-      } catch (error) {
-        if (!retryableError(error)) throw error;
-        lastError = error;
-      }
-    }
-  }
-  throw lastError;
+  const timeoutMs = remainingTimeout(deadline);
+  if (timeoutMs < 1_000) throw new Error("ai_unavailable");
+  const output = await generateGeminiStructured({
+    ...input,
+    model,
+    apiKey,
+    ...(photos ? { photos } : {}),
+    timeoutMs,
+  });
+  return validateOutput(output, validate);
 }
 
 function validateOutput(
@@ -561,15 +624,13 @@ export async function requestAssistant(
   const reasoning = options.reasoning ?? (mode === "chat" ? "high" : "medium");
   const timeoutMs = options.timeoutMs ?? ROUTING_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
-  if (isOpenAiEnabled()) {
-    try {
-      return await runOpenAiChain(input, reasoning, deadline, options.validate);
-    } catch (error) {
-      if (!retryableError(error)) throw error;
-    }
-  }
-
-  return runGeminiChain(input, deadline, undefined, options.validate);
+  return runUnifiedChain(
+    input,
+    reasoning,
+    deadline,
+    undefined,
+    options.validate,
+  );
 }
 
 export async function generateListingDraft(
@@ -590,21 +651,9 @@ export async function generateListingDraft(
   const config = readOpenAiConfig();
   const validate = (output: unknown) =>
     validateListingDraft(output, input, "ai_invalid_output");
-  if (config.apiKey) {
-    try {
-      return (await runOpenAiChain(
-        request,
-        config.draftReasoning,
-        deadline,
-        validate,
-      )) as AiDraftResult;
-    } catch (error) {
-      if (!retryableError(error)) throw error;
-    }
-  }
-
-  return (await runGeminiChain(
-    { ...request, photos: undefined },
+  return (await runUnifiedChain(
+    request,
+    config.draftReasoning,
     deadline,
     photos,
     validate,
@@ -649,25 +698,134 @@ export async function checkListingCompliance(
     complexity > 1_500 || (safeInput.price_variants?.length ?? 0) >= 3
       ? "high"
       : "medium";
-  if (isOpenAiEnabled()) {
+  const [openAi, gemini] = await Promise.all([
+    runModerationOpenAi(inputRequest, reasoning, deadline, validate),
+    runModerationGemini(inputRequest, deadline, validate),
+  ]);
+  const reviews = [openAi, gemini].filter(
+    (review): review is ModerationReview => review !== null,
+  );
+  const blocked = reviews.some((review) => review.safetyBlocked);
+  const suspicious = reviews.some(
+    ({ result }) => result.verdict === "suspicious",
+  );
+  if (reviews.length < 2 && !blocked && !suspicious)
+    throw new Error("ai_unavailable");
+  if (blocked || suspicious) {
+    const reasons = [
+      ...new Set(
+        reviews
+          .filter(({ result }) => result.verdict === "suspicious")
+          .flatMap(({ result }) => result.reasons),
+      ),
+    ].slice(0, 3);
+    const riskLevel =
+      blocked || reviews.some(({ result }) => result.risk_level === "high")
+        ? "high"
+        : "low";
+    return {
+      verdict: "suspicious",
+      risk_level: riskLevel,
+      reasons: reasons.length
+        ? reasons
+        : ["Потрібна ручна перевірка через невизначену відповідь моделі."],
+    };
+  }
+  const riskLevel = reviews.some(({ result }) => result.risk_level === "low")
+    ? "low"
+    : "none";
+  return {
+    verdict: "ok",
+    risk_level: riskLevel,
+    reasons: [
+      ...new Set(reviews.flatMap(({ result }) => result.reasons)),
+    ].slice(0, 3),
+  };
+}
+
+type ModerationReview = {
+  result: ListingComplianceResult;
+  safetyBlocked: boolean;
+};
+
+function isSafetyRefusal(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message === "ai_blocked" || error.message === "gemini_blocked")
+  );
+}
+
+async function runModerationOpenAi(
+  input: OpenAiInput,
+  reasoning: AssistantReasoning,
+  deadline: number,
+  validate: AssistantOptions["validate"],
+): Promise<ModerationReview | null> {
+  let blocked = false;
+  for (const model of [OPENAI_ASSISTANT_MODEL, FALLBACK_MODEL]) {
     try {
-      return (await runOpenAiChain(
-        inputRequest,
-        reasoning,
-        deadline,
-        validate,
-      )) as ListingComplianceResult;
+      return {
+        result: (await runOpenAiModel(
+          input,
+          model,
+          reasoning,
+          deadline,
+          validate,
+        )) as ListingComplianceResult,
+        safetyBlocked: blocked,
+      };
     } catch (error) {
-      if (!retryableError(error)) throw error;
+      blocked ||= isSafetyRefusal(error);
+      if (error instanceof Error && error.message === "ai_quota") break;
     }
   }
+  return blocked
+    ? {
+        result: { verdict: "suspicious", risk_level: "high", reasons: [] },
+        safetyBlocked: true,
+      }
+    : null;
+}
 
-  return (await runGeminiChain(
-    inputRequest,
-    deadline,
-    undefined,
-    validate,
-  )) as ListingComplianceResult;
+async function runModerationGemini(
+  input: OpenAiInput,
+  deadline: number,
+  validate: AssistantOptions["validate"],
+): Promise<ModerationReview | null> {
+  const primary = readGeminiConfig()?.apiKey;
+  const backup = process.env["GEMINI_FALLBACK_API_KEY"]?.trim();
+  const sequence = [
+    primary ? { model: GEMINI_MODEL_FLASH, apiKey: primary } : null,
+    backup ? { model: GEMINI_MODEL_FLASH_LITE, apiKey: backup } : null,
+    primary ? { model: GEMINI_MODEL_HYDROGEN, apiKey: primary } : null,
+  ].filter((entry): entry is { model: string; apiKey: string } =>
+    Boolean(entry),
+  );
+  let blocked = false;
+  for (const { model, apiKey } of sequence) {
+    const timeoutMs = remainingTimeout(deadline);
+    if (timeoutMs < 1_000) break;
+    try {
+      const output = await generateGeminiStructured({
+        ...input,
+        model,
+        apiKey,
+        timeoutMs,
+      });
+      return {
+        result: validateOutput(output, validate) as ListingComplianceResult,
+        safetyBlocked: blocked,
+      };
+    } catch (error) {
+      blocked ||= isSafetyRefusal(error);
+    }
+  }
+  return blocked
+    ? {
+        result: { verdict: "suspicious", risk_level: "high", reasons: [] },
+        safetyBlocked: true,
+      }
+    : null;
 }
 
 function validateComplianceOutput(output: unknown): ListingComplianceResult {
@@ -699,7 +857,7 @@ function validateComplianceOutput(output: unknown): ListingComplianceResult {
 }
 
 // Compatibility exports for the pre-router call sites. The authoritative
-// moderation path is sequential; shadow mode is intentionally always off.
+// moderation path runs independent providers in parallel; shadow mode stays off.
 export async function generateListingDraftWithOpenAi(
   input: AiDraftRequest,
   reasoning: "high" | "medium" = "medium",

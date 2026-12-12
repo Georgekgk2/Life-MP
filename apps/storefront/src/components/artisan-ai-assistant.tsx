@@ -8,6 +8,11 @@ import {
   type ArtisanAssistantMessage,
   type ArtisanAssistantSuggestion,
 } from "@/lib/artisan-api";
+import {
+  ARTISAN_AI_ASSISTANT_LISTING_CONSENT,
+  ARTISAN_AI_ASSISTANT_PROFILE_CONSENT,
+  ARTISAN_AI_ASSISTANT_PRIVACY,
+} from "./artisan-ai-disclosure";
 
 type Props = {
   fields: ArtisanListingDraft;
@@ -261,9 +266,7 @@ export function ArtisanAiAssistant({
         </span>
       </div>
       <p className="artisan-assistant__privacy">
-        {scope === "profile"
-          ? "Після згоди опис майстерні, повідомлення чату та до 3 прикладів схвалених позицій (назви, описи, категорії й типи) надсилатимуться OpenAI для GPT-5.4. Якщо основна модель не відповість, запит може перейти до резервних моделей, зокрема Google Gemini. Окремі поля контактів не передаються. Не додавайте контакти чи зайві персональні дані. Пропозиції застосовуєте ви."
-          : "Після згоди текст картки, повідомлення чату та до 3 прикладів схвалених позицій (назви, описи, категорії й типи) надсилатимуться OpenAI для GPT-5.4. Якщо основна модель не відповість, запит може перейти до резервних моделей, зокрема Google Gemini. Окремі поля контактів не передаються. Не додавайте контакти чи зайві персональні дані. Пропозиції застосовуєте ви."}
+        {ARTISAN_AI_ASSISTANT_PRIVACY}
       </p>
       <label className="artisan-assistant__toggle">
         <input
@@ -285,8 +288,8 @@ export function ArtisanAiAssistant({
         />
         <span>
           {scope === "profile"
-            ? "Дозволяю передавати цей текст OpenAI, а за потреби — резервним моделям, зокрема Google Gemini"
-            : "Дозволяю передавати вміст картки OpenAI, а за потреби — резервним моделям, зокрема Google Gemini"}
+            ? ARTISAN_AI_ASSISTANT_PROFILE_CONSENT
+            : ARTISAN_AI_ASSISTANT_LISTING_CONSENT}
         </span>
       </label>
       {consent ? (

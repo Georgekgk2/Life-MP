@@ -57,6 +57,20 @@ function openAiResponse(output: unknown) {
   );
 }
 
+function openRouterResponse(output: unknown, finishReason = "stop") {
+  return new Response(
+    JSON.stringify({
+      choices: [
+        {
+          finish_reason: finishReason,
+          message: { content: JSON.stringify(output) },
+        },
+      ],
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
 function complianceInput() {
   return {
     title: "Опис послуги",
@@ -123,6 +137,264 @@ describe("unified AI fallback routing", () => {
       { model: GEMINI_MODEL_FLASH_LITE, key: "backup-test-key" },
       { model: GEMINI_MODEL_HYDROGEN, key: "primary-test-key" },
     ]);
+  });
+
+  it("uses OpenRouter in the ordered replacement slot and never sends its key to Google", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
+    vi.stubEnv("GEMINI_API_KEY", "primary-gemini-key");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    const calls: { provider: string; model: string; key: string }[] = [];
+    const policies: unknown[] = [];
+    let nemotronBody: Record<string, unknown> | undefined;
+    const fetch = vi.fn(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com")) {
+          const model = String(
+            (JSON.parse(String(init?.body)) as { model?: unknown }).model,
+          );
+          calls.push({ provider: "openai", model, key: "openai-test-key" });
+          return new Response("{}", { status: 503 });
+        }
+        if (requestUrl.includes("openrouter.ai")) {
+          const body = JSON.parse(String(init?.body)) as {
+            model: string;
+            provider?: unknown;
+          };
+          const key = new Headers(init?.headers).get("authorization") ?? "";
+          calls.push({ provider: "openrouter", model: body.model, key });
+          policies.push(body.provider);
+          if (body.model === "meta/muse-ember-1.1:free") {
+            return new Response("{}", { status: 503 });
+          }
+          expect(body.model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+          nemotronBody = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          return openRouterResponse({ reply: "Готово" });
+        }
+        const model = requestUrl.split("/models/")[1]?.split(":")[0] ?? "";
+        const key = new Headers(init?.headers).get("x-goog-api-key") ?? "";
+        calls.push({ provider: "google", model, key });
+        return new Response("{}", { status: 503 });
+      },
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(
+      requestAssistant({ instructions: "Answer", data: {}, schema: {} }),
+    ).resolves.toEqual({ reply: "Готово" });
+    expect(calls).toEqual([
+      {
+        provider: "openai",
+        model: OPENAI_ASSISTANT_MODEL,
+        key: "openai-test-key",
+      },
+      {
+        provider: "openrouter",
+        model: "meta/muse-ember-1.1:free",
+        key: "Bearer router-test-key",
+      },
+      { provider: "openai", model: "gpt-6-luna", key: "openai-test-key" },
+      {
+        provider: "google",
+        model: GEMINI_MODEL_FLASH_LITE,
+        key: "backup-gemini-key",
+      },
+      {
+        provider: "openrouter",
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        key: "Bearer router-test-key",
+      },
+    ]);
+    expect(policies).toEqual([{ data_collection: "deny" }, undefined]);
+    expect(nemotronBody).not.toHaveProperty("response_format");
+    expect(
+      (nemotronBody?.["messages"] as { content: string }[])[0]?.content,
+    ).toContain(
+      "Return only one JSON object conforming exactly to this JSON Schema:",
+    );
+  });
+
+  it("uses the backup Gemini key only for its configured fallback model", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-gemini-key");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    const calls: { provider: string; model: string; key: string }[] = [];
+    const policies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("openrouter.ai")) {
+          const body = JSON.parse(String(init?.body)) as { model: string };
+          calls.push({
+            provider: "openrouter",
+            model: body.model,
+            key: new Headers(init?.headers).get("authorization") ?? "",
+          });
+          policies.push(
+            (JSON.parse(String(init?.body)) as { provider?: unknown }).provider,
+          );
+          return body.model === "meta/muse-ember-1.1:free"
+            ? new Response("{}", { status: 503 })
+            : openRouterResponse({ reply: "Готово" });
+        }
+        calls.push({
+          provider: "google",
+          model: requestUrl.split("/models/")[1]?.split(":")[0] ?? "",
+          key: new Headers(init?.headers).get("x-goog-api-key") ?? "",
+        });
+        return new Response("{}", { status: 503 });
+      }),
+    );
+
+    await expect(
+      requestAssistant({ instructions: "Answer", data: {}, schema: {} }),
+    ).resolves.toEqual({ reply: "Готово" });
+    expect(calls).toEqual([
+      {
+        provider: "openrouter",
+        model: "meta/muse-ember-1.1:free",
+        key: "Bearer router-test-key",
+      },
+      {
+        provider: "openrouter",
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        key: "Bearer router-test-key",
+      },
+    ]);
+    expect(policies).toEqual([{ data_collection: "deny" }, undefined]);
+    expect(calls.some(({ provider }) => provider === "google")).toBe(false);
+  });
+
+  it("falls through an invalid OpenRouter response to Gemini and skips text-only Nemotron for photos", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    const calls: {
+      provider: string;
+      model: string;
+      body?: Record<string, unknown>;
+    }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (requestUrl.includes("openrouter.ai")) {
+          calls.push({
+            provider: "openrouter",
+            model: String(body["model"]),
+            body,
+          });
+          return body["model"] === "meta/muse-ember-1.1:free"
+            ? new Response(
+                JSON.stringify({
+                  choices: [
+                    { finish_reason: "stop", message: { content: "not json" } },
+                  ],
+                }),
+                { status: 200 },
+              )
+            : new Response("{}", { status: 503 });
+        }
+        calls.push({
+          provider: "google",
+          model: requestUrl.split("/models/")[1]?.split(":")[0] ?? "",
+          body,
+        });
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    const image = Buffer.from("test-image").toString("base64");
+    await expect(
+      generateListingDraft(
+        {
+          mode: "draft",
+          note: "",
+          images: [{ mimeType: "image/webp", base64: image }],
+          workshopContext: { workshopName: "Майстерня", recentListings: [] },
+        },
+        { timeoutMs: 10_000 },
+      ),
+    ).rejects.toThrow("ai_unavailable");
+    expect(calls.map(({ provider, model }) => [provider, model])).toEqual([
+      ["openrouter", "meta/muse-ember-1.1:free"],
+      ["google", GEMINI_MODEL_FLASH_LITE],
+    ]);
+    const museContent = (
+      calls[0]?.body?.["messages"] as { content: Record<string, unknown>[] }[]
+    )[1]?.content;
+    expect(museContent).toContainEqual(
+      expect.objectContaining({
+        type: "image_url",
+        image_url: { url: `data:image/webp;base64,${image}` },
+      }),
+    );
+    expect(calls[1]?.model).toBe(GEMINI_MODEL_FLASH_LITE);
+  });
+
+  it("keeps refusals in manual review while trying another provider in dual moderation", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-gemini-key");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com")) {
+          calls.push("openai");
+          return new Response(
+            JSON.stringify({
+              status: "completed",
+              output: [{ content: [{ type: "refusal" }] }],
+            }),
+            { status: 200 },
+          );
+        }
+        if (requestUrl.includes("openrouter.ai")) {
+          const model = String(
+            (JSON.parse(String(init?.body)) as { model: string }).model,
+          );
+          calls.push(model);
+          return new Response(
+            JSON.stringify({
+              choices: [
+                { finish_reason: "stop", message: { refusal: "blocked" } },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        const model = requestUrl.split("/models/")[1]?.split(":")[0] ?? "";
+        calls.push(model);
+        return geminiResponse(okCompliance);
+      }),
+    );
+
+    await expect(
+      checkListingCompliance(complianceInput()),
+    ).resolves.toMatchObject({
+      verdict: "suspicious",
+      risk_level: "high",
+    });
+    expect(calls).toContain("meta/muse-ember-1.1:free");
+    expect(calls).toContain(GEMINI_MODEL_FLASH_LITE);
+    expect(calls).not.toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
   });
 
   it("skips a missing primary Gemini credential and never uses the backup for primary models", async () => {

@@ -16,6 +16,7 @@ import {
 } from "./gemini-client.js";
 import { readGeminiConfig } from "./config.js";
 import { redactContacts } from "./assistant-contract.js";
+import { generateOpenRouterStructured } from "./openrouter-client.js";
 
 export const OPENAI_ASSISTANT_MODEL = "gpt-5.4";
 const DAILY_TOKEN_LIMIT = 800_000;
@@ -76,12 +77,14 @@ export function readOpenAiConfig(env: NodeJS.ProcessEnv = process.env) {
       assistantRequested &&
       (apiKey ||
         env["GEMINI_API_KEY"]?.trim() ||
-        env["GEMINI_FALLBACK_API_KEY"]?.trim()),
+        env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
+        env["OPENROUTER_API_KEY"]?.trim()),
     ),
     draftEnabled: Boolean(
       apiKey ||
       env["GEMINI_API_KEY"]?.trim() ||
-      env["GEMINI_FALLBACK_API_KEY"]?.trim(),
+      env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
+      env["OPENROUTER_API_KEY"]?.trim(),
     ),
     draftReasoning,
   };
@@ -446,11 +449,19 @@ export function assistantEnabled(): boolean {
 }
 
 export function draftEnabled(): boolean {
-  return isOpenAiEnabled() || hasGeminiCredential();
+  return (
+    isOpenAiEnabled() ||
+    hasGeminiCredential() ||
+    Boolean(process.env["OPENROUTER_API_KEY"]?.trim())
+  );
 }
 
 export function moderationEnabled(): boolean {
-  return isOpenAiEnabled() || hasGeminiCredential();
+  return (
+    isOpenAiEnabled() ||
+    hasGeminiCredential() ||
+    Boolean(process.env["OPENROUTER_API_KEY"]?.trim())
+  );
 }
 
 function geminiCredentials(): string[] {
@@ -499,6 +510,7 @@ async function runUnifiedChain(
 ): Promise<unknown> {
   const primary = readGeminiConfig()?.apiKey;
   const backup = process.env["GEMINI_FALLBACK_API_KEY"]?.trim();
+  const openRouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
   const steps: { openAi: boolean; run: () => Promise<unknown> }[] = [];
   if (isOpenAiEnabled()) {
     steps.push({
@@ -513,7 +525,20 @@ async function runUnifiedChain(
         ),
     });
   }
-  if (primary) {
+  if (openRouterKey) {
+    steps.push({
+      openAi: false,
+      run: () =>
+        runOpenRouterModel(
+          input,
+          "meta/muse-ember-1.1:free",
+          openRouterKey,
+          deadline,
+          photos,
+          validate,
+        ),
+    });
+  } else if (primary) {
     steps.push({
       openAi: false,
       run: () =>
@@ -548,7 +573,21 @@ async function runUnifiedChain(
         ),
     });
   }
-  if (primary) {
+  if (openRouterKey) {
+    steps.push({
+      openAi: false,
+      run: () =>
+        runOpenRouterModel(
+          input,
+          "nvidia/nemotron-3-ultra-550b-a55b:free",
+          openRouterKey,
+          deadline,
+          photos,
+          validate,
+          false,
+        ),
+    });
+  } else if (primary) {
     steps.push({
       openAi: false,
       run: () =>
@@ -581,6 +620,29 @@ async function runUnifiedChain(
     }
   }
   throw lastError;
+}
+
+async function runOpenRouterModel(
+  input: OpenAiInput,
+  model: string,
+  apiKey: string,
+  deadline: number,
+  photos?: { mimeType: string; base64: string }[],
+  validate: AssistantOptions["validate"] = (output) => output,
+  schemaSupported = true,
+): Promise<unknown> {
+  if (model === "nvidia/nemotron-3-ultra-550b-a55b:free" && photos?.length)
+    throw new Error("ai_unavailable");
+  const timeoutMs = remainingTimeout(deadline);
+  return generateOpenRouterStructured({
+    ...input,
+    photos,
+    model,
+    apiKey,
+    timeoutMs,
+    validate,
+    schemaSupported,
+  });
 }
 
 async function runGeminiModel(
@@ -698,11 +760,13 @@ export async function checkListingCompliance(
     complexity > 1_500 || (safeInput.price_variants?.length ?? 0) >= 3
       ? "high"
       : "medium";
-  const [openAi, gemini] = await Promise.all([
+  const [openAi, secondary] = await Promise.all([
     runModerationOpenAi(inputRequest, reasoning, deadline, validate),
-    runModerationGemini(inputRequest, deadline, validate),
+    process.env["OPENROUTER_API_KEY"]?.trim()
+      ? runModerationOpenRouter(inputRequest, deadline, validate)
+      : runModerationGemini(inputRequest, deadline, validate),
   ]);
-  const reviews = [openAi, gemini].filter(
+  const reviews = [openAi, secondary].filter(
     (review): review is ModerationReview => review !== null,
   );
   const blocked = reviews.some((review) => review.safetyBlocked);
@@ -741,6 +805,73 @@ export async function checkListingCompliance(
       ...new Set(reviews.flatMap(({ result }) => result.reasons)),
     ].slice(0, 3),
   };
+}
+
+async function runModerationOpenRouter(
+  input: OpenAiInput,
+  deadline: number,
+  validate: AssistantOptions["validate"],
+): Promise<ModerationReview | null> {
+  const key = process.env["OPENROUTER_API_KEY"]?.trim();
+  if (!key) return null;
+  let blocked = false;
+  const sequence: {
+    model: string;
+    schemaSupported: boolean;
+    apiKey: string;
+  }[] = [
+    {
+      model: "meta/muse-ember-1.1:free",
+      schemaSupported: true,
+      apiKey: key,
+    },
+    ...(process.env["GEMINI_FALLBACK_API_KEY"]?.trim()
+      ? [
+          {
+            model: "gemini-flash-lite-latest",
+            schemaSupported: true,
+            apiKey: process.env["GEMINI_FALLBACK_API_KEY"].trim(),
+          },
+        ]
+      : []),
+    {
+      model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+      schemaSupported: false,
+      apiKey: key,
+    },
+  ];
+  for (const { model, schemaSupported, apiKey } of sequence) {
+    try {
+      const result =
+        model === "gemini-flash-lite-latest"
+          ? ((await runGeminiModel(
+              input,
+              model,
+              apiKey,
+              deadline,
+              undefined,
+              validate,
+            )) as ListingComplianceResult)
+          : ((await runOpenRouterModel(
+              input,
+              model,
+              apiKey,
+              deadline,
+              undefined,
+              validate,
+              schemaSupported,
+            )) as ListingComplianceResult);
+      return { result, safetyBlocked: blocked };
+    } catch (error) {
+      blocked ||= isSafetyRefusal(error);
+    }
+  }
+  return blocked
+    ? {
+        result: { verdict: "suspicious", risk_level: "high", reasons: [] },
+        safetyBlocked: true,
+      }
+    : null;
 }
 
 type ModerationReview = {

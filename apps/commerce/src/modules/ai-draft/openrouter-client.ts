@@ -8,6 +8,11 @@ type OpenRouterInput = {
   timeoutMs: number;
   validate: (output: unknown) => unknown;
   schemaSupported?: boolean;
+  onUsage?: (usage: {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+  }) => void;
 };
 
 const MAX_REQUEST_BYTES = 12_000_000;
@@ -22,6 +27,7 @@ export async function generateOpenRouterStructured({
   timeoutMs,
   validate,
   schemaSupported = true,
+  onUsage,
 }: OpenRouterInput): Promise<unknown> {
   if (!apiKey || timeoutMs < 1_000) throw new Error("ai_unavailable");
   const system = schemaSupported
@@ -77,6 +83,23 @@ export async function generateOpenRouterStructured({
   } catch {
     throw new Error("ai_failed");
   }
+  const record = payload as {
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+    };
+    choices?: {
+      finish_reason?: string;
+      message?: { content?: unknown; refusal?: unknown };
+    }[];
+  } | null;
+  if (record?.usage)
+    onUsage?.({
+      input_tokens: record.usage.prompt_tokens,
+      output_tokens: record.usage.completion_tokens,
+      total_tokens: record.usage.total_tokens,
+    });
   if (!response.ok) {
     const error =
       payload && typeof payload === "object"
@@ -105,13 +128,7 @@ export async function generateOpenRouterStructured({
       throw new Error("ai_unavailable");
     throw new Error("ai_failed");
   }
-  const record = payload as {
-    choices?: {
-      finish_reason?: string;
-      message?: { content?: unknown; refusal?: unknown };
-    }[];
-  };
-  const choice = record.choices?.[0];
+  const choice = record?.choices?.[0];
   if (choice?.message?.refusal) throw new Error("ai_blocked");
   if (choice?.finish_reason === "content_filter") throw new Error("ai_blocked");
   if (

@@ -154,6 +154,11 @@ export type GeminiStructuredRequest = {
   schema: Record<string, unknown>;
   photos?: GeminiPhoto[];
   timeoutMs: number;
+  onUsage?: (usage: {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+  }) => void;
 };
 
 function toGeminiSchema(value: unknown): unknown {
@@ -324,6 +329,7 @@ export async function generateGeminiStructured(
     schema,
     photos = [],
     timeoutMs,
+    onUsage,
   } = request;
   if (
     !GEMINI_MODEL_PATTERN.test(model) ||
@@ -382,11 +388,22 @@ export async function generateGeminiStructured(
   try {
     const payload = (await response.json()) as {
       promptFeedback?: { blockReason?: unknown };
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        totalTokenCount?: number;
+      };
       candidates?: {
         finishReason?: unknown;
         content?: { parts?: { text?: unknown; thought?: unknown }[] };
       }[];
     } | null;
+    if (payload?.usageMetadata)
+      onUsage?.({
+        input_tokens: payload.usageMetadata.promptTokenCount,
+        output_tokens: payload.usageMetadata.candidatesTokenCount,
+        total_tokens: payload.usageMetadata.totalTokenCount,
+      });
     if (
       ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(
         String(payload?.promptFeedback?.blockReason),

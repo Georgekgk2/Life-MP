@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:3f907ed364f5d5903f7b31ac2f2660a265aabc13f5feaebc178c407e7691f63b
+    image: ghcr.io/georgekgk2/life-commerce@sha256:222540dbbed90bb93b71130b2dbe58b941f538b2dcd830c8e500b676468e3d36
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -122,6 +122,7 @@ services:
       GEMINI_FALLBACK_API_KEY: ${GEMINI_FALLBACK_API_KEY:-}
       GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENAI_ASSISTANT_ENABLED: ${OPENAI_ASSISTANT_ENABLED:-false}
       OPENAI_DAILY_TOKEN_LIMIT: ${OPENAI_DAILY_TOKEN_LIMIT:-800000}
       OPENAI_MODERATION_SHADOW_ENABLED: ${OPENAI_MODERATION_SHADOW_ENABLED:-false}
@@ -169,7 +170,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:29314e5e751a73fbd43be59a7e41a855d9eab59f480751ace05e5fb8477c6834
+    image: ghcr.io/georgekgk2/life-storefront@sha256:720be0ed28254f75b9fcc241405c6516e6677b0cbbfc3d48d27216a03727edab
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

@@ -7,17 +7,20 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-9e484fc
-COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:3f907ed364f5d5903f7b31ac2f2660a265aabc13f5feaebc178c407e7691f63b'
-STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:29314e5e751a73fbd43be59a7e41a855d9eab59f480751ace05e5fb8477c6834'
+STATE=/var/backups/life-mp/demo-3d12005
+PREVIOUS_STATE=/var/backups/life-mp/demo-9e484fc
+COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:222540dbbed90bb93b71130b2dbe58b941f538b2dcd830c8e500b676468e3d36'
+STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:720be0ed28254f75b9fcc241405c6516e6677b0cbbfc3d48d27216a03727edab'
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 if [[ "$OPERATION" == promote ]]; then exec 8<&0; fi
 exec </dev/null
+unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING
 
 test "$(uname -m)" = x86_64
 cd "$DIR"
 test -r .env.production
 if [[ -e .env.openai || -L .env.openai ]]; then test -f .env.openai && test ! -L .env.openai; fi
+if [[ -e .env.routing || -L .env.routing ]]; then test -f .env.routing && test ! -L .env.routing; fi
 test -f docker-compose.prod.yml
 test ! -L docker-compose.prod.yml
 test -S /var/run/docker.sock
@@ -32,12 +35,26 @@ compose() {
   if [[ -e "$DIR/.env.openai" || -L "$DIR/.env.openai" ]]; then
     test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai" || return 1
     test "$(stat -c '%a' "$DIR/.env.openai")" = 600 || return 1
-    test -f "$STATE/openai-env.sha256" || return 1
-    sha256sum -c "$STATE/openai-env.sha256" >/dev/null || return 1
+    test -f "$PREVIOUS_STATE/openai-env.sha256" || return 1
+    sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null || return 1
     env_files+=(--env-file "$DIR/.env.openai")
+  fi
+  if [[ -e "$DIR/.env.routing" || -L "$DIR/.env.routing" ]]; then
+    test -f "$DIR/.env.routing" && test ! -L "$DIR/.env.routing" || return 1
+    test "$(stat -c '%a' "$DIR/.env.routing")" = 600 || return 1
+    test -f "$STATE/routing-env.sha256" || return 1
+    sha256sum -c "$STATE/routing-env.sha256" >/dev/null || return 1
+    env_files+=(--env-file "$DIR/.env.routing")
   fi
   docker compose -p life-mp --project-directory "$DIR" \
     "${env_files[@]}" -f "$1" "${@:2}"
+}
+assert_resolved_provider_keys() {
+  local primary_hash fallback_hash
+  primary_hash=$(compose "$CANDIDATE" config --format json | jq -jer '.services.commerce.environment.OPENROUTER_API_KEY' | sha256sum | awk '{print $1}')
+  fallback_hash=$(compose "$CANDIDATE" config --format json | jq -jer '.services.commerce.environment.GEMINI_FALLBACK_API_KEY' | sha256sum | awk '{print $1}')
+  test "$primary_hash" = "$EXPECTED_OPENROUTER_API_HASH"
+  test "$fallback_hash" = "$EXPECTED_GEMINI_FALLBACK_HASH"
 }
 validate_host() {
   compose "$DIR/docker-compose.prod.yml" config --quiet
@@ -96,7 +113,7 @@ assert_runtime() {
   assert_service_runtime storefront "$2" || return 1
 }
 verify_ai_runtime() {
-  docker exec life-mp-commerce node -e 'const e=process.env;const ok=Boolean(e.OPENAI_API_KEY)&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="true"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="gemini"&&(!e.GEMINI_MODERATION_MODEL||e.GEMINI_MODERATION_MODEL==="gemini-4-hydrogen");process.exit(ok?0:1)'
+  docker exec life-mp-commerce node -e 'const c=require("node:crypto");const e=process.env;const h=v=>c.createHash("sha256").update(v||"").digest("hex");const ok=Boolean(e.OPENAI_API_KEY)&&Boolean(e.OPENROUTER_API_KEY)&&Boolean(e.GEMINI_FALLBACK_API_KEY)&&!e.GEMINI_API_KEY&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="false"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="openai"&&e.OPENAI_DRAFT_REASONING==="medium"&&(!process.argv[1]||(h(e.OPENROUTER_API_KEY)===process.argv[1]&&h(e.GEMINI_FALLBACK_API_KEY)===process.argv[2]));process.exit(ok?0:1)' "${1:-}" "${2:-}"
   local columns
   columns=$(docker exec -i life-mp-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='openai_daily_usage' AND column_name IN ('day_utc','used_tokens','reserved_tokens')")
   test "$columns" = 3
@@ -133,21 +150,22 @@ case "$OPERATION" in
     verify_ai_runtime
     health
     refs
-    echo 'HTTP, image, OpenAI flags, configured Gemini moderation model, and quota table verified.'
+    echo 'HTTP, image, GPT-5.4 primary routing, Gemini fallback, and quota table verified.'
     exit 0
     ;;
 esac
 
 # Serialize mutations across terminals without touching other projects.
 test -w /var/backups/life-mp
-exec 9>/var/backups/life-mp/demo-9e484fc.lock
+exec 9>/var/backups/life-mp/demo-3d12005.lock
 flock -n 9
 # Preserve only candidate YAML and sanitized comparison evidence.
 # mktemp creates a unique mode-0700 sibling directory for every invocation.
-PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-9e484fc.preflight.XXXXXX")
+PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-3d12005.preflight.XXXXXX")
 CANDIDATE="$PREFLIGHT/candidate.yml"
 AUTH_CONFIG=
 MUTATED=0
+ROUTING_STAGED_ACTIVE=0
 OLD_C=
 OLD_S=
 
@@ -164,21 +182,42 @@ atomic_compose() {
   fi
 }
 rollback_apps() {
-  if [[ -e "$DIR/.env.openai" || -L "$DIR/.env.openai" ]]; then
-    test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai" || return 1
-    test "$(stat -c '%a' "$DIR/.env.openai")" = 600 || return 1
-    sha256sum -c "$STATE/openai-env.sha256" >/dev/null || return 1
+  test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai" || return 1
+  test "$(stat -c '%a' "$DIR/.env.openai")" = 600 || return 1
+  sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null || return 1
+  if [[ -e "$DIR/.env.routing" || -L "$DIR/.env.routing" ]]; then
+    test -f "$DIR/.env.routing" && test ! -L "$DIR/.env.routing" || return 1
+    sha256sum -c "$STATE/routing-env.sha256" >/dev/null || return 1
+    mv -n "$DIR/.env.routing" "$STATE/routing.env.rolled-back" || return 1
+    test ! -e "$DIR/.env.routing" || return 1
   fi
   atomic_compose "$STATE/compose.before.yml" || return 1
   start_apps || return 1
   assert_runtime "$OLD_C" "$OLD_S" || return 1
   health || return 1
-  if [[ -f "$DIR/.env.openai" ]]; then
-    sha256sum -c "$STATE/openai-env.sha256" >/dev/null || return 1
-    mv -n "$DIR/.env.openai" "$STATE/openai.env.rolled-back"
-    test ! -e "$DIR/.env.openai" || return 1
-  fi
+  sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null || return 1
   touch "$STATE/ROLLBACK_COMPLETE" || return 1
+}
+archive_pre_cutover_routing_env() {
+  local expected_hash expected_path actual_hash archive
+  test "$ROUTING_STAGED_ACTIVE" = 1 || return 0
+  test -d "$STATE" && test ! -L "$STATE" || return 1
+  test ! -e "$STATE/CUTOVER_STARTED" && test ! -e "$STATE/PROMOTION_COMPLETE" || return 1
+  test -f "$STATE/routing-env.sha256" && test ! -L "$STATE/routing-env.sha256" || return 1
+  read -r expected_hash expected_path < "$STATE/routing-env.sha256" || return 1
+  [[ "$expected_hash" =~ ^[a-f0-9]{64}$ ]] || return 1
+  test "$expected_path" = "$DIR/.env.routing" || return 1
+  test -f "$DIR/.env.routing" && test ! -L "$DIR/.env.routing" || return 1
+  test "$(stat -c '%a' "$DIR/.env.routing")" = 600 || return 1
+  sha256sum -c "$STATE/routing-env.sha256" >/dev/null || return 1
+  archive="$STATE/routing.env.pre-cutover-failed"
+  test ! -e "$archive" && test ! -L "$archive" || return 1
+  mv -n "$DIR/.env.routing" "$archive" || return 1
+  test ! -e "$DIR/.env.routing" && test -f "$archive" && test ! -L "$archive" || return 1
+  test "$(stat -c '%a' "$archive")" = 600 || return 1
+  actual_hash=$(sha256sum "$archive" | awk '{print $1}')
+  test "$actual_hash" = "$expected_hash" || return 1
+  ROUTING_STAGED_ACTIVE=0
 }
 finish() {
   local rc=$?
@@ -190,6 +229,13 @@ finish() {
     DOCKER_CONFIG="$AUTH_CONFIG" docker logout ghcr.io >/dev/null 2>&1
     rm -rf -- "$AUTH_CONFIG"
     unset DOCKER_CONFIG
+  fi
+  if (( rc != 0 && MUTATED == 0 && ROUTING_STAGED_ACTIVE == 1 )); then
+    if archive_pre_cutover_routing_env; then
+      echo 'Pre-cutover promotion stopped; staged routing keys archived for same-key resume.' >&2
+    else
+      echo 'STOP: staged routing keys could not be safely archived. Do not run Compose.' >&2
+    fi
   fi
   if (( rc != 0 && MUTATED == 1 )); then
     if rollback_apps; then
@@ -217,9 +263,9 @@ CANDIDATE_IMAGES=$(compose "$CANDIDATE" config --format json |
 jq -e --arg c "$COMMERCE" --arg s "$STOREFRONT" \
   '.services.commerce.image==$c and .services.storefront.image==$s' <<< "$CANDIDATE_IMAGES" >/dev/null
 ACTIVE_HASH=$(compose "$DIR/docker-compose.prod.yml" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.GEMINI_FALLBACK_API_KEY,.services.commerce.environment.GEMINI_FALLBACK_MODEL,.services.commerce.environment.OPENAI_API_KEY,.services.commerce.environment.OPENAI_ASSISTANT_ENABLED,.services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT,.services.commerce.environment.AI_DRAFT_PROVIDER,.services.commerce.environment.OPENAI_DRAFT_REASONING,.services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.GEMINI_FALLBACK_API_KEY,.services.commerce.environment.GEMINI_FALLBACK_MODEL,.services.commerce.environment.OPENROUTER_API_KEY,.services.commerce.environment.OPENAI_API_KEY,.services.commerce.environment.OPENAI_ASSISTANT_ENABLED,.services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT,.services.commerce.environment.AI_DRAFT_PROVIDER,.services.commerce.environment.OPENAI_DRAFT_REASONING,.services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
 CANDIDATE_HASH=$(compose "$CANDIDATE" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.GEMINI_FALLBACK_API_KEY,.services.commerce.environment.GEMINI_FALLBACK_MODEL,.services.commerce.environment.OPENAI_API_KEY,.services.commerce.environment.OPENAI_ASSISTANT_ENABLED,.services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT,.services.commerce.environment.AI_DRAFT_PROVIDER,.services.commerce.environment.OPENAI_DRAFT_REASONING,.services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.GEMINI_FALLBACK_API_KEY,.services.commerce.environment.GEMINI_FALLBACK_MODEL,.services.commerce.environment.OPENROUTER_API_KEY,.services.commerce.environment.OPENAI_API_KEY,.services.commerce.environment.OPENAI_ASSISTANT_ENABLED,.services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT,.services.commerce.environment.AI_DRAFT_PROVIDER,.services.commerce.environment.OPENAI_DRAFT_REASONING,.services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
 printf '%s\n' "$ACTIVE_IMAGES" > "$PREFLIGHT/active.images.json"
 printf '%s\n' "$CANDIDATE_IMAGES" > "$PREFLIGHT/candidate.images.json"
 printf '%s\n' "$ACTIVE_HASH" > "$PREFLIGHT/active.normalized.sha256"
@@ -295,7 +341,11 @@ if [[ -t 0 && -t 1 ]]; then
 fi
 
 if (( RESUMING == 0 )); then
-  test ! -e "$DIR/.env.openai" && test ! -L "$DIR/.env.openai"
+  test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai"
+  test "$(stat -c '%a' "$DIR/.env.openai")" = 600
+  test ! -e "$DIR/.env.routing" && test ! -L "$DIR/.env.routing"
+  test -f "$PREVIOUS_STATE/openai-env.sha256"
+  sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null
   mkdir -m 700 "$STATE"
   cp docker-compose.prod.yml "$STATE/compose.before.yml"
   printf '%s\n%s\n' "$OLD_C" "$OLD_S" > "$STATE/runtime.before.txt"
@@ -313,67 +363,86 @@ else
   echo 'Continuing the captured pre-cutover attempt; existing backup evidence retained.'
 fi
 
-# Parse a bounded ASCII credential from the isolated descriptor. Python reads
-# at most 514 bytes, rejects NUL/control/trailing data, and emits only the key
-# into this shell's command-substitution capture (never terminal/log/argv).
-OPENAI_KEY=$(python3 -I -B -c 'import re,sys; b=sys.stdin.buffer.read(514); m=re.fullmatch(rb"(sk-[A-Za-z0-9_-]{20,509})(?:\x0a)?",b); sys.stdout.write(m.group(1).decode("ascii") if m else ""); sys.exit(0 if m else 2)' <&8) || { exec 8<&-; echo 'Invalid OpenAI credential input.' >&2; exit 2; }
+# Read exactly two raw routing key lines from fd 8. Keys are never logged.
+# The prior .env.openai remains byte-for-byte unchanged and hash-verified.
+ROUTING_KEYS=$(python3 -I -B -c 'import re,sys; b=sys.stdin.buffer.read(1026); m=re.fullmatch(rb"([A-Za-z0-9._-]{20,512})\n([A-Za-z0-9._-]{20,512})(?:\n)?",b); ok=bool(m and m.group(1)!=m.group(2)); sys.stdout.write(m.group(1).decode()+"\n"+m.group(2).decode() if ok else ""); sys.exit(0 if ok else 2)' <&8) || { exec 8<&-; echo 'Invalid or duplicate routing credentials.' >&2; exit 2; }
 exec 8<&-
-OPENAI_ENV_TEXT=$(printf 'OPENAI_API_KEY=%s
-OPENAI_ASSISTANT_ENABLED=true
-OPENAI_MODERATION_SHADOW_ENABLED=true
-OPENAI_DAILY_TOKEN_LIMIT=800000
-AI_DRAFT_PROVIDER=gemini
-OPENAI_DRAFT_REASONING=high
-' "$OPENAI_KEY")
-EXPECTED_OPENAI_ENV_HASH=$(printf '%s' "$OPENAI_ENV_TEXT" | sha256sum | awk '{print $1}')
-EXPECTED_OPENAI_RECORD="$EXPECTED_OPENAI_ENV_HASH  $DIR/.env.openai"
-if [[ -e "$DIR/.env.openai" || -L "$DIR/.env.openai" ]]; then
-  test "$RESUMING" = 1
-  test -f "$STATE/openai-env.sha256"
-  test "$(cat "$STATE/openai-env.sha256")" = "$EXPECTED_OPENAI_RECORD"
-  sha256sum -c "$STATE/openai-env.sha256" >/dev/null
-  test "$(sha256sum "$DIR/.env.openai" | awk '{print $1}')" = "$EXPECTED_OPENAI_ENV_HASH"
-else
-  OPENAI_STAGED=$(mktemp "$DIR/.env.openai.next.XXXXXX")
-  chmod 600 "$OPENAI_STAGED"
-  printf '%s' "$OPENAI_ENV_TEXT" > "$OPENAI_STAGED"
-  chmod 600 "$OPENAI_STAGED"
-  STAGED_OPENAI_HASH=$(sha256sum "$OPENAI_STAGED" | awk '{print $1}')
-  test "$STAGED_OPENAI_HASH" = "$EXPECTED_OPENAI_ENV_HASH"
-  if [[ -e "$STATE/openai-env.sha256" || -L "$STATE/openai-env.sha256" ]]; then
-    test -f "$STATE/openai-env.sha256" && test ! -L "$STATE/openai-env.sha256"
-    test "$(cat "$STATE/openai-env.sha256")" = "$EXPECTED_OPENAI_RECORD"
-  else
-    printf '%s
-' "$EXPECTED_OPENAI_RECORD" > "$STATE/openai-env.sha256"
-    chmod 600 "$STATE/openai-env.sha256"
+{ IFS= read -r OPENROUTER_KEY; IFS= read -r GEMINI_FALLBACK_KEY; } <<< "$ROUTING_KEYS"
+unset ROUTING_KEYS
+test -n "$OPENROUTER_KEY" && test -n "$GEMINI_FALLBACK_KEY"
+test "$OPENROUTER_KEY" != "$GEMINI_FALLBACK_KEY"
+EXPECTED_OPENROUTER_API_HASH=$(printf '%s' "$OPENROUTER_KEY" | sha256sum | awk '{print $1}')
+EXPECTED_GEMINI_FALLBACK_HASH=$(printf '%s' "$GEMINI_FALLBACK_KEY" | sha256sum | awk '{print $1}')
+test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai"
+test "$(stat -c '%a' "$DIR/.env.openai")" = 600
+sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null
+ROUTING_ENV_TEXT=$(printf 'OPENROUTER_API_KEY=%s\nGEMINI_API_KEY=\nGEMINI_FALLBACK_API_KEY=%s\nOPENAI_ASSISTANT_ENABLED=true\nOPENAI_MODERATION_SHADOW_ENABLED=false\nOPENAI_DAILY_TOKEN_LIMIT=800000\nAI_DRAFT_PROVIDER=openai\nOPENAI_DRAFT_REASONING=medium\n' "$OPENROUTER_KEY" "$GEMINI_FALLBACK_KEY")
+EXPECTED_ROUTING_HASH=$(printf '%s' "$ROUTING_ENV_TEXT" | sha256sum | awk '{print $1}')
+EXPECTED_ROUTING_RECORD="$EXPECTED_ROUTING_HASH  $DIR/.env.routing"
+restore_pre_cutover_routing_env() {
+  local archive="$STATE/routing.env.pre-cutover-failed" archived_hash
+  if [[ -e "$archive" || -L "$archive" ]]; then
+    test "$RESUMING" = 1
+    test -f "$archive" && test ! -L "$archive"
+    test "$(stat -c '%a' "$archive")" = 600
+    test -f "$STATE/routing-env.sha256" && test ! -L "$STATE/routing-env.sha256"
+    test "$(cat "$STATE/routing-env.sha256")" = "$EXPECTED_ROUTING_RECORD"
+    archived_hash=$(sha256sum "$archive" | awk '{print $1}')
+    test "$archived_hash" = "$EXPECTED_ROUTING_HASH"
+    test ! -e "$DIR/.env.routing" && test ! -L "$DIR/.env.routing"
+    mv -n "$archive" "$DIR/.env.routing"
+    test ! -e "$archive" && test -f "$DIR/.env.routing" && test ! -L "$DIR/.env.routing"
+    ROUTING_STAGED_ACTIVE=1
+    test "$(stat -c '%a' "$DIR/.env.routing")" = 600
+    sha256sum -c "$STATE/routing-env.sha256" >/dev/null
   fi
-  CHECKSUM_ENTRY=$(cd "$STATE" && sha256sum openai-env.sha256)
+}
+restore_pre_cutover_routing_env
+if [[ -e "$DIR/.env.routing" || -L "$DIR/.env.routing" ]]; then
+  test "$RESUMING" = 1
+  test -f "$STATE/routing-env.sha256" && test ! -L "$STATE/routing-env.sha256"
+  test "$(cat "$STATE/routing-env.sha256")" = "$EXPECTED_ROUTING_RECORD"
+  sha256sum -c "$STATE/routing-env.sha256" >/dev/null
+else
+  ROUTING_STAGED=$(mktemp "$DIR/.env.routing.next.XXXXXX")
+  chmod 600 "$ROUTING_STAGED"
+  printf '%s' "$ROUTING_ENV_TEXT" > "$ROUTING_STAGED"
+  chmod 600 "$ROUTING_STAGED"
+  test "$(sha256sum "$ROUTING_STAGED" | awk '{print $1}')" = "$EXPECTED_ROUTING_HASH"
+  printf '%s\n' "$EXPECTED_ROUTING_RECORD" > "$STATE/routing-env.sha256"
+  chmod 600 "$STATE/routing-env.sha256"
+  CHECKSUM_ENTRY=$(cd "$STATE" && sha256sum routing-env.sha256)
   CHECKSUM_MATCHES=$(grep -Fxc "$CHECKSUM_ENTRY" "$STATE/CHECKSUMS.sha256" || true)
   test "$CHECKSUM_MATCHES" -le 1
   if [[ "$CHECKSUM_MATCHES" == 0 ]]; then
-    test "$(grep -Ec '  openai-env.sha256$' "$STATE/CHECKSUMS.sha256" || true)" = 0
-    (cd "$STATE" && sha256sum openai-env.sha256 >> CHECKSUMS.sha256)
+    test "$(grep -Ec '  routing-env.sha256$' "$STATE/CHECKSUMS.sha256" || true)" = 0
+    (cd "$STATE" && sha256sum routing-env.sha256 >> CHECKSUMS.sha256)
   fi
   (cd "$STATE" && sha256sum -c CHECKSUMS.sha256 >/dev/null)
-  if ! mv -n "$OPENAI_STAGED" "$DIR/.env.openai" || test -e "$OPENAI_STAGED"; then
-    mv -n "$OPENAI_STAGED" "$STATE/openai.env.conflict.$(date +%s%N)"
-    echo 'Supplemental OpenAI env file appeared concurrently; promotion stopped.' >&2
+  if ! mv -n "$ROUTING_STAGED" "$DIR/.env.routing" || test -e "$ROUTING_STAGED"; then
+    mv -n "$ROUTING_STAGED" "$STATE/routing.env.conflict.$(date +%s%N)"
+    echo 'Supplemental routing env file appeared concurrently; promotion stopped.' >&2
     exit 2
   fi
-  test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai"
-  test "$(stat -c '%a' "$DIR/.env.openai")" = 600
-  sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+  ROUTING_STAGED_ACTIVE=1
+  test -f "$DIR/.env.routing" && test ! -L "$DIR/.env.routing"
+  test "$(stat -c '%a' "$DIR/.env.routing")" = 600
+  sha256sum -c "$STATE/routing-env.sha256" >/dev/null
 fi
-unset OPENAI_KEY OPENAI_ENV_TEXT EXPECTED_OPENAI_ENV_HASH
-sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+unset OPENROUTER_KEY GEMINI_FALLBACK_KEY ROUTING_ENV_TEXT EXPECTED_ROUTING_HASH
+sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null
+sha256sum -c "$STATE/routing-env.sha256" >/dev/null
 compose "$CANDIDATE" config --format json | jq -e \
   '.services.commerce.environment.OPENAI_ASSISTANT_ENABLED=="true" and
-   .services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED=="true" and
+   .services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED=="false" and
    .services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT=="800000" and
-   .services.commerce.environment.AI_DRAFT_PROVIDER=="gemini" and
-   .services.commerce.environment.OPENAI_DRAFT_REASONING=="high" and
-   (.services.commerce.environment.OPENAI_API_KEY|length>0)' >/dev/null
+   .services.commerce.environment.AI_DRAFT_PROVIDER=="openai" and
+   .services.commerce.environment.OPENAI_DRAFT_REASONING=="medium" and
+   (.services.commerce.environment.OPENAI_API_KEY|length>0) and
+   (.services.commerce.environment.OPENROUTER_API_KEY|length>0) and
+   (.services.commerce.environment.GEMINI_API_KEY|length==0) and
+   (.services.commerce.environment.GEMINI_FALLBACK_API_KEY|length>0)' >/dev/null
+assert_resolved_provider_keys
 
 docker pull "$COMMERCE"
 docker pull "$STOREFRONT"
@@ -383,15 +452,21 @@ test "$(docker image inspect --format '{{.Architecture}}' "$STOREFRONT")" = amd6
 # Stop if operator configuration changed during backup/pull.
 cmp -s docker-compose.prod.yml "$STATE/compose.before.yml"
 sha256sum -c "$STATE/environment.sha256" >/dev/null
-sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null
+sha256sum -c "$STATE/routing-env.sha256" >/dev/null
 test "$(stat -c '%a' "$DIR/.env.openai")" = 600
+test "$(stat -c '%a' "$DIR/.env.routing")" = 600
 compose "$CANDIDATE" config --format json | jq -e \
   '.services.commerce.environment.OPENAI_ASSISTANT_ENABLED=="true" and
-   .services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED=="true" and
+   .services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED=="false" and
    .services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT=="800000" and
-   .services.commerce.environment.AI_DRAFT_PROVIDER=="gemini" and
-   .services.commerce.environment.OPENAI_DRAFT_REASONING=="high" and
-   (.services.commerce.environment.OPENAI_API_KEY|length>0)' >/dev/null
+   .services.commerce.environment.AI_DRAFT_PROVIDER=="openai" and
+   .services.commerce.environment.OPENAI_DRAFT_REASONING=="medium" and
+   (.services.commerce.environment.OPENAI_API_KEY|length>0) and
+   (.services.commerce.environment.OPENROUTER_API_KEY|length>0) and
+   (.services.commerce.environment.GEMINI_API_KEY|length==0) and
+   (.services.commerce.environment.GEMINI_FALLBACK_API_KEY|length>0)' >/dev/null
+assert_resolved_provider_keys
 assert_runtime "$OLD_C" "$OLD_S"
 # Irreversible attempt marker: no automatic/manual re-promotion after cutover begins.
 touch "$STATE/CUTOVER_STARTED"
@@ -399,9 +474,7 @@ MUTATED=1
 atomic_compose "$CANDIDATE"
 start_apps
 assert_runtime "$COMMERCE" "$STOREFRONT"
-# Run idempotent schema migrations (including Migration20261212190000) after pre-cutover DB backup.
-docker exec life-mp-commerce node --import tsx node_modules/@medusajs/cli/cli.js db:migrate
-verify_ai_runtime
+verify_ai_runtime "$EXPECTED_OPENROUTER_API_HASH" "$EXPECTED_GEMINI_FALLBACK_HASH"
 health
 touch "$STATE/PROMOTION_COMPLETE"
 MUTATED=0

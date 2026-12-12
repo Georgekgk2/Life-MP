@@ -38,8 +38,15 @@ try {
     ])
     .parse(process.argv.slice(2));
   const operation = args[0];
-  if (operation === "promote" && process.stdin.isTTY) {
-    throw new Error("Headless promotion requires the protected OpenAI credential file redirected to stdin.");
+  let credentialInput;
+  if (operation === "promote") {
+    if (process.stdin.isTTY) throw new Error("Promotion requires two routing credential lines on stdin.");
+    credentialInput = readFileSync(0);
+    const credentialText = credentialInput.toString("ascii");
+    const credentials = /^([A-Za-z0-9._-]{20,512})\n([A-Za-z0-9._-]{20,512})\n?$/.exec(credentialText);
+    if (!credentials || credentials[1] === credentials[2] || !Buffer.from(credentialText, "ascii").equals(credentialInput)) {
+      throw new Error("Invalid or duplicate routing credential input.");
+    }
   }
   const authorization = readDemoUpdateAuthorization(root);
   const containment = scanDeploymentContainment(root);
@@ -162,7 +169,8 @@ try {
     {
       cwd: root,
       encoding: "utf8",
-      stdio: [operation === "promote" ? "inherit" : "ignore", "inherit", "inherit"],
+      input: operation === "promote" ? credentialInput : undefined,
+      stdio: [operation === "promote" ? "pipe" : "ignore", "inherit", "inherit"],
     },
   );
   if (result.error) throw new Error("SSH operation failed.");

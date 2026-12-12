@@ -637,3 +637,11 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - `ghcr.io/georgekgk2/life-storefront@sha256:25230221a0724c430b9e52d523d011fc9a4a0d16eee6cc49407234280a733832`
 
 Ключі, конфігурація провайдерів і схема БД залишаються без змін. Перед перемиканням зберігаються попередній Compose і резервна копія БД.
+
+
+### DEMO-UPDATE-ceb599a — мобільний UX асистента майстра
+
+- **Кандидат збірки:** main `ceb599a00240d784f746d2cb9d0ddaa39636fd30`; PR #197; GitHub Release Container Images workflow run 49037127228.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:b6dc71c2ee106029d0027af2c4b5cb4caa5e3df450fb10c3661920c76e525632`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:de309db6cce7c56e38266f9a15f870a05fe055932152cde8098537845b53c13c`.
+- **Стан:** PR об’єднано й CI пройшов; production promotion і live-перевірка очікуються.
+- **Обмеження:** ключі, налаштування провайдерів, схема БД і глобальні deployment gates не змінюються.

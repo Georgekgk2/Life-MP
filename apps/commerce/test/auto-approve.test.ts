@@ -4,6 +4,10 @@ import { isAutoApproveEnabled } from "../src/modules/marketplace/authorization.j
 import { handleCreateArtisanApplication } from "../src/modules/marketplace/artisan-application-intake.js";
 import { POST as submitListing } from "../src/api/vendor/marketplace/listings/[listing_id]/submit/route.js";
 import { runComplianceCheckWithRetry } from "../src/api/vendor/marketplace/listings/[listing_id]/submit/route.js";
+import {
+  findHighRiskComplianceReasons,
+  parseCompliancePriceVariants,
+} from "../src/modules/ai-draft/listing-compliance-guard.js";
 
 const mocks = vi.hoisted(() => ({
   submitRun: vi.fn(),
@@ -316,6 +320,7 @@ describe("vendor listing submit auto-approve", () => {
         description: "Горнятко для улюблених напоїв.",
         category_slug: "keramika-i-posud",
         listing_type: "product",
+        price_variants: [],
       },
     );
     expect(mocks.decideRun).toHaveBeenCalledTimes(1);
@@ -402,6 +407,186 @@ describe("vendor listing submit auto-approve", () => {
     expect(mocks.notifyStaffOfSubmission).not.toHaveBeenCalled();
   });
 
+  it("sends only variant label and description to moderation", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    const ctx = makeSubmitContext();
+    (ctx.listing as Record<string, unknown>)["price_variants"] = [
+      {
+        id: "variant-secret-id",
+        label: "Керамічне горнятко",
+        description: "Ручна робота.",
+        price_uah: 1234,
+        currency_code: "uah",
+      },
+    ];
+    setupSubmitMocks(ctx.listing);
+    mocks.checkCompliance.mockResolvedValue({
+      verdict: "ok",
+      risk_level: "none",
+      reasons: [],
+    });
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(mocks.checkCompliance).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        price_variants: [
+          { label: "Керамічне горнятко", description: "Ручна робота." },
+        ],
+      }),
+    );
+    const sentInput = mocks.checkCompliance.mock.calls[0][1];
+    expect(JSON.stringify(sentInput)).not.toContain("variant-secret-id");
+    expect(JSON.stringify(sentInput)).not.toContain("1234");
+    expect(JSON.stringify(sentInput)).not.toContain("currency_code");
+    expect(ctx.getBody().listing.state).toBe("approved");
+  });
+
+  it.each([
+    ["зменшення набряків", "label"],
+    ["покращення роботи внутрішніх органів", "description"],
+    ["полегшення менструального болю", "description"],
+  ])(
+    "flags high-risk variant claim %s without Gemini",
+    async (claim, field) => {
+      setEnv({
+        ARTISAN_CABINET_MODE: "closed-beta",
+        AUTO_APPROVE_LISTINGS: "true",
+        GEMINI_API_KEY: "test-key",
+      });
+      const ctx = makeSubmitContext();
+      (ctx.listing as Record<string, unknown>)["price_variants"] = [
+        {
+          label: field === "label" ? claim : "Пресотерапія",
+          description:
+            field === "description" ? claim : "Процедура для догляду.",
+        },
+      ];
+      setupSubmitMocks(ctx.listing);
+
+      await submitListing(ctx.req, ctx.res);
+
+      expect(ctx.getBody().listing.state).toBe("submitted");
+      expect(mocks.checkCompliance).not.toHaveBeenCalled();
+      expect(mocks.decideRun).not.toHaveBeenCalled();
+      expect(ctx.service.createAuditEvents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "auto_moderation_flagged",
+          payload: {
+            reasons: [
+              "Варіант №1 містить медичне твердження; потрібна ручна перевірка.",
+            ],
+            risk_level: "high",
+          },
+        }),
+      );
+      expect(mocks.notifyStaffModerationWarning).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          reasons: [
+            "Варіант №1 містить медичне твердження; потрібна ручна перевірка.",
+          ],
+        }),
+      );
+    },
+  );
+
+  it.each([
+    ["title", "Зменшення набряків під час процедури"],
+    ["description", "Масаж для полегшення менструального болю."],
+  ])(
+    "flags high-risk claims in the main %s before Gemini",
+    async (field, claim) => {
+      setEnv({
+        ARTISAN_CABINET_MODE: "closed-beta",
+        AUTO_APPROVE_LISTINGS: "true",
+        GEMINI_API_KEY: "test-key",
+      });
+      const ctx = makeSubmitContext();
+      if (field === "title") ctx.listing.title = claim;
+      else ctx.listing.description = claim;
+      setupSubmitMocks(ctx.listing);
+
+      await submitListing(ctx.req, ctx.res);
+
+      expect(ctx.getBody().listing.state).toBe("submitted");
+      expect(mocks.checkCompliance).not.toHaveBeenCalled();
+      expect(mocks.decideRun).not.toHaveBeenCalled();
+      expect(mocks.notifyStaffModerationWarning).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          reasons: [
+            "Назва або опис містить медичне твердження; потрібна ручна перевірка.",
+          ],
+        }),
+      );
+    },
+  );
+
+  it("malformed stored variants fail closed and notify staff without Gemini", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    const ctx = makeSubmitContext();
+    (ctx.listing as Record<string, unknown>)["price_variants"] = [
+      { label: 42, price_uah: 100 },
+    ];
+    setupSubmitMocks(ctx.listing);
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(ctx.getBody().listing.state).toBe("submitted");
+    expect(mocks.checkCompliance).not.toHaveBeenCalled();
+    expect(mocks.decideRun).not.toHaveBeenCalled();
+    expect(ctx.service.createAuditEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "auto_moderation_unavailable",
+        payload: { error_code: "auto_approve_invalid_listing" },
+      }),
+    );
+    expect(mocks.notifyStaffModerationWarning).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        reasons: [
+          "Збережені варіанти позиції мають некоректний формат; потрібна ручна перевірка.",
+        ],
+      }),
+    );
+  });
+
+  it("keeps neutral variant descriptions eligible for Gemini moderation", async () => {
+    setEnv({
+      ARTISAN_CABINET_MODE: "closed-beta",
+      AUTO_APPROVE_LISTINGS: "true",
+      GEMINI_API_KEY: "test-key",
+    });
+    const ctx = makeSubmitContext();
+    (ctx.listing as Record<string, unknown>)["price_variants"] = [
+      {
+        label: "Розслаблювальний масаж",
+        description: "Тиха атмосфера та відчуття відпочинку.",
+      },
+    ];
+    setupSubmitMocks(ctx.listing);
+    mocks.checkCompliance.mockResolvedValue({
+      verdict: "ok",
+      risk_level: "none",
+      reasons: [],
+    });
+
+    await submitListing(ctx.req, ctx.res);
+
+    expect(mocks.checkCompliance).toHaveBeenCalledTimes(1);
+    expect(ctx.getBody().listing.state).toBe("approved");
+  });
+
   it("Gemini error: fail-safe stays submitted, warns staff, logs code, writes auto_moderation_unavailable audit", async () => {
     setEnv({
       ARTISAN_CABINET_MODE: "closed-beta",
@@ -481,6 +666,92 @@ describe("vendor listing submit auto-approve", () => {
     expect(ctx.getBody().listing.state).toBe("submitted");
     expect(mocks.notifyListingDecision).not.toHaveBeenCalled();
     expect(mocks.notifyStaffOfSubmission).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("listing compliance guard", () => {
+  it("rejects malformed stored variants without accepting partial data", () => {
+    expect(parseCompliancePriceVariants([{ label: "Діагностика" }, null])).toBe(
+      null,
+    );
+    expect(
+      parseCompliancePriceVariants([{ label: "Діагностика", price_uah: 1 }]),
+    ).toEqual([{ label: "Діагностика" }]);
+  });
+
+  it("accepts the stored-input limits after trimming", () => {
+    const label = `  ${"Л".repeat(60)}  `;
+    const description = ` ${"О".repeat(500)} `;
+    const variants = Array.from({ length: 10 }, () => ({
+      label,
+      description,
+    }));
+
+    expect(parseCompliancePriceVariants(variants)).toEqual(
+      Array.from({ length: 10 }, () => ({
+        label: "Л".repeat(60),
+        description: "О".repeat(500),
+      })),
+    );
+  });
+
+  it.each([
+    [
+      "more than 10 variants",
+      Array.from({ length: 11 }, (_, i) => ({ label: `Варіант ${i}` })),
+    ],
+    ["a label longer than 60 trimmed characters", [{ label: "Л".repeat(61) }]],
+    [
+      "a description longer than 500 trimmed characters",
+      [{ label: "Послуга", description: "О".repeat(501) }],
+    ],
+  ])("rejects stored variants with %s", (_case, variants) => {
+    expect(parseCompliancePriceVariants(variants)).toBeNull();
+  });
+
+  it("treats whitespace-only optional descriptions as empty after trimming", () => {
+    expect(
+      parseCompliancePriceVariants([
+        { label: "  Послуга  ", description: "   " },
+      ]),
+    ).toEqual([{ label: "Послуга" }]);
+  });
+
+  it("recognizes pain relief phrased with біль as well as болю", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Знімає біль",
+        description: "",
+        price_variants: [],
+      }),
+    ).toEqual([
+      "Назва або опис містить медичне твердження; потрібна ручна перевірка.",
+    ]);
+  });
+
+  it("does not flag ordinary Ukrainian words containing the stem ліку", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Облік замовлень",
+        description: "Публікуємо опис майстерні та асортименту.",
+        price_variants: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it("keeps neutral wellness descriptions eligible", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Масаж для відпочинку",
+        description: "Розслаблення та догляд у спокійній атмосфері.",
+        price_variants: [
+          {
+            label: "Ритуал турботи",
+            description: "Приємне відчуття відпочинку та легкості.",
+          },
+        ],
+      }),
+    ).toEqual([]);
   });
 });
 

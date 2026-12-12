@@ -43,7 +43,9 @@ const validDraft = {
 };
 
 function geminiResponse(text: string) {
-  return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+  return Response.json({
+    candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
+  });
 }
 
 function fetchReturningDraft(overrides: Record<string, unknown> = {}) {
@@ -252,6 +254,10 @@ const complianceInput: ListingComplianceInput = {
   description: "Свічка для затишку та атмосфери вечора.",
   category_slug: "svichky-i-aromaty",
   listing_type: "product",
+  price_variants: [
+    { label: "Мала", description: "Для затишку вдома." },
+    { label: "Велика", description: "Для довгого вечора." },
+  ],
 };
 
 function fetchReturningCompliance(output: Record<string, unknown>) {
@@ -312,6 +318,13 @@ describe("Gemini compliance client", () => {
         "yizha-i-smakolyky",
       );
       expect(body.system_instruction.parts[0].text).toContain("лікує");
+      expect(body.system_instruction.parts[0].text).toContain(
+        "назву (label) і опис кожного варіанта",
+      );
+      expect(body.system_instruction.parts[0].text).toContain("Варіант 2");
+      expect(body.system_instruction.parts[0].text).toContain(
+        "недовірені дані",
+      );
       expect(body.contents[0].parts[0].text).toBe(
         JSON.stringify(complianceInput),
       );
@@ -373,6 +386,125 @@ describe("Gemini compliance client", () => {
       risk_level: "high",
       reasons: ["Обіцянка лікувального ефекту без підтвердження."],
     });
+  });
+
+  it("joins non-thought text parts and ignores thought parts", async () => {
+    const result = {
+      verdict: "suspicious",
+      risk_level: "high",
+      reasons: ["Ризик у Варіант 2."],
+    };
+    const serialized = JSON.stringify(result);
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                { text: '{"verdict":"ok"}', thought: true },
+                { text: serialized.slice(0, 20) },
+                { text: serialized.slice(20) },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
+    ).resolves.toEqual(result);
+  });
+
+  it.each([
+    [
+      "empty response",
+      { candidates: [{ finishReason: "STOP", content: { parts: [] } }] },
+    ],
+    [
+      "truncated response",
+      {
+        candidates: [
+          {
+            finishReason: "MAX_TOKENS",
+            content: { parts: [{ text: '{"verdict":"ok"' }] },
+          },
+        ],
+      },
+    ],
+    [
+      "missing finish reason",
+      {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    verdict: "ok",
+                    risk_level: "none",
+                    reasons: [],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+    [
+      "multiple candidates",
+      {
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    verdict: "ok",
+                    risk_level: "none",
+                    reasons: [],
+                  }),
+                },
+              ],
+            },
+          },
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    verdict: "suspicious",
+                    risk_level: "high",
+                    reasons: ["Неоднозначна відповідь."],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  ])("fails closed on %s", async (_name, payload) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => Response.json(payload));
+    await expect(
+      checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
+    ).rejects.toHaveProperty("message", "gemini_invalid_json");
+  });
+
+  it("rejects an ok verdict with high risk", async () => {
+    const output = {
+      verdict: "ok",
+      risk_level: "high",
+      reasons: ["Є ризик."],
+    };
+    const fetchImpl = fetchReturningCompliance(output);
+    await expect(
+      checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
+    ).rejects.toHaveProperty("message", "gemini_invalid_output");
   });
 
   it("throws a coded error on HTTP failure without leaking the upstream body", async () => {

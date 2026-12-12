@@ -22,17 +22,23 @@ import {
   type ListingComplianceResult,
   type GeminiModerationConfig,
 } from "../../../../../../modules/ai-draft/gemini-client.js";
+import {
+  findHighRiskComplianceReasons,
+  parseCompliancePriceVariants,
+} from "../../../../../../modules/ai-draft/listing-compliance-guard.js";
 import type { AuthenticatedReq } from "../../../../../../types/service-types";
 
 const AUTO_APPROVE_RATIONALE =
   "Автоматичне схвалення під час закритої бета (AUTO_APPROVE_LISTINGS)";
 const COMPLIANCE_UNAVAILABLE_REASON =
   "Автоматична перевірка відповідності тимчасово недоступна.";
+const INVALID_VARIANTS_REASON =
+  "Збережені варіанти позиції мають некоректний формат; потрібна ручна перевірка.";
 
 /** Logs our own short error code only; upstream messages may carry secrets. */
 function autoApproveLogCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  return /^gemini_(?:http_\d{3}|timeout|network|invalid_json|invalid_output|unavailable)$/.test(
+  return /^(?:gemini_(?:http_\d{3}|timeout|network|invalid_json|invalid_output|unavailable)|auto_approve_invalid_listing)$/.test(
     message,
   )
     ? message
@@ -133,6 +139,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
 
   const categorySlug =
     result["category_slug"] ?? listingRecord["category_slug"];
+  const priceVariants = parseCompliancePriceVariants(
+    result["price_variants"] ?? listingRecord["price_variants"],
+  );
   const complianceInput = {
     title,
     description: String(
@@ -142,26 +151,44 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     listing_type: String(
       result["listing_type"] ?? listingRecord["listing_type"] ?? "product",
     ),
+    ...(priceVariants ? { price_variants: priceVariants } : {}),
   };
 
   const geminiConfig = readGeminiConfig();
   let compliance: ListingComplianceResult | null;
   let complianceError: unknown;
 
-  if (!geminiConfig) {
+  if (!priceVariants) {
     compliance = null;
-    complianceError = new Error("gemini_unavailable");
+    complianceError = new Error("auto_approve_invalid_listing");
   } else {
-    const { result, lastError } = await runComplianceCheckWithRetry(
-      checkListingComplianceWithGemini,
-      {
-        ...geminiConfig,
-        moderationModel: readGeminiModerationModel(),
-      },
-      complianceInput,
-    );
-    compliance = result;
-    complianceError = lastError;
+    const deterministicReasons = findHighRiskComplianceReasons({
+      title: complianceInput.title,
+      description: complianceInput.description,
+      price_variants: priceVariants,
+    });
+    if (deterministicReasons.length) {
+      compliance = {
+        verdict: "suspicious",
+        risk_level: "high",
+        reasons: deterministicReasons,
+      };
+      complianceError = null;
+    } else if (!geminiConfig) {
+      compliance = null;
+      complianceError = new Error("gemini_unavailable");
+    } else {
+      const { result, lastError } = await runComplianceCheckWithRetry(
+        checkListingComplianceWithGemini,
+        {
+          ...geminiConfig,
+          moderationModel: readGeminiModerationModel(),
+        },
+        complianceInput,
+      );
+      compliance = result;
+      complianceError = lastError;
+    }
   }
 
   if (!compliance || compliance.verdict !== "ok") {
@@ -171,7 +198,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         ? compliance.reasons.length
           ? compliance.reasons
           : ["Автоматична перевірка позначила позицію як підозрілу."]
-        : [COMPLIANCE_UNAVAILABLE_REASON];
+        : autoApproveLogCode(complianceError) === "auto_approve_invalid_listing"
+          ? [INVALID_VARIANTS_REASON]
+          : [COMPLIANCE_UNAVAILABLE_REASON];
 
     if (compliance?.verdict === "suspicious") {
       try {

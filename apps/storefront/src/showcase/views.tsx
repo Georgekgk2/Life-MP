@@ -17,6 +17,12 @@ import {
 import { formatHryvnia } from "@/formatters";
 import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
+import { CatalogSearch } from "./catalog-search";
+import {
+  catalogCategoryHref,
+  catalogReturnHref,
+  normalizeCatalogSearchTerm,
+} from "./catalog-navigation";
 
 import { InquiryForm } from "./inquiry-form";
 import {
@@ -55,7 +61,13 @@ function Unavailable() {
   );
 }
 
-function ListingCard({ listing }: { listing: ShowcaseListing }) {
+function ListingCard({
+  listing,
+  returnTo,
+}: {
+  listing: ShowcaseListing;
+  returnTo?: string | undefined;
+}) {
   const href = listingHref(listing);
   const cover = listing.media[0];
   const formats = formatListingServiceFormats(listing);
@@ -63,7 +75,7 @@ function ListingCard({ listing }: { listing: ShowcaseListing }) {
   return (
     <article className="card product-card">
       <Link
-        href={href}
+        href={returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href}
         className="card__visual card__visual-link"
         tabIndex={-1}
         aria-hidden="true"
@@ -85,7 +97,12 @@ function ListingCard({ listing }: { listing: ShowcaseListing }) {
           {formats ? ` · ${formats}` : ""}
         </p>
         <h3 className="card__title">
-          <Link className="card__title-link" href={href}>
+          <Link
+            className="card__title-link"
+            href={
+              returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href
+            }
+          >
             {listing.title}
           </Link>
         </h3>
@@ -106,17 +123,31 @@ function ListingCard({ listing }: { listing: ShowcaseListing }) {
   );
 }
 
-function ListingGrid({ listings }: { listings: ShowcaseListing[] }) {
+function ListingGrid({
+  listings,
+  returnTo,
+  query,
+}: {
+  listings: ShowcaseListing[];
+  returnTo?: string | undefined;
+  query?: string;
+}) {
   return listings.length > 0 ? (
     <div className="content-grid showcase-grid">
       {listings.map((listing) => (
-        <ListingCard key={listing.id} listing={listing} />
+        <ListingCard key={listing.id} listing={listing} returnTo={returnTo} />
       ))}
     </div>
   ) : (
     <EmptyState
-      title="Тут поки немає позицій"
-      description="Майстри вже готують нові вироби та послуги. Зазирніть трохи згодом."
+      title={
+        query ? "За цим запитом позицій не знайдено" : "Тут поки немає позицій"
+      }
+      description={
+        query
+          ? "Змініть назву або ім’я майстерні, або очистьте пошук."
+          : "Майстри вже готують нові вироби та послуги. Зазирніть трохи згодом."
+      }
     />
   );
 }
@@ -342,7 +373,13 @@ export async function ShowcaseHome() {
   );
 }
 
-export async function ShowcaseCatalog({ category }: { category?: string }) {
+export async function ShowcaseCatalog({
+  category,
+  query = "",
+}: {
+  category?: string;
+  query?: string;
+}) {
   const label = category ? getCategoryLabel(category) : null;
   if (category && !label) notFound();
 
@@ -350,6 +387,14 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
     getShowcaseListings(),
     getDemoProducts(),
   ]);
+  const normalizedQuery = normalizeCatalogSearchTerm(query);
+  const visibleListings = (listings ?? []).filter((listing) => {
+    if (category && listing.category_slug !== category) return false;
+    if (!normalizedQuery) return true;
+    return normalizeCatalogSearchTerm(
+      `${listing.title} ${listing.description} ${listing.artisan.name}`,
+    ).includes(normalizedQuery);
+  });
   const visibleDemoProducts = category
     ? demoProducts.filter(({ categorySlug }) => categorySlug === category)
     : demoProducts;
@@ -370,13 +415,17 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
           <h1>{label ?? "Вироби та послуги майстрів"}</h1>
         </div>
         <BetaNotice />
+        <CatalogSearch
+          query={query}
+          clearHref={category ? `/catalog/${category}` : "/catalog"}
+        />
         {categories.length > 0 ? (
           <nav aria-label="Категорії">
             <ul className="chip-list">
               <li>
                 <Link
                   className="chip"
-                  href="/catalog"
+                  href={catalogCategoryHref(undefined, query)}
                   aria-current={category ? undefined : "page"}
                 >
                   Усі ({listings?.length ?? 0})
@@ -386,7 +435,7 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
                 <li key={value}>
                   <Link
                     className="chip"
-                    href={`/catalog/${value}`}
+                    href={catalogCategoryHref(value, query)}
                     aria-current={category === value ? "page" : undefined}
                   >
                     {name} ({count})
@@ -408,19 +457,17 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
               description="Ці позиції опублікували реальні майстри. Можна надіслати запит напряму."
             />
             <ListingGrid
-              listings={
-                category
-                  ? listings.filter(
-                      ({ category_slug }) => category_slug === category,
-                    )
-                  : listings
-              }
+              listings={visibleListings}
+              query={query}
+              returnTo={catalogCategoryHref(category, query)}
             />
           </>
         ) : (
           <Unavailable />
         )}
-        <DemoProductsSection products={visibleDemoProducts} />
+        {normalizedQuery ? null : (
+          <DemoProductsSection products={visibleDemoProducts} />
+        )}
       </div>
     </section>
   );
@@ -429,9 +476,11 @@ export async function ShowcaseCatalog({ category }: { category?: string }) {
 export async function ShowcaseListingView({
   category,
   id,
+  returnTo,
 }: {
   category: string;
   id: string;
+  returnTo?: string | undefined;
 }) {
   const listings = await getShowcaseListings();
   if (!listings) {
@@ -460,8 +509,14 @@ export async function ShowcaseListingView({
     <article className="page-section page-section--spacious">
       <div className="page-shell">
         <p>
-          <Link className="text-link" href={`/catalog/${category}`}>
-            ← {getCategoryLabel(category)}
+          <Link
+            className="text-link"
+            href={catalogReturnHref(returnTo, category)}
+          >
+            ←{" "}
+            {returnTo?.includes("?q=")
+              ? "До результатів пошуку"
+              : getCategoryLabel(category)}
           </Link>
         </p>
         <div className="product-detail-layout">

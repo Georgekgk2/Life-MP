@@ -26,6 +26,7 @@ import {
   teamListingStateLabels,
   type TeamListing,
   type TeamListingFilterState,
+  type TeamListingModerationResult,
   type TeamListingTargetState,
 } from "@/schema/team-portal";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
@@ -60,7 +61,7 @@ const ACTIONS: Record<
   approved: {
     label: "Схвалити",
     className: "button--primary",
-    done: "схвалено. Вона ще не опублікована",
+    done: "схвалено. Перевірте, чи позиція видима на вітрині",
     question: "Схвалити позицію?",
     confirm: "Так, схвалити",
   },
@@ -97,13 +98,18 @@ export function TeamListingsPanel({
   );
   const list = useTeamList(loadPage, onUnauthorized);
 
-  const decision = useTeamDecision<TeamListing, TeamListingTargetState>({
+  const decision = useTeamDecision<
+    TeamListing,
+    TeamListingTargetState,
+    TeamListingModerationResult
+  >({
     submit: (listing, target, rationale) =>
       moderateTeamListing(listing.id, {
         target_state: target,
+        expected_updated_at: listing.updated_at,
         ...(rationale ? { rationale } : {}),
       }),
-    onDone: (listing, target, rationale, notification) => {
+    onDone: async (listing, target, _rationale, result) => {
       // Rejected listings leave the queue entirely, including the "all" view.
       const staysVisible =
         target === filter || (filter === "all" && target !== "rejected");
@@ -112,15 +118,12 @@ export function TeamListingsPanel({
         staysVisible
           ? {
               ...listing,
-              state: target,
-              latest_decision: {
-                to_state: target,
-                rationale: rationale || null,
-                created_at: new Date().toISOString(),
-              },
+              state: result.listing.state,
+              updated_at: result.listing.updated_at,
             }
           : null,
       );
+      await list.reload();
       onChanged();
 
       const done = `Позицію «${listing.title}» ${ACTIONS[target].done}.`;
@@ -130,7 +133,7 @@ export function TeamListingsPanel({
           text: `${done} Вона у фільтрі «На розгляді».`,
         };
       }
-      return notification === "queued"
+      return result.notification === "queued"
         ? {
             tone: "success",
             text: `${done} Лист майстру поставлено в чергу на надсилання.`,
@@ -362,6 +365,28 @@ function ListingCard({
             <p className="team-card__text">
               {listing.latest_decision.rationale}
             </p>
+          ) : null}
+          {(listing.decision_history?.length ?? 0) > 1 ? (
+            <details className="team-decision-history">
+              <summary>
+                Історія рішень ({listing.decision_history?.length})
+              </summary>
+              <ol>
+                {listing.decision_history?.map((entry, index) => (
+                  <li key={`${entry.created_at}-${index}`}>
+                    <strong>
+                      {teamListingStateLabels[entry.to_state] ?? entry.to_state}
+                    </strong>
+                    {entry.created_at
+                      ? ` · ${formatTeamDate(entry.created_at)}`
+                      : ""}
+                    {entry.rationale ? (
+                      <p className="team-card__text">{entry.rationale}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </details>
           ) : null}
         </div>
       ) : null}

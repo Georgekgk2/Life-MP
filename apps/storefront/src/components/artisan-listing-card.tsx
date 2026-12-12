@@ -301,7 +301,7 @@ export function ArtisanListingCard({
           {!editable && !submittable ? (
             <span className="artisan-cabinet__readonly">
               {listing.state === "submitted" || listing.state === "under_review"
-                ? "Очікує рішення модератора"
+                ? "Позицію передано команді на перевірку. Повторно надсилати не потрібно."
                 : "Редагування недоступне для цього статусу"}
             </span>
           ) : null}

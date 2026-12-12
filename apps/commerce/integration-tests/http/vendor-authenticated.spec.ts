@@ -38,10 +38,8 @@ medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
     let vendorA: VendorRecord;
     let vendorB: VendorRecord;
-    let listingA: ListingRecord;
     let listingB: ListingRecord;
     let vendorAToken = "";
-    let vendorBToken = "";
 
     const authHeaders = (token: string) => ({
       Authorization: `Bearer ${token}`,
@@ -85,15 +83,11 @@ medusaIntegrationTestRunner({
         handle: "polissia-craft",
       });
 
-      [listingA] = await marketplaceService.listCatalogListings({
-        vendor_id: vendorA.id,
-      });
       [listingB] = await marketplaceService.listCatalogListings({
         vendor_id: vendorB.id,
       });
 
       vendorAToken = createVendorToken("auth_identity_vendor_a_owner");
-      vendorBToken = createVendorToken("auth_identity_vendor_b_owner");
     });
 
     describe("Authenticated vendor tenant isolation", () => {
@@ -165,6 +159,13 @@ medusaIntegrationTestRunner({
           vendor_id: vendorA.id,
           state: "submitted",
         });
+
+        const deleteResponse = await api.delete(
+          `/vendor/marketplace/listings/${created.id}`,
+          { headers: authHeaders(vendorAToken) },
+        );
+        expect(deleteResponse.status).toBe(200);
+        expect(deleteResponse.data).toEqual({ deleted: true, id: created.id });
       });
 
       it("does not accept a client-supplied vendor identity during creation", async () => {

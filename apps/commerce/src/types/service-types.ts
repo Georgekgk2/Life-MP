@@ -56,6 +56,31 @@ export type ProductReviewModerationResult =
       decision: Record<string, unknown>;
     };
 
+export type CatalogListingDecisionInput = {
+  listingId: string;
+  reviewerId: string;
+  reviewerRole: "platform_admin" | "compliance_reviewer";
+  targetState: import("../modules/marketplace/constants.js").ListingState;
+  rationale?: string;
+  expectedUpdatedAt?: string;
+  expectedState?: string;
+};
+
+export type VendorCatalogListingUpdateInput = {
+  listingId: string;
+  vendorId: string;
+  expectedUpdatedAt: string;
+  updates: Record<string, unknown>;
+  actorId: string;
+};
+
+export type VendorCatalogListingArchiveInput = {
+  listingId: string;
+  vendorId: string;
+  expectedUpdatedAt: string;
+  actorId: string;
+};
+
 export type ArtisanApplicationWithConsentInput = {
   name: string;
   workshopName: string;
@@ -119,6 +144,21 @@ export type MarketplaceServiceType = {
     input: ProductReviewModerationInput,
     sharedContext?: unknown,
   ) => Promise<ProductReviewModerationResult>;
+  updateVendorCatalogListing: (
+    input: VendorCatalogListingUpdateInput,
+  ) => Promise<Record<string, unknown>>;
+  archiveVendorCatalogListing: (
+    input: VendorCatalogListingArchiveInput,
+  ) => Promise<void>;
+  submitCatalogListing: (input: {
+    listingId: string;
+    vendorId: string;
+    actorId: string;
+  }) => Promise<Record<string, unknown>>;
+  decideCatalogListing: (input: CatalogListingDecisionInput) => Promise<{
+    listing: Record<string, unknown>;
+    decision: Record<string, unknown>;
+  }>;
   createSyntheticOrder: (
     input: SyntheticOrderCreateInput,
     sharedContext?: unknown,

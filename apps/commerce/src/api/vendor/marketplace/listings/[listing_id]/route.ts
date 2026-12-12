@@ -81,38 +81,26 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
     MARKETPLACE_MODULE,
   ) as MarketplaceServiceType;
 
-  const updateData: Record<string, unknown> = {
-    ...parseResult.data,
-    id: listing.id,
-  };
-
-  const wasApprovedOrPublished =
-    listing.state === "approved" || listing.state === "published";
-
-  if (wasApprovedOrPublished) {
-    updateData["state"] = "draft";
-    updateData["submitted_at"] = null;
-    updateData["published_at"] = null;
+  const updatedAt = (listing as unknown as Record<string, unknown>)[
+    "updated_at"
+  ];
+  if (!updatedAt) {
+    throw new MedusaError(
+      MedusaError.Types.CONFLICT,
+      "Не вдалося перевірити версію позиції. Оновіть сторінку.",
+    );
   }
-
-  const updatedListing =
-    await marketplaceService.updateCatalogListings(updateData);
-
-  if (wasApprovedOrPublished) {
-    await marketplaceService.createAuditEvents({
-      actor_id:
-        reqWithAuth.auth_context?.actor_id ||
-        reqWithAuth.auth_context?.auth_identity_id,
-      actor_type: "vendor_member",
-      action: "vendor_listing_edited_from_approved",
-      tenant_id: membership.vendor_id,
-      listing_id: listing.id,
-      payload: {
-        from_state: listing.state,
-        to_state: "draft",
-      },
-    });
-  }
+  const updatedListing = await marketplaceService.updateVendorCatalogListing({
+    listingId: listing.id,
+    vendorId: membership.vendor_id,
+    expectedUpdatedAt:
+      updatedAt instanceof Date ? updatedAt.toISOString() : String(updatedAt),
+    updates: parseResult.data,
+    actorId:
+      reqWithAuth.auth_context?.actor_id ||
+      reqWithAuth.auth_context?.auth_identity_id ||
+      "",
+  });
 
   const [presentedListing] = await presentListings(
     [updatedListing],
@@ -135,44 +123,27 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
     req.scope,
   );
 
-  const allowedDeleteStates = new Set([
-    "draft",
-    "changes_requested",
-    "submitted",
-    "approved",
-    "rejected",
-  ]);
-
-  if (!allowedDeleteStates.has(listing.state as string)) {
-    throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
-      "Неможливо видалити позицію в цьому статусі.",
-    );
-  }
-
   const marketplaceService = req.scope.resolve(
     MARKETPLACE_MODULE,
   ) as MarketplaceServiceType;
-
-  await marketplaceService.updateCatalogListings({
-    id: listing.id,
-    state: "archived",
-  });
-
-  await marketplaceService.softDeleteCatalogListings([listing.id]);
-
-  await marketplaceService.createAuditEvents({
-    actor_id:
+  const updatedAt = (listing as unknown as Record<string, unknown>)[
+    "updated_at"
+  ];
+  if (!updatedAt) {
+    throw new MedusaError(
+      MedusaError.Types.CONFLICT,
+      "Не вдалося перевірити версію позиції. Оновіть сторінку.",
+    );
+  }
+  await marketplaceService.archiveVendorCatalogListing({
+    listingId: listing.id,
+    vendorId: membership.vendor_id,
+    expectedUpdatedAt:
+      updatedAt instanceof Date ? updatedAt.toISOString() : String(updatedAt),
+    actorId:
       reqWithAuth.auth_context?.actor_id ||
-      reqWithAuth.auth_context?.auth_identity_id,
-    actor_type: "vendor_member",
-    action: "vendor_listing_archived",
-    tenant_id: membership.vendor_id,
-    listing_id: listing.id,
-    payload: {
-      from_state: listing.state,
-      to_state: "archived",
-    },
+      reqWithAuth.auth_context?.auth_identity_id ||
+      "",
   });
 
   res.status(200).json({ deleted: true, id: listing.id });

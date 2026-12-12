@@ -90,6 +90,7 @@ export const teamListingModerationSchema = z
       "rejected",
     ]),
     rationale: z.string().trim().max(RATIONALE_MAX).optional(),
+    expected_updated_at: z.string().datetime(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -153,6 +154,7 @@ export type TeamMedia = z.infer<typeof teamMediaSchema>;
 export const teamListingSchema = z
   .object({
     id: z.string().min(1),
+    updated_at: z.string().datetime(),
     title: text,
     description: text,
     listing_type: z.enum(["product", "service"]).catch("product"),
@@ -172,6 +174,16 @@ export const teamListingSchema = z
       })
       .nullable()
       .catch(null),
+    decision_history: z
+      .array(
+        z.object({
+          to_state: text,
+          rationale: nullableText,
+          created_at: nullableText,
+        }),
+      )
+      .optional()
+      .catch([]),
   })
   .transform((listing) => ({
     ...listing,
@@ -194,9 +206,20 @@ export const teamListingsResponseSchema = z.object({
 export const teamDecisionResponseSchema = z.object({
   notification: z.enum(["queued", "skipped"]).catch("skipped"),
 });
+export const teamListingModerationResponseSchema =
+  teamDecisionResponseSchema.extend({
+    listing: z.object({
+      id: z.string().min(1),
+      state: text,
+      updated_at: z.string().datetime(),
+    }),
+  });
 export type TeamNotification = z.infer<
   typeof teamDecisionResponseSchema
 >["notification"];
+export type TeamListingModerationResult = z.infer<
+  typeof teamListingModerationResponseSchema
+>;
 
 // ---------------------------------------------------------------------------
 // Labels and available actions

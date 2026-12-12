@@ -134,7 +134,7 @@ export async function generateListingDraftWithGemini(
   fetchImpl: typeof fetch = fetch,
 ): Promise<AiDraftResult> {
   const { images, ...context } = input;
-  const signal = AbortSignal.timeout(15_000);
+  const signal = AbortSignal.timeout(config.timeoutMs ?? 90_000);
   let response: Response;
   try {
     response = await fetchImpl(
@@ -187,15 +187,49 @@ export async function generateListingDraftWithGemini(
   let output: unknown;
   try {
     const payload = (await response.json()) as {
-      candidates?: { content?: { parts?: { text?: unknown }[] } }[];
+      candidates?: {
+        finishReason?: unknown;
+        content?: { parts?: { text?: unknown; thought?: unknown }[] };
+      }[];
     } | null;
-    const text = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (typeof text !== "string") throw new Error();
-    output = JSON.parse(text);
+    if (payload?.candidates?.length !== 1) {
+      throw new Error("gemini_incomplete");
+    }
+    const candidate = payload.candidates[0];
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      throw new Error("gemini_max_tokens");
+    }
+    if (
+      ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(
+        String(candidate?.finishReason),
+      )
+    ) {
+      throw new Error("gemini_blocked");
+    }
+    if (candidate?.finishReason !== "STOP") {
+      throw new Error("gemini_incomplete");
+    }
+    const text = candidate.content?.parts
+      ?.filter((part) => part.thought !== true && typeof part.text === "string")
+      .map((part) => part.text as string)
+      .join("");
+    if (!text?.trim()) throw new Error("gemini_incomplete");
+    try {
+      output = JSON.parse(text);
+    } catch {
+      throw new Error("gemini_invalid_json");
+    }
   } catch (error) {
-    // eslint-disable-next-line preserve-caught-error -- Parse errors may quote the upstream body.
+    // eslint-disable-next-line preserve-caught-error -- Never expose provider response content.
     throw new Error(
-      requestTimedOut(error, signal) ? "gemini_timeout" : "gemini_invalid_json",
+      requestTimedOut(error, signal)
+        ? "gemini_timeout"
+        : error instanceof Error &&
+            /^gemini_(?:incomplete|max_tokens|blocked|invalid_json)$/.test(
+              error.message,
+            )
+          ? error.message
+          : "gemini_invalid_json",
     );
   }
 
@@ -282,7 +316,7 @@ export async function checkListingComplianceWithGemini(
         GEMINI_MODERATION_MODEL: config.moderationModel,
       })
     : readGeminiModerationModel();
-  const signal = AbortSignal.timeout(15_000);
+  const signal = AbortSignal.timeout(config.timeoutMs ?? 90_000);
   let response: Response;
   try {
     response = await fetchImpl(
@@ -336,19 +370,44 @@ export async function checkListingComplianceWithGemini(
         content?: { parts?: { text?: unknown; thought?: unknown }[] };
       }[];
     } | null;
-    if (payload?.candidates?.length !== 1) throw new Error();
+    if (payload?.candidates?.length !== 1) {
+      throw new Error("gemini_incomplete");
+    }
     const candidate = payload.candidates[0];
-    if (candidate?.finishReason !== "STOP") throw new Error();
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      throw new Error("gemini_max_tokens");
+    }
+    if (
+      ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(
+        String(candidate?.finishReason),
+      )
+    ) {
+      throw new Error("gemini_blocked");
+    }
+    if (candidate?.finishReason !== "STOP") {
+      throw new Error("gemini_incomplete");
+    }
     const text = candidate.content?.parts
       ?.filter((part) => part.thought !== true && typeof part.text === "string")
       .map((part) => part.text as string)
       .join("");
-    if (!text?.trim()) throw new Error();
-    output = JSON.parse(text);
+    if (!text?.trim()) throw new Error("gemini_incomplete");
+    try {
+      output = JSON.parse(text);
+    } catch {
+      throw new Error("gemini_invalid_json");
+    }
   } catch (error) {
-    // eslint-disable-next-line preserve-caught-error -- Parse errors may quote the upstream body.
+    // eslint-disable-next-line preserve-caught-error -- Never expose provider response content.
     throw new Error(
-      requestTimedOut(error, signal) ? "gemini_timeout" : "gemini_invalid_json",
+      requestTimedOut(error, signal)
+        ? "gemini_timeout"
+        : error instanceof Error &&
+            /^gemini_(?:incomplete|max_tokens|blocked|invalid_json)$/.test(
+              error.message,
+            )
+          ? error.message
+          : "gemini_invalid_json",
     );
   }
 

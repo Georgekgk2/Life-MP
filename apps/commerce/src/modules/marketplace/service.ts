@@ -13,6 +13,9 @@ import type {
   ListingMediaDetachInput,
   ProductReviewModerationInput,
   ProductReviewModerationResult,
+  CatalogListingDecisionInput,
+  VendorCatalogListingArchiveInput,
+  VendorCatalogListingUpdateInput,
   VendorAccountRegistrationInput,
   VendorAccountRegistrationResult,
 } from "../../types/service-types.js";
@@ -357,6 +360,350 @@ class MarketplaceModuleService extends MedusaService({
       },
       decision,
     };
+  }
+
+  @InjectManager()
+  async updateVendorCatalogListing(
+    input: VendorCatalogListingUpdateInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.updateVendorCatalogListing_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async updateVendorCatalogListing_(
+    input: VendorCatalogListingUpdateInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Редагування позиції потребує транзакції.");
+    const [listing] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId, input.vendorId],
+    );
+    if (!listing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Позицію не знайдено.",
+      );
+    }
+    const rawUpdatedAt = listing["updated_at"];
+    const actualUpdatedAt =
+      rawUpdatedAt instanceof Date
+        ? rawUpdatedAt.getTime()
+        : new Date(String(rawUpdatedAt)).getTime();
+    const expectedUpdatedAt = new Date(input.expectedUpdatedAt).getTime();
+    if (
+      !Number.isFinite(expectedUpdatedAt) ||
+      actualUpdatedAt !== expectedUpdatedAt
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Позицію змінено паралельно. Оновіть сторінку та повторіть дію.",
+      );
+    }
+    const state = String(listing["state"]);
+    if (!["draft", "changes_requested", "approved"].includes(state)) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "Неможливо редагувати позицію під час перевірки.",
+      );
+    }
+    const data: Record<string, unknown> = {
+      ...input.updates,
+      id: input.listingId,
+    };
+    if (state === "approved") {
+      data["state"] = "draft";
+      data["submitted_at"] = null;
+      data["published_at"] = null;
+    }
+    const updated = await this.updateCatalogListings(data, sharedContext);
+    if (state === "approved") {
+      await this.createAuditEvents(
+        {
+          actor_id: input.actorId,
+          actor_type: "vendor_member",
+          action: "vendor_listing_edited_from_approved",
+          tenant_id: input.vendorId,
+          listing_id: input.listingId,
+          payload: { from_state: state, to_state: "draft" },
+        },
+        sharedContext,
+      );
+    }
+    await manager.flush();
+    const [persisted] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "deleted_at" IS NULL',
+      [input.listingId],
+    );
+    return persisted ?? updated;
+  }
+
+  @InjectManager()
+  async archiveVendorCatalogListing(
+    input: VendorCatalogListingArchiveInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<void> {
+    await this.archiveVendorCatalogListing_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async archiveVendorCatalogListing_(
+    input: VendorCatalogListingArchiveInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<void> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Архівація позиції потребує транзакції.");
+    const [listing] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId, input.vendorId],
+    );
+    if (!listing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Позицію не знайдено.",
+      );
+    }
+    const rawUpdatedAt = listing["updated_at"];
+    const actualUpdatedAt =
+      rawUpdatedAt instanceof Date
+        ? rawUpdatedAt.getTime()
+        : new Date(String(rawUpdatedAt)).getTime();
+    const expectedUpdatedAt = new Date(input.expectedUpdatedAt).getTime();
+    if (
+      !Number.isFinite(expectedUpdatedAt) ||
+      actualUpdatedAt !== expectedUpdatedAt
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Позицію змінено паралельно. Оновіть сторінку та повторіть дію.",
+      );
+    }
+    const previousState = String(listing["state"]);
+    if (
+      ![
+        "draft",
+        "changes_requested",
+        "submitted",
+        "approved",
+        "rejected",
+      ].includes(previousState)
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "Неможливо видалити позицію в цьому статусі.",
+      );
+    }
+
+    await this.updateCatalogListings(
+      { id: input.listingId, state: "archived" },
+      sharedContext,
+    );
+    await manager.flush();
+    await this.softDeleteCatalogListings(
+      [input.listingId],
+      undefined,
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "vendor_listing_archived",
+        tenant_id: input.vendorId,
+        listing_id: input.listingId,
+        payload: { from_state: previousState, to_state: "archived" },
+      },
+      sharedContext,
+    );
+  }
+
+  @InjectManager()
+  async submitCatalogListing(
+    input: { listingId: string; vendorId: string; actorId: string },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.submitCatalogListing_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async submitCatalogListing_(
+    input: { listingId: string; vendorId: string; actorId: string },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Подання позиції потребує транзакції.");
+    const [listing] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId, input.vendorId],
+    );
+    if (!listing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Позицію не знайдено для цієї майстерні.",
+      );
+    }
+    const previousState = String(listing["state"]);
+    if (!["draft", "changes_requested"].includes(previousState)) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "Позицію у статусі " + previousState + " не можна подати на перевірку.",
+      );
+    }
+    const updated = await this.updateCatalogListings(
+      {
+        id: input.listingId,
+        state: "submitted",
+        submitted_at: new Date(),
+      },
+      sharedContext,
+    );
+    await manager.flush();
+    const [persisted] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "deleted_at" IS NULL',
+      [input.listingId],
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "submit_catalog_listing",
+        tenant_id: input.vendorId,
+        listing_id: input.listingId,
+        payload: { from_state: previousState, to_state: "submitted" },
+      },
+      sharedContext,
+    );
+    return persisted ?? updated;
+  }
+
+  @InjectManager()
+  async decideCatalogListing(
+    input: CatalogListingDecisionInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    listing: Record<string, unknown>;
+    decision: Record<string, unknown>;
+  }> {
+    return await this.decideCatalogListing_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async decideCatalogListing_(
+    input: CatalogListingDecisionInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    listing: Record<string, unknown>;
+    decision: Record<string, unknown>;
+  }> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Рішення модерації потребує транзакції.");
+    const [listing] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId],
+    );
+    if (!listing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Позицію не знайдено.",
+      );
+    }
+    const currentState = String(listing["state"]);
+    if (input.expectedState && currentState !== input.expectedState) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Статус позиції змінився. Оновіть чергу модерації.",
+      );
+    }
+    if (input.expectedState && !input.expectedUpdatedAt) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Не вдалося підтвердити версію позиції для рішення.",
+      );
+    }
+    if (input.expectedUpdatedAt) {
+      const rawUpdatedAt = listing["updated_at"];
+      const actualUpdatedAt =
+        rawUpdatedAt instanceof Date
+          ? rawUpdatedAt.getTime()
+          : new Date(String(rawUpdatedAt)).getTime();
+      const expectedUpdatedAt = new Date(input.expectedUpdatedAt).getTime();
+      if (
+        !Number.isFinite(expectedUpdatedAt) ||
+        actualUpdatedAt !== expectedUpdatedAt
+      ) {
+        throw new MedusaError(
+          MedusaError.Types.CONFLICT,
+          "Версія позиції змінилася. Перевірте її повторно.",
+        );
+      }
+    }
+    const transitions: Record<string, string[]> = {
+      submitted: ["under_review", "changes_requested", "approved", "rejected"],
+      under_review: ["changes_requested", "approved", "rejected"],
+      approved: ["published", "rejected"],
+    };
+    if (!(transitions[currentState] || []).includes(input.targetState)) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Позицію вже змінили. Оновіть чергу модерації.",
+      );
+    }
+    if (
+      input.targetState === "published" &&
+      input.reviewerRole !== "compliance_reviewer"
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "Лише фахівець із відповідності може опублікувати позицію.",
+      );
+    }
+    const updateData: Record<string, unknown> = {
+      id: input.listingId,
+      state: input.targetState,
+    };
+    if (input.targetState === "published") {
+      updateData["published_at"] = new Date();
+      updateData["visibility"] = "local_demo";
+      updateData["synthetic"] = true;
+    }
+    const updated = await this.updateCatalogListings(updateData, sharedContext);
+    await manager.flush();
+    const [persisted] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "deleted_at" IS NULL',
+      [input.listingId],
+    );
+    const rationale = input.rationale || null;
+    const decision = await this.createModerationDecisions(
+      {
+        listing_id: input.listingId,
+        reviewer_id: input.reviewerId,
+        from_state: currentState,
+        to_state: input.targetState,
+        rationale,
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.reviewerId,
+        actor_type: "staff_user",
+        action: "moderation_decision_" + input.targetState,
+        tenant_id:
+          typeof listing["vendor_id"] === "string"
+            ? listing["vendor_id"]
+            : null,
+        listing_id: input.listingId,
+        payload: {
+          from_state: currentState,
+          to_state: input.targetState,
+          rationale,
+        },
+      },
+      sharedContext,
+    );
+    return { listing: persisted ?? updated, decision };
   }
 
   @InjectManager()

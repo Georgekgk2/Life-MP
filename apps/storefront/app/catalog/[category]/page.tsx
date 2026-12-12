@@ -53,9 +53,17 @@ export async function generateMetadata({
   };
 }
 
-export default async function CategoryPage({ params }: CategoryPageProps) {
+export default async function CategoryPage({
+  params,
+  searchParams,
+}: CategoryPageProps & {
+  searchParams?: Promise<{ q?: string }>;
+}) {
   const { category: categorySlug } = await params;
-  if (isShowcaseEnabled()) return <ShowcaseCatalog category={categorySlug} />;
+  const { q = "" } = (await searchParams) ?? {};
+  if (isShowcaseEnabled()) {
+    return <ShowcaseCatalog category={categorySlug} query={q} />;
+  }
 
   const catalogResult = await getCatalogSnapshot();
 

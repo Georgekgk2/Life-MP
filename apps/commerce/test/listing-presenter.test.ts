@@ -155,6 +155,40 @@ describe("presentListings", () => {
     expect(json).not.toContain("reviewer_id");
   });
 
+  it("includes a sanitized decision history only when an admin opts in", async () => {
+    const service = {
+      listListingMedias: async () => [],
+      listModerationDecisions: async () => [
+        decisionRow("listing-1", "approved"),
+        {
+          ...decisionRow("listing-1", "changes_requested"),
+          rationale: "Додайте фото",
+        },
+      ],
+    };
+    const listing = [{ id: "listing-1", title: "Глечик" }];
+
+    const [adminListing] = await presentListings(listing, service, {
+      includeDecisionHistory: true,
+    });
+    const [vendorListing] = await presentListings(listing, service);
+
+    expect(adminListing?.["decision_history"]).toEqual([
+      {
+        to_state: "approved",
+        rationale: "Додайте фото",
+        created_at: "2026-12-11T00:00:00.000Z",
+      },
+      {
+        to_state: "changes_requested",
+        rationale: "Додайте фото",
+        created_at: "2026-12-11T00:00:00.000Z",
+      },
+    ]);
+    expect(JSON.stringify(adminListing)).not.toContain("reviewer_id");
+    expect(vendorListing).not.toHaveProperty("decision_history");
+  });
+
   it("skips the database for an empty list", async () => {
     const service = {
       listListingMedias: vi.fn(),

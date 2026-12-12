@@ -2218,6 +2218,17 @@ export function ArtisanCabinetDashboard() {
                         : `Стартова ціна: від ${formatHryvnia(startingPrice)}`}
                     </p>
                   ) : null}
+                  {listingForm.priceVariants.some(({ description }) =>
+                    /додатков(?:а|ий|е|і)?\s+(?:опц|послуг|скраб)/iu.test(
+                      description,
+                    ),
+                  ) ? (
+                    <p className="notice notice--warning" role="status">
+                      Перевірте, чи серед варіантів вказана основна послуга.
+                      Стартову ціну вітрина бере з найдешевшого варіанта, навіть
+                      якщо його описано як додаткову опцію.
+                    </p>
+                  ) : null}
                 </div>
 
                 {!hasVariants ? (

@@ -5,6 +5,7 @@ import {
   teamApplicationsResponseSchema,
   teamDecisionResponseSchema,
   teamListingsResponseSchema,
+  teamListingModerationResponseSchema,
   teamMeSchema,
   type TeamApplication,
   type TeamApplicationReviewInput,
@@ -12,6 +13,7 @@ import {
   type TeamListing,
   type TeamListingFilterState,
   type TeamListingModerationInput,
+  type TeamListingModerationResult,
   type TeamLoginInput,
   type TeamMe,
   type TeamNotification,
@@ -170,13 +172,12 @@ export async function reviewTeamApplication(
 export async function moderateTeamListing(
   id: string,
   input: TeamListingModerationInput,
-): Promise<TeamNotification> {
-  const data = await teamRequest(
+): Promise<TeamListingModerationResult> {
+  return teamRequest(
     `/listings/${encodeURIComponent(id)}/moderation`,
-    teamDecisionResponseSchema,
+    teamListingModerationResponseSchema,
     { method: "POST", body: input },
   );
-  return data.notification;
 }
 
 export function teamPhotoUrl(listingId: string, mediaId: string): string {

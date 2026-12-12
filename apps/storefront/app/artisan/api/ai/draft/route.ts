@@ -10,7 +10,7 @@ import {
 
 const MAX_MULTIPART_BYTES = 3 * 8 * 1024 * 1024 + 128 * 1024;
 const MAX_JSON_BYTES = 64 * 1024;
-const UPSTREAM_TIMEOUT_MS = 20_000;
+const UPSTREAM_TIMEOUT_MS = 105_000;
 
 function errorResponse(status: number, code: string, message: string) {
   return NextResponse.json({ code, message }, { status });

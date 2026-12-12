@@ -5,6 +5,43 @@ const DEMO_URL = "http://127.0.0.1:3100";
 test.use({ baseURL: "http://127.0.0.1:3101" });
 
 test.describe("public showcase", () => {
+  test("searches real listings and preserves a root/category query on return", async ({
+    page,
+  }) => {
+    await page.goto("/catalog");
+    await page.getByLabel("Пошук у каталозі").fill("чашка");
+    await page.getByRole("button", { name: "Знайти" }).click();
+    await expect(page).toHaveURL(
+      /\/catalog\?q=%D1%87%D0%B0%D1%88%D0%BA%D0%B0$/,
+    );
+    await expect(
+      page.getByRole("heading", { name: "Глиняна чашка" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("main article:not([data-demo-product])"),
+    ).toHaveCount(1);
+
+    await page.getByRole("link", { name: "Глиняна чашка" }).click();
+    await expect(page).toHaveURL(/\?from=%2Fcatalog%3Fq%3D/);
+    await page.getByRole("link", { name: "До результатів пошуку" }).click();
+    await expect(page).toHaveURL(
+      /\/catalog\?q=%D1%87%D0%B0%D1%88%D0%BA%D0%B0$/,
+    );
+
+    await page.getByRole("link", { name: "Кераміка та посуд (1)" }).click();
+    await expect(page).toHaveURL(/\/catalog\/keramika-i-posud\?q=/);
+    await page.getByRole("link", { name: "Глиняна чашка" }).click();
+    await page.getByRole("link", { name: "До результатів пошуку" }).click();
+    await expect(page).toHaveURL(/\/catalog\/keramika-i-posud\?q=/);
+
+    await page.getByLabel("Пошук у каталозі").fill("немає-такої-позиції");
+    await page.getByRole("button", { name: "Знайти" }).click();
+    await expect(
+      page.getByRole("heading", { name: "За цим запитом позицій не знайдено" }),
+    ).toBeVisible();
+    await expect(page.locator("[data-demo-products]")).toHaveCount(0);
+  });
+
   test("shows real listings first and keeps labeled demo examples", async ({
     page,
   }) => {

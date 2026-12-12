@@ -13,6 +13,7 @@ export type PublicListingDecision = {
 export type PresentedListing = Record<string, unknown> & {
   media: PublicListingMedia[];
   latest_decision: PublicListingDecision | null;
+  decision_history?: PublicListingDecision[];
 };
 
 /**
@@ -62,6 +63,7 @@ export async function presentListings(
     MarketplaceServiceType,
     "listListingMedias" | "listModerationDecisions"
   >,
+  options: { includeDecisionHistory?: boolean } = {},
 ): Promise<PresentedListing[]> {
   if (listings.length === 0) return [];
 
@@ -104,6 +106,17 @@ export async function presentListings(
       ...serializeListingFields(publicListing),
       media: mediaByListing.get(listingId) ?? [],
       latest_decision: decisionByListing.get(listingId) ?? null,
+      ...(options.includeDecisionHistory
+        ? {
+            decision_history: decisionRows
+              .filter((row) => row["listing_id"] === listingId)
+              .map((row) => ({
+                to_state: row["to_state"] as string,
+                rationale: (row["rationale"] as string | null) ?? null,
+                created_at: row["created_at"] as string | Date,
+              })),
+          }
+        : {}),
     };
   });
 }

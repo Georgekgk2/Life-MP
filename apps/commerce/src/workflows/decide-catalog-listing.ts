@@ -16,6 +16,8 @@ export type DecideCatalogListingInput = {
   reviewerRole: "platform_admin" | "compliance_reviewer";
   targetState: ListingState;
   rationale?: string | undefined;
+  expectedUpdatedAt?: string;
+  expectedState?: string;
 };
 
 export const decideCatalogListingStep = createStep(
@@ -31,80 +33,8 @@ export const decideCatalogListingStep = createStep(
     const marketplaceService = container.resolve(
       MARKETPLACE_MODULE,
     ) as MarketplaceServiceType;
-    const listing = await marketplaceService.retrieveCatalogListing(
-      input.listingId,
-    );
-
-    if (!listing) {
-      throw new MedusaError(
-        MedusaError.Types.NOT_FOUND,
-        `Listing ${input.listingId} not found.`,
-      );
-    }
-
-    const currentState = listing["state"] as string;
-    const vendorId = listing["vendor_id"] as string;
-
-    const validTransitions: Record<string, ListingState[]> = {
-      submitted: ["under_review", "changes_requested", "approved", "rejected"],
-      under_review: ["changes_requested", "approved", "rejected"],
-      approved: ["published", "rejected"],
-    };
-
-    const allowed = validTransitions[currentState] || [];
-    if (!allowed.includes(input.targetState)) {
-      throw new MedusaError(
-        MedusaError.Types.NOT_ALLOWED,
-        `Cannot transition listing from state '${currentState}' to '${input.targetState}'.`,
-      );
-    }
-
-    if (
-      input.targetState === "published" &&
-      input.reviewerRole !== "compliance_reviewer"
-    ) {
-      throw new MedusaError(
-        MedusaError.Types.NOT_ALLOWED,
-        "Only compliance_reviewer role may transition a listing to 'published'.",
-      );
-    }
-
-    const updateData: Record<string, unknown> = {
-      id: listing["id"],
-      state: input.targetState,
-    };
-
-    if (input.targetState === "published") {
-      updateData["published_at"] = new Date();
-      updateData["visibility"] = "local_demo";
-      updateData["synthetic"] = true;
-    }
-
-    const updatedListing =
-      await marketplaceService.updateCatalogListings(updateData);
-
-    const decision = await marketplaceService.createModerationDecisions({
-      listing_id: listing["id"],
-      reviewer_id: input.reviewerId,
-      from_state: currentState,
-      to_state: input.targetState,
-      rationale: input.rationale || null,
-    });
-
-    await marketplaceService.createAuditEvents({
-      actor_id: input.reviewerId,
-      actor_type: "staff_user",
-      action: `moderation_decision_${input.targetState}`,
-      tenant_id: vendorId,
-      listing_id: listing["id"],
-      payload: {
-        from_state: currentState,
-        to_state: input.targetState,
-        rationale: input.rationale || null,
-      },
-    });
-
-    return new StepResponse({ listing: updatedListing, decision });
+    const result = await marketplaceService.decideCatalogListing(input);
+    return new StepResponse(result);
   },
 );
 

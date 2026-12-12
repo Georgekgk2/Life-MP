@@ -22,6 +22,7 @@ const moderationSchema = z
   .object({
     target_state: z.enum(staffModerationTargetStates),
     rationale: z.string().max(2000).optional(),
+    expected_updated_at: z.string().datetime({ offset: true }),
   })
   .strict()
   .refine(
@@ -91,6 +92,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       reviewerRole: staffAssignment.role,
       targetState: parseResult.data.target_state,
       rationale: parseResult.data.rationale?.trim() || undefined,
+      expectedState: typedListing.state,
+      expectedUpdatedAt: parseResult.data.expected_updated_at,
     },
   });
 

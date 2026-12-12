@@ -109,27 +109,25 @@ export function useTeamList<Item extends { id: string }>(
 
 export type TeamNotice = { tone: "success" | "warning"; text: string };
 
-type DecisionOptions<Item, Target> = {
-  submit: (
-    item: Item,
-    target: Target,
-    text: string,
-  ) => Promise<TeamNotification>;
+type DecisionOptions<Item, Target, Result> = {
+  submit: (item: Item, target: Target, text: string) => Promise<Result>;
   onDone: (
     item: Item,
     target: Target,
     text: string,
-    notification: TeamNotification,
-  ) => TeamNotice;
+    result: Result,
+  ) => TeamNotice | Promise<TeamNotice>;
   /** The item changed on the server behind the moderator's back. */
   onStale: () => void;
   onUnauthorized: () => void;
 };
 
 /** Confirmation dialog, in-flight and result state shared by both queues. */
-export function useTeamDecision<Item extends { id: string }, Target>(
-  options: DecisionOptions<Item, Target>,
-) {
+export function useTeamDecision<
+  Item extends { id: string },
+  Target,
+  Result = TeamNotification,
+>(options: DecisionOptions<Item, Target, Result>) {
   const [draft, setDraft] = useState<{ item: Item; target: Target } | null>(
     null,
   );
@@ -162,9 +160,9 @@ export function useTeamDecision<Item extends { id: string }, Target>(
     setDialogError(null);
     setNotice(null);
     try {
-      const notification = await options.submit(item, target, text);
+      const result = await options.submit(item, target, text);
       setDraft(null);
-      setNotice(options.onDone(item, target, text, notification));
+      setNotice(await options.onDone(item, target, text, result));
     } catch (error) {
       const status = error instanceof TeamApiError ? error.status : -1;
       const message =

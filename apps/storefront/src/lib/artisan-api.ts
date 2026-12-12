@@ -578,7 +578,7 @@ export async function generateArtisanAiDraft(input: {
   const res = await fetchWithTimeout(
     `${getArtisanApiBase()}/ai/draft`,
     init,
-    files?.length ? UPLOAD_TIMEOUT_MS : 25_000,
+    files?.length ? UPLOAD_TIMEOUT_MS : 115_000,
   );
   if (!res.ok) throw await mapResponseToError(res, "cabinet");
 
@@ -692,7 +692,7 @@ export async function submitArtisanListing(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     },
-    60_000,
+    115_000,
   );
 
   if (!res.ok) {

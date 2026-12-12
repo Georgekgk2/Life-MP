@@ -221,7 +221,7 @@ describe("Gemini draft client", () => {
     },
   );
 
-  it("maps a fetch timeout to a coded error and sets the timeout to 15s", async () => {
+  it("maps a fetch timeout to a coded error and sets the timeout to 90s", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     try {
       const fetchImpl = vi.fn<typeof fetch>(async () => {
@@ -230,7 +230,7 @@ describe("Gemini draft client", () => {
       await expect(
         generateListingDraftWithGemini(config, input, fetchImpl),
       ).rejects.toHaveProperty("message", "gemini_timeout");
-      expect(timeout).toHaveBeenCalledWith(15_000);
+      expect(timeout).toHaveBeenCalledWith(90_000);
     } finally {
       timeout.mockRestore();
     }
@@ -488,11 +488,13 @@ describe("Gemini compliance client", () => {
         ],
       },
     ],
-  ])("fails closed on %s", async (_name, payload) => {
+  ])("fails closed on %s", async (name, payload) => {
     const fetchImpl = vi.fn<typeof fetch>(async () => Response.json(payload));
+    const code =
+      name === "truncated response" ? "gemini_max_tokens" : "gemini_incomplete";
     await expect(
       checkListingComplianceWithGemini(config, complianceInput, fetchImpl),
-    ).rejects.toHaveProperty("message", "gemini_invalid_json");
+    ).rejects.toHaveProperty("message", code);
   });
 
   it("rejects an ok verdict with high risk", async () => {

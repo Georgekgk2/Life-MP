@@ -60,7 +60,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     vendors.map(({ id, name }) => [id as unknown, { id, name }]),
   );
 
-  const presented = await presentListings(listings, marketplaceService);
+  const presented = await presentListings(listings, marketplaceService, {
+    includeDecisionHistory: true,
+  });
   res.status(200).json({
     listings: presented.map((listing) => ({
       ...listing,

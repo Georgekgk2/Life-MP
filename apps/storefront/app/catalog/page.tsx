@@ -21,8 +21,13 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default async function CatalogPage() {
-  if (isShowcaseEnabled()) return <ShowcaseCatalog />;
+export default async function CatalogPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string }>;
+}) {
+  const { q = "" } = (await searchParams) ?? {};
+  if (isShowcaseEnabled()) return <ShowcaseCatalog query={q} />;
 
   const catalogResult = await getCatalogSnapshot();
 

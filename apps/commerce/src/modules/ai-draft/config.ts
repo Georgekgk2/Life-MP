@@ -2,7 +2,11 @@ const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const DEFAULT_GEMINI_MODERATION_MODEL = "gemini-4-hydrogen";
 const MODEL_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
 
-export type GeminiConfig = { apiKey: string; model: string };
+export type GeminiConfig = {
+  apiKey: string;
+  model: string;
+  timeoutMs?: number;
+};
 
 export function readGeminiConfig(
   env: NodeJS.ProcessEnv = process.env,

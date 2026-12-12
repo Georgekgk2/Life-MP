@@ -31,6 +31,7 @@ type MockListing = {
     | "approved"
     | "rejected";
   submitted_at: string;
+  updated_at: string;
   vendor: { id: string; name: string };
   media: Array<{
     id: string;
@@ -46,6 +47,11 @@ type MockListing = {
     rationale: string | null;
     created_at: string;
   } | null;
+  decision_history?: Array<{
+    to_state: string;
+    rationale: string | null;
+    created_at: string;
+  }>;
 };
 
 // Minimal 1x1 transparent PNG buffer for mocked photo responses
@@ -87,6 +93,7 @@ function setupMockTeamBackend(page: Page) {
       duration: null,
       state: "submitted",
       submitted_at: new Date(Date.now() - 7200000).toISOString(),
+      updated_at: new Date(Date.now() - 7200000).toISOString(),
       vendor: { id: "vnd_01", name: "Медова Майстерня" },
       media: [
         {
@@ -251,13 +258,19 @@ function setupMockTeamBackend(page: Page) {
       const body = route.request().postDataJSON() as {
         target_state: MockListing["state"];
         rationale?: string;
+        expected_updated_at: string;
       };
+      expect(body.expected_updated_at).toBe(target.updated_at);
       target.state = body.target_state;
-      target.latest_decision = {
+      const createdAt = new Date().toISOString();
+      target.updated_at = createdAt;
+      const decision = {
         to_state: body.target_state,
         rationale: body.rationale ?? null,
-        created_at: new Date().toISOString(),
+        created_at: createdAt,
       };
+      target.latest_decision = decision;
+      target.decision_history = [decision, ...(target.decision_history ?? [])];
       await route.fulfill({
         status: 200,
         contentType: "application/json",

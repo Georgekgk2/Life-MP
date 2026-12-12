@@ -19,6 +19,7 @@ import {
 import {
   applyPublicIntakeCors,
   publicArtisanIntakeRateLimiter,
+  profileUpdateRateLimiter,
   showcaseInquiryRateLimiter,
   vendorAuthLoginRateLimiter,
   vendorAuthRegistrationRateLimiter,
@@ -329,6 +330,11 @@ export default defineMiddlewares({
         authenticateVendorMarketplace,
         guardAndSanitizeVendorMarketplace,
       ],
+    },
+    {
+      matcher: "/vendor/marketplace/profile",
+      methods: ["PATCH"],
+      middlewares: [profileUpdateRateLimiter.middleware],
     },
     {
       // Runs after the vendor authentication above; the route itself parses

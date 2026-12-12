@@ -6,6 +6,7 @@ import type {
 } from "@medusajs/framework/http";
 
 export type RateLimiterOptions = {
+  method?: "POST" | "PATCH";
   maxRequests: number;
   windowMs: number;
   globalMaxRequests?: number;
@@ -190,7 +191,7 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
     res: MedusaResponse,
     next: MedusaNextFunction,
   ) {
-    if (req.method !== "POST") {
+    if (req.method !== (options.method ?? "POST")) {
       return next();
     }
 
@@ -242,6 +243,14 @@ export const publicArtisanIntakeRateLimiter = createPublicIntakeRateLimiter({
   maxRequests: 50,
   globalMaxRequests: 100,
   windowMs: 15 * 60 * 1000,
+});
+
+export const profileUpdateRateLimiter = createPublicIntakeRateLimiter({
+  method: "PATCH",
+  maxRequests: 30,
+  globalMaxRequests: 300,
+  windowMs: 60_000,
+  rejectionMessage: "Забагато оновлень профілю. Спробуйте за хвилину.",
 });
 
 /** Each accepted inquiry sends real emails, so the limits are tight. */

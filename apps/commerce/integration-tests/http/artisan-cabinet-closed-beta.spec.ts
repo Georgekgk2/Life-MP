@@ -155,17 +155,20 @@ medusaIntegrationTestRunner({
         expect(getProfileRes.status).toBe(200);
         expect(getProfileRes.data.vendor.id).toBe(vendorAId);
         expect(getProfileRes.data.profile.display_name).toBe("Оксана Кераміст");
+        expect(getProfileRes.data.profile.public_contacts).toBeUndefined();
 
         const patchProfileRes = await api.patch(
           "/vendor/marketplace/profile",
           {
             location: "Львів",
+            public_contacts: { primary: "telegram", telegram: "craft_ua" },
             summary: "Оновлений опис майстерні для закритої бети.",
           },
           { headers: authHeaders(tokenA) },
         );
         expect(patchProfileRes.status).toBe(200);
         expect(patchProfileRes.data.profile).toMatchObject({
+          public_contacts: { primary: "telegram", telegram: "craft_ua" },
           location: "Львів",
           summary: "Оновлений опис майстерні для закритої бети.",
         });

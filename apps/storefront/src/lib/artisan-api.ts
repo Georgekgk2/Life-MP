@@ -57,6 +57,7 @@ export type VendorRecord = {
 };
 
 export type VendorProfileRecord = {
+  public_contacts?: import("@life/types").PublicContacts;
   id: string;
   display_name: string;
   summary: string | null;
@@ -436,6 +437,7 @@ export async function updateArtisanProfile(
       display_name: input.displayName,
       location: input.location ?? null,
       summary: input.summary ?? null,
+      public_contacts: input.publicContacts,
     }),
   });
 
@@ -690,6 +692,7 @@ export async function submitArtisanListing(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     },
+    60_000,
   );
 
   if (!res.ok) {

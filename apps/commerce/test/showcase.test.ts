@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { VendorProfileUpdateInput } from "../src/api/vendor/marketplace/profile/route.js";
 import middlewares from "../src/api/middlewares.js";
 import { POST as postInquiry } from "../src/api/public/showcase/listings/[listing_id]/inquiries/route.js";
 import { MARKETPLACE_MODULE } from "../src/modules/marketplace/constants.js";
@@ -28,7 +29,7 @@ function fakeService(rows: Record<string, unknown>[], vendors?: unknown[]) {
     listVendors: vi.fn(
       async () => vendors ?? [{ id: "vnd_1", handle: "hlyna", name: "Глина" }],
     ),
-    listVendorProfiles: vi.fn(async () => [
+    listVendorProfiles: vi.fn(async (): Promise<Record<string, unknown>[]> => [
       { vendor_id: "vnd_1", summary: "Про нас", location: "Львів" },
     ]),
     listListingMedias: vi.fn(async () => [
@@ -50,6 +51,54 @@ function fakeService(rows: Record<string, unknown>[], vendors?: unknown[]) {
 const asService = (value: unknown) => value as MarketplaceServiceType;
 
 describe("listShowcaseListings", () => {
+  it("publishes only explicitly supplied contacts for the matching workshop", async () => {
+    const contacts = {
+      primary: "telegram",
+      telegram: "potter_ua",
+      phone1: "+380501234567",
+    };
+    const service = fakeService([listing()]);
+    service.listVendorProfiles.mockResolvedValue([
+      {
+        vendor_id: "vnd_2",
+        public_contacts: { primary: "email", email: "other@example.org" },
+      },
+      {
+        vendor_id: "vnd_1",
+        email: "login@example.org",
+        public_contacts: contacts,
+      },
+    ]);
+    const result = await listShowcaseListings(asService(service));
+    expect(result[0]?.listing.artisan.public_contacts).toEqual(contacts);
+    expect(JSON.stringify(result)).not.toContain("example.org");
+    service.listVendorProfiles.mockResolvedValue([
+      {
+        vendor_id: "vnd_1",
+        public_contacts: { ...contacts, private_email: "hidden@example.org" },
+      },
+    ]);
+    const invalidProjection = await listShowcaseListings(asService(service));
+    expect(
+      invalidProjection[0]?.listing.artisan.public_contacts,
+    ).toBeUndefined();
+    expect(
+      VendorProfileUpdateInput.safeParse({ public_contacts: contacts }).success,
+    ).toBe(true);
+    for (const invalid of [
+      {},
+      null,
+      { primary: "email" },
+      { ...contacts, primary: "phone2" },
+      { ...contacts, login: "private" },
+      { ...contacts, telegram: "https://evil.example" },
+    ]) {
+      expect(
+        VendorProfileUpdateInput.safeParse({ public_contacts: invalid })
+          .success,
+      ).toBe(false);
+    }
+  });
   it("asks for approved listings of active vendors and hides internals", async () => {
     const service = fakeService([listing()]);
     const [found] = await listShowcaseListings(asService(service));

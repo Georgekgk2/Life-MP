@@ -496,6 +496,18 @@ describe("runComplianceCheckWithRetry", () => {
     listing_type: "product",
   };
 
+  it.each(["gemini_http_403", "gemini_invalid_output", "unknown"])(
+    "does not repeat permanent failure %s",
+    async (code) => {
+      const error = new Error(code);
+      const check = vi.fn().mockRejectedValue(error);
+      expect(
+        await runComplianceCheckWithRetry(check, mockConfig, mockInput, [0, 0]),
+      ).toEqual({ result: null, lastError: error });
+      expect(check).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("ok on first try: returns result, 1 call", async () => {
     const checkFn = vi
       .fn()

@@ -12,6 +12,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ArtisanListingCard, canEdit } from "@/components/artisan-listing-card";
+import {
+  ContactEditor,
+  WorkshopContacts,
+} from "@/components/workshop-contacts";
+import { parseContactForm, type ContactDraft } from "@/lib/public-contacts";
 import { ListingPhoto } from "@/components/artisan-listing-photos";
 import { formatHryvnia } from "@/formatters";
 import {
@@ -252,6 +257,11 @@ export function ArtisanCabinetDashboard() {
 
   // Profile editor state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [contacts, setContacts] = useState<ContactDraft>({});
+  const [contactError, setContactError] = useState<{
+    field: string;
+    message: string;
+  } | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileFormState>({
     displayName: "",
     location: "",
@@ -410,6 +420,8 @@ export function ArtisanCabinetDashboard() {
 
   function openProfileEditor() {
     if (!profileData) return;
+    setContacts(profileData.profile.public_contacts ?? {});
+    setContactError(null);
     setProfileForm({
       displayName: profileData.profile.display_name,
       location: profileData.profile.location ?? "",
@@ -458,10 +470,19 @@ export function ArtisanCabinetDashboard() {
     }
 
     setProfileErrors({});
+    const checked = parseContactForm(contacts);
+    if (!checked.success) {
+      setContactError(checked);
+      document.getElementById(`contact-${checked.field}`)?.focus();
+      return;
+    }
     setIsSavingProfile(true);
 
     try {
-      const updated = await updateArtisanProfile(parsed.data);
+      const updated = await updateArtisanProfile({
+        ...parsed.data,
+        publicContacts: checked.data,
+      });
       setProfileData(updated);
       setIsEditingProfile(false);
       setStatusMessage("Профіль майстерні успішно оновлено.");
@@ -1213,6 +1234,9 @@ export function ArtisanCabinetDashboard() {
             ) : null}
           </div>
 
+          {!isEditingProfile ? (
+            <WorkshopContacts contacts={profileData.profile.public_contacts} />
+          ) : null}
           {isEditingProfile ? (
             <form
               className="artisan-cabinet__profile-form"
@@ -1326,6 +1350,14 @@ export function ArtisanCabinetDashboard() {
                 </div>
               </div>
 
+              <ContactEditor
+                draft={contacts}
+                error={contactError}
+                onChange={(next) => {
+                  setContacts(next);
+                  setContactError(null);
+                }}
+              />
               {Object.keys(profileErrors).length > 0 ? (
                 <div className="notice notice--warning" role="alert">
                   <p>{VALIDATION_SUMMARY_MESSAGE}</p>

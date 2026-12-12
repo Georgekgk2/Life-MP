@@ -7,6 +7,13 @@ import {
 } from "../src/utils/pii-masking";
 
 describe("PII Masking & Log Sanitization", () => {
+  it("redacts the entire contact draft, including all messenger handles", () => {
+    expect(
+      sanitizeLogPayload({
+        public_contacts: { viber: "+380501234567", telegram: "craft_ua" },
+      }),
+    ).toEqual({ public_contacts: "[REDACTED]" });
+  });
   it("masks customer email addresses correctly", () => {
     expect(maskEmail("taras.shevchenko@example.com")).toBe("t***o@example.com");
     expect(maskEmail("ab@cd.com")).toBe("a*@cd.com");

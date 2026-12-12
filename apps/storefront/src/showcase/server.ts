@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isPublicContacts, type PublicContacts } from "@life/types";
 import { z } from "zod";
 
 import {
@@ -30,6 +31,10 @@ const showcaseListingSchema = z.object({
   duration: z.string().nullable().catch(null),
   media: z.array(artisanListingMediaSchema).catch([]),
   artisan: z.object({
+    public_contacts: z
+      .custom<PublicContacts>(isPublicContacts)
+      .optional()
+      .catch(undefined),
     handle: z.string().min(1),
     name: z.string().min(1),
     summary: z.string().nullable().catch(null),

@@ -9,4 +9,5 @@ export const VendorProfile = model.define("vendor_profile", {
   display_name: model.text(),
   summary: model.text().nullable(),
   location: model.text().nullable(),
+  public_contacts: model.json().nullable(),
 });

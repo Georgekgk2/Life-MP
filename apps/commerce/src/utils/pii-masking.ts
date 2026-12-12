@@ -33,6 +33,7 @@ export function sanitizeLogPayload<T extends Record<string, unknown>>(
     const val = result[key];
 
     if (
+      lowerKey === "public_contacts" ||
       lowerKey.includes("password") ||
       lowerKey.includes("token") ||
       lowerKey.includes("invite_code") ||

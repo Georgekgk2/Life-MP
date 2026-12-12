@@ -65,6 +65,7 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
     },
     profile: {
       id: "vprof_e2e_01",
+      public_contacts: undefined as unknown,
       display_name: "Олена Ковальчук",
       location: "Львів" as string | null,
       summary: "Авторська кераміка ручної роботи." as string | null,
@@ -167,6 +168,7 @@ function setupMockArtisanBackend(page: Page, enableMediaUpload = false) {
           ...profileState,
           profile: {
             ...profileState.profile,
+            public_contacts: body.public_contacts,
             display_name: String(
               body.display_name ?? profileState.profile.display_name,
             ),
@@ -412,10 +414,37 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
     await page.getByLabel(/Місто або регіон/).fill("Івано-Франківськ");
     await page.getByRole("button", { name: "Зберегти профіль" }).click();
+    await expect(
+      page.getByText("Вкажіть хоча б один публічний контакт."),
+    ).toBeVisible();
+    await page.getByLabel("Телефон 1", { exact: true }).fill("0501234567");
+    await page.getByLabel("Telegram", { exact: true }).fill("@potter_ua");
+    await page.getByLabel("Основний спосіб зв’язку").selectOption("telegram");
+    const saved = page.waitForRequest(
+      (request) =>
+        request.method() === "PATCH" &&
+        request.url().endsWith("/artisan/api/profile"),
+    );
+    await page.getByRole("button", { name: "Зберегти профіль" }).click();
+    expect((await saved).postDataJSON().public_contacts).toEqual({
+      primary: "telegram",
+      telegram: "potter_ua",
+      phone1: "+380501234567",
+    });
     await expect(page.getByRole("status")).toContainText(
       "Профіль майстерні успішно оновлено",
     );
     await expect(page.getByText(/Івано-Франківськ/)).toBeVisible();
+    await page.getByRole("button", { name: "Редагувати профіль" }).click();
+    const preferred = page.getByLabel("Основний спосіб зв’язку");
+    await expect(preferred).toHaveValue("telegram");
+    await page.getByLabel("Telegram", { exact: true }).clear();
+    await expect(preferred).toHaveValue("phone1");
+    await page.getByRole("button", { name: "Зберегти профіль" }).click();
+    await expect(page.getByRole("link", { name: /Telegram/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: /380501234567/ }),
+    ).toBeVisible();
 
     // 5. Create a product draft
     await page.getByRole("button", { name: "Додати позицію" }).click();

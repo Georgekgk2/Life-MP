@@ -217,6 +217,7 @@ class MarketplaceModuleService extends MedusaService({
       display_name?: string;
       summary?: string | null;
       location?: string | null;
+      public_contacts?: import("@life/types").PublicContacts;
     },
     @MedusaContext() sharedContext?: Context<EntityManager>,
   ): Promise<Record<string, unknown>> {

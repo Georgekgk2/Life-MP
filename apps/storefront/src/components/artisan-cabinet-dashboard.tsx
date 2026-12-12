@@ -18,7 +18,10 @@ import {
 } from "@/components/workshop-contacts";
 import { parseContactForm, type ContactDraft } from "@/lib/public-contacts";
 import { ListingPhoto } from "@/components/artisan-listing-photos";
-import { ArtisanAiAssistant } from "@/components/artisan-ai-assistant";
+import {
+  ArtisanAiAssistant,
+  jumpToArtisanAssistant,
+} from "@/components/artisan-ai-assistant";
 import {
   ARTISAN_AI_DRAFT_CONSENT,
   ARTISAN_AI_DRAFT_PRIVACY,
@@ -308,6 +311,7 @@ export function ArtisanCabinetDashboard() {
   const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const editorHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const draftPhotoUrlsRef = useRef(new Set<string>());
   const aiRequestRef = useRef<symbol | null>(null);
   const isGeneratingAi = generatingAiMode !== null;
@@ -398,7 +402,12 @@ export function ArtisanCabinetDashboard() {
 
   useEffect(() => {
     if (editorKind) {
-      titleInputRef.current?.focus();
+      if (window.matchMedia("(max-width: 47.99rem)").matches) {
+        editorHeadingRef.current?.focus({ preventScroll: true });
+        editorHeadingRef.current?.scrollIntoView({ block: "start" });
+      } else {
+        titleInputRef.current?.focus();
+      }
       return;
     }
     const trigger = editorTriggerRef.current;
@@ -1385,6 +1394,16 @@ export function ArtisanCabinetDashboard() {
                       {profileErrors.summary}
                     </p>
                   ) : null}
+                  {aiAssistantEnabled ? (
+                    <button
+                      type="button"
+                      className="button button--secondary button--sm artisan-cabinet__assistant-jump"
+                      aria-controls="artisan-ai-assistant-profile"
+                      onClick={() => jumpToArtisanAssistant("profile")}
+                    >
+                      Перейти до помічника опису
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -1555,7 +1574,11 @@ export function ArtisanCabinetDashboard() {
                       : "Редагування чернетки"
                     : "Нова позиція"}
                 </p>
-                <h2 id="artisan-listing-editor-title">
+                <h2
+                  id="artisan-listing-editor-title"
+                  ref={editorHeadingRef}
+                  tabIndex={-1}
+                >
                   {editor.kind === "edit" || editor.savedDraft
                     ? "Редагувати позицію"
                     : "Створити виріб або послугу"}
@@ -1569,6 +1592,16 @@ export function ArtisanCabinetDashboard() {
                   : ""}
               </p>
             </div>
+            {aiAssistantEnabled ? (
+              <button
+                type="button"
+                className="button button--secondary button--sm artisan-cabinet__assistant-jump"
+                aria-controls="artisan-ai-assistant-listing"
+                onClick={() => jumpToArtisanAssistant("listing")}
+              >
+                Перейти до AI-помічника
+              </button>
+            ) : null}
 
             {isEditingApproved ? (
               <div className="notice notice--warning" role="status">

@@ -1885,6 +1885,24 @@
       border-top: 1px solid var(--color-border);
     }
 
+    @media (max-width: 23.4375rem) {
+      .site-header__inner {
+        gap: 0.25rem;
+      }
+
+      .site-brand {
+        gap: 0.25rem;
+      }
+
+      .site-brand__mark {
+        display: none;
+      }
+
+      .site-header__actions {
+        gap: 0.25rem;
+      }
+    }
+
     .site-header__actions {
       margin-left: auto;
     }
@@ -3861,6 +3879,10 @@
     font-size: var(--text-sm);
   }
 
+  .artisan-cabinet__assistant-jump {
+    display: none;
+  }
+
   .artisan-cabinet__filters {
     display: flex;
     flex-wrap: wrap;
@@ -4220,15 +4242,40 @@
 
   .artisan-assistant__model,
   .artisan-assistant__hint,
-  .artisan-assistant__privacy {
+  .artisan-assistant__privacy,
+  .artisan-assistant__privacy-summary {
     color: var(--color-text-muted);
     font-size: 0.875rem;
+    line-height: var(--leading-relaxed);
   }
 
   .artisan-assistant__privacy,
+  .artisan-assistant__privacy-summary,
   .artisan-assistant__hint,
   .artisan-assistant__suggestion p {
     margin: 0;
+  }
+
+  .artisan-assistant__privacy-details {
+    min-width: 0;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    line-height: var(--leading-relaxed);
+  }
+
+  .artisan-assistant__privacy-details summary {
+    display: flex;
+    min-height: 2.75rem;
+    width: fit-content;
+    align-items: center;
+    color: var(--color-primary-strong);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  .artisan-assistant__privacy-details[open] .artisan-assistant__privacy {
+    padding-top: var(--space-2);
   }
 
   .artisan-assistant__toggle {
@@ -4727,10 +4774,25 @@
       flex-direction: column;
     }
 
+    #artisan-listing-editor-title {
+      scroll-margin-block-start: calc(
+        var(--header-height) + var(--space-4) + 2rem
+      );
+    }
+
+    .artisan-assistant {
+      scroll-margin-block-start: calc(var(--header-height) + var(--space-4));
+    }
+
     .artisan-cabinet__workspace-heading > .button,
+    .artisan-cabinet__assistant-jump,
     .artisan-cabinet__form-actions > .button,
     .artisan-cabinet__state-actions > .button {
       width: 100%;
+    }
+
+    .artisan-cabinet__assistant-jump {
+      display: inline-flex;
     }
 
     .artisan-cabinet__listing {

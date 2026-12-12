@@ -20,6 +20,7 @@ import {
 import {
   checkListingComplianceWithGemini,
   type ListingComplianceResult,
+  type GeminiModerationConfig,
 } from "../../../../../../modules/ai-draft/gemini-client.js";
 import type { AuthenticatedReq } from "../../../../../../types/service-types";
 
@@ -36,6 +37,50 @@ function autoApproveLogCode(error: unknown): string {
   )
     ? message
     : "auto_approve_failed";
+}
+
+/**
+ * Runs a compliance check with retry/backoff on transient errors.
+ * Does NOT retry on successful verdict returns (ok/suspicious) — only on thrown errors.
+ * @param checkFn The compliance check function to call
+ * @param config Gemini moderation configuration (includes optional moderationModel)
+ * @param input Listing compliance input
+ * @param delaysMs Delay sequence in ms for each retry attempt (default: [500, 1000])
+ * @returns Object with result (or null if all attempts failed) and lastError (or null on success)
+ */
+export async function runComplianceCheckWithRetry(
+  checkFn: (
+    config: GeminiModerationConfig,
+    input: import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceInput,
+  ) => Promise<
+    import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceResult
+  >,
+  config: GeminiModerationConfig,
+  input: import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceInput,
+  delaysMs: number[] = [500, 1000],
+): Promise<{
+  result:
+    | import("../../../../../../modules/ai-draft/gemini-client.js").ListingComplianceResult
+    | null;
+  lastError: unknown;
+}> {
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
+    try {
+      const result = await checkFn(config, input);
+      // Successful verdict returned (ok or suspicious) — never retry
+      return { result, lastError: null };
+    } catch (error) {
+      lastError = error;
+      if (attempt < delaysMs.length) {
+        await new Promise((r) => setTimeout(r, delaysMs[attempt]));
+      }
+    }
+  }
+
+  // All attempts exhausted
+  return { result: null, lastError };
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -93,23 +138,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     ),
   };
 
-  let compliance: ListingComplianceResult | null = null;
-  try {
-    const geminiConfig = readGeminiConfig();
-    if (!geminiConfig) {
-      throw new Error("gemini_unavailable");
-    }
-    compliance = await checkListingComplianceWithGemini(
+  const geminiConfig = readGeminiConfig();
+  let compliance: ListingComplianceResult | null;
+  let complianceError: unknown;
+
+  if (!geminiConfig) {
+    compliance = null;
+    complianceError = new Error("gemini_unavailable");
+  } else {
+    const { result, lastError } = await runComplianceCheckWithRetry(
+      checkListingComplianceWithGemini,
       {
         ...geminiConfig,
         moderationModel: readGeminiModerationModel(),
       },
       complianceInput,
     );
-  } catch (error) {
-    console.warn(
-      `[auto-approve] compliance check failed: ${autoApproveLogCode(error)}`,
-    );
+    compliance = result;
+    complianceError = lastError;
   }
 
   if (!compliance || compliance.verdict !== "ok") {
@@ -142,6 +188,33 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       } catch (error) {
         console.warn(
           `[auto-approve] audit flag failed: ${autoApproveLogCode(error)}`,
+        );
+      }
+    } else if (!compliance) {
+      // Unavailable: log error code, warn staff, write audit for observability
+      const errorCode = autoApproveLogCode(complianceError);
+      console.warn(
+        `[auto-approve] compliance check unavailable after retries: ${errorCode}`,
+      );
+      try {
+        const marketplaceService = req.scope.resolve(MARKETPLACE_MODULE) as {
+          createAuditEvents: (
+            data: Record<string, unknown>,
+          ) => Promise<unknown>;
+        };
+        await marketplaceService.createAuditEvents({
+          actor_id: "system:auto-approve",
+          actor_type: "staff_user",
+          action: "auto_moderation_unavailable",
+          tenant_id: membership.vendor_id,
+          listing_id: listing.id,
+          payload: {
+            error_code: errorCode,
+          },
+        });
+      } catch (error) {
+        console.warn(
+          `[auto-approve] audit unavailable failed: ${autoApproveLogCode(error)}`,
         );
       }
     }

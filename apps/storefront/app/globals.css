@@ -1,5 +1,50 @@
 @layer reset, base, components, utilities;
 
+@layer components {
+  .workshop-contacts {
+    min-width: 0;
+    margin: 1rem 0;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 1rem;
+    text-align: left;
+  }
+  .workshop-contacts :is(legend, h2) {
+    font-size: var(--text-md);
+    font-weight: 600;
+  }
+  .workshop-contacts__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+  .workshop-contacts__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+    margin-top: 0.75rem;
+  }
+  .workshop-contacts__links .button {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .workshop-contacts__primary {
+    font-size: var(--text-xs);
+    border-inline-start: 1px solid currentColor;
+    padding-inline-start: 0.5rem;
+  }
+  @media (max-width: 32rem) {
+    .workshop-contacts__links .button {
+      width: 100%;
+    }
+  }
+}
+
 @layer reset {
   *,
   *::before,

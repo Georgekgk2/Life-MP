@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPublicContacts, type PublicContacts } from "@life/types";
 
 import { vendorCategorySlugSchema } from "@/schema/vendor-product";
 
@@ -197,6 +198,7 @@ export const artisanPasswordResetConfirmSchema = z
   .strict();
 
 export const artisanProfileUpdateSchema = z.object({
+  publicContacts: z.custom<PublicContacts>(isPublicContacts).optional(),
   displayName: z
     .string()
     .trim()

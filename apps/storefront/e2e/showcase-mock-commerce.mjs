@@ -27,7 +27,14 @@ const listings = [
       { label: "400 мл", price_uah: 450 },
     ],
     media: [{ id: "med_1", width: 1, height: 1 }],
-    artisan,
+    artisan: {
+      ...artisan,
+      public_contacts: {
+        phone1: "+380501234567",
+        telegram: "potter_ua",
+        primary: "telegram",
+      },
+    },
   },
   {
     id: "lst_massage",

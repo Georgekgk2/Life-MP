@@ -60,12 +60,31 @@ test.describe("public showcase", () => {
       page.getByRole("heading", { level: 1, name: "Майстерня Глина" }),
     ).toBeVisible();
     await expect(page.locator("main article")).toHaveCount(1);
+    const contacts = page.getByRole("region", { name: "Контакти майстра" });
+    await expect(contacts.getByRole("link").first()).toHaveAttribute(
+      "href",
+      "https://t.me/potter_ua",
+    );
+    expect(
+      await contacts.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
   });
 
   test("listing page shows photos, variants and sends an inquiry", async ({
     page,
   }) => {
     await page.goto("/catalog/keramika-i-posud/lst_cup");
+    const contacts = page.getByRole("region", { name: "Контакти майстра" });
+    await expect(contacts.getByRole("link").first()).toHaveAttribute(
+      "href",
+      "https://t.me/potter_ua",
+    );
+    await expect(contacts.getByRole("link").last()).toHaveAttribute(
+      "href",
+      "tel:+380501234567",
+    );
     await expect(page.getByText("400 мл")).toBeVisible();
     const photo = page.getByRole("img", { name: "Глиняна чашка, фото 1" });
     await expect(photo).toHaveJSProperty("complete", true);

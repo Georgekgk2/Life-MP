@@ -1,3 +1,56 @@
+export const contactChannels = [
+  "email",
+  "phone1",
+  "phone2",
+  "viber",
+  "telegram",
+  "whatsapp",
+  "messenger",
+] as const;
+export type ContactChannel = (typeof contactChannels)[number];
+export type PublicContacts = Partial<Record<ContactChannel, string>> & {
+  primary: ContactChannel;
+};
+
+export function validContact(channel: ContactChannel, value: string) {
+  if (!value || value.length > 254 || /\s/.test(value)) return false;
+  switch (channel) {
+    case "email":
+      return /^(?!\.)(?!.*\.\.)[a-z0-9_.'+%-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$/i.test(
+        value,
+      );
+    case "telegram":
+      return /^[a-z][a-z0-9_]{4,31}$/i.test(value);
+    case "messenger":
+      return /^[a-z0-9]+(?:\.[a-z0-9]+)*$/i.test(value) && value.length <= 64;
+    default:
+      return (
+        /^\+380[1-9]\d{8}$/.test(value) ||
+        /^\+(?!380)[1-9]\d{7,14}$/.test(value)
+      );
+  }
+}
+
+export function isPublicContacts(raw: unknown): raw is PublicContacts {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const record = raw as Record<string, unknown>;
+  const primary = record["primary"];
+  return (
+    Object.hasOwn(record, "primary") &&
+    contactChannels.some(
+      (channel) => channel === primary && Object.hasOwn(record, channel),
+    ) &&
+    Object.entries(record).every(
+      ([key, value]) =>
+        key === "primary" ||
+        (typeof value === "string" &&
+          contactChannels.some(
+            (channel) => channel === key && validContact(channel, value),
+          )),
+    )
+  );
+}
+
 export type FoundationPackageName =
   | "@life/storefront"
   | "@life/commerce"

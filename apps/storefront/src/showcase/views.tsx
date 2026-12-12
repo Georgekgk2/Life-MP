@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CardImage } from "@/components/card-image";
+import { WorkshopContacts } from "@/components/workshop-contacts";
 import { EmptyState } from "@/components/empty-state";
 import { PersonCard } from "@/components/person-card";
 import { SectionHeading } from "@/components/section-heading";
@@ -537,6 +538,7 @@ export async function ShowcaseListingView({
                 </p>
               </aside>
             ) : null}
+            <WorkshopContacts contacts={listing.artisan.public_contacts} />
             <InquiryForm listingId={listing.id} />
           </div>
         </div>
@@ -599,6 +601,7 @@ export async function ShowcaseArtisanView({ handle }: { handle: string }) {
                 </p>
               ) : null}
             </div>
+            <WorkshopContacts contacts={entry.artisan.public_contacts} />
             <ListingGrid listings={entry.listings} />
           </>
         ) : (

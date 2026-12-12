@@ -293,6 +293,7 @@ export async function proxyAuthorizedCommerceRequest(
     method: "GET" | "POST" | "PATCH" | "DELETE";
     forwardBody?: boolean;
     defaultBody?: Record<string, unknown>;
+    timeoutMs?: number;
   },
 ): Promise<NextResponse> {
   const upstream = resolveAuthorizedUpstream(request);
@@ -321,11 +322,15 @@ export async function proxyAuthorizedCommerceRequest(
     bodyString = JSON.stringify(options.defaultBody);
   }
 
-  const upstreamRes = await fetchCommerce(`${backend}${upstreamPath}`, {
-    method: options.method,
-    headers,
-    ...(bodyString !== undefined ? { body: bodyString } : {}),
-  });
+  const upstreamRes = await fetchCommerce(
+    `${backend}${upstreamPath}`,
+    {
+      method: options.method,
+      headers,
+      ...(bodyString !== undefined ? { body: bodyString } : {}),
+    },
+    options.timeoutMs,
+  );
 
   if (!upstreamRes) {
     return backendUnavailableResponse();

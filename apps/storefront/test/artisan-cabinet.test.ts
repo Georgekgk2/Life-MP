@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DELETE as listingDeleteRoute } from "../app/artisan/api/listings/[id]/route";
+import { POST as listingSubmitRoute } from "../app/artisan/api/listings/[id]/submit/route";
 import { POST as loginRoute } from "../app/artisan/api/login/route";
 import { POST as logoutRoute } from "../app/artisan/api/logout/route";
 import { GET as profileGetRoute } from "../app/artisan/api/profile/route";
@@ -986,6 +987,35 @@ describe("artisan BFF route handlers", () => {
       vi.fn(async () => jsonResponse({ message: "Not found" }, 404)),
     );
     await expect(deleteArtisanListing("missing")).rejects.toThrow();
+  });
+
+  it("gives submission enough time for three moderation attempts and backoff", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => jsonResponse({ listing: { state: "submitted" } })),
+      );
+      await submitArtisanListing("lst_1");
+      expect(timeout).toHaveBeenCalledWith(60_000);
+      const request = new NextRequest(
+        "http://localhost:3100/artisan/api/listings/lst_1/submit",
+        {
+          method: "POST",
+          headers: {
+            cookie: `${ARTISAN_SESSION_COOKIE}=mock`,
+            origin: "http://localhost:3100",
+          },
+        },
+      );
+      const result = await listingSubmitRoute(request, {
+        params: Promise.resolve({ id: "lst_1" }),
+      });
+      expect(result.status).toBe(200);
+      expect(timeout).toHaveBeenCalledWith(55_000);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("proxies DELETE listing requests through BFF route with authentication", async () => {

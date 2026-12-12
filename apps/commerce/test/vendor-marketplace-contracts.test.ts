@@ -664,11 +664,19 @@ describe("vendor account registration and profile routes", () => {
     });
 
     const patchRes = response();
-    await patchVendorProfile(req as never, patchRes.res as never);
+    await expect(
+      patchVendorProfile(req as never, patchRes.res as never),
+    ).rejects.toThrow("публічний контакт");
+    const contacts = { primary: "telegram", telegram: "craft_ua" };
+    const update = { ...req.body, public_contacts: contacts };
+    await patchVendorProfile(
+      { ...req, body: update } as never,
+      patchRes.res as never,
+    );
     expect(service.updateVendorProfile).toHaveBeenCalledWith(
       "vendor_1",
       "profile_1",
-      { location: "Львів" },
+      update,
     );
     expect(service.createAuditEvents).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -676,7 +684,12 @@ describe("vendor account registration and profile routes", () => {
         tenant_id: "vendor_1",
       }),
     );
-    expect(patchRes.body()).toMatchObject({ profile: { location: "Львів" } });
+    expect(patchRes.body()).toMatchObject({ profile: update });
+    expect(JSON.stringify(service.createAuditEvents.mock.calls)).not.toContain(
+      "craft_ua",
+    );
+    await patchVendorProfile(req as never, patchRes.res as never);
+    expect(patchRes.body()).toMatchObject({ profile: update });
   });
 });
 

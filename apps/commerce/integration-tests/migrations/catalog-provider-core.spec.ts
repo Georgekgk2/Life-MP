@@ -3,6 +3,7 @@ import { Client } from "pg";
 const EXPECTED_TABLES = [
   "vendor",
   "vendor_member",
+  "vendor_profile",
   "catalog_listing",
   "listing_media",
   "moderation_decision",
@@ -99,6 +100,13 @@ describe("Migration contract (catalog-provider-core)", () => {
       expect(tables.rows.map((row) => row.table_name)).toEqual(
         [...EXPECTED_TABLES].sort(),
       );
+
+      const contacts = await client.query(
+        `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'vendor_profile' AND column_name = 'public_contacts'`,
+      );
+      expect(contacts.rows).toEqual([
+        { data_type: "jsonb", is_nullable: "YES", column_default: null },
+      ]);
 
       const listingColumns = await client.query<{ column_name: string }>(
         `

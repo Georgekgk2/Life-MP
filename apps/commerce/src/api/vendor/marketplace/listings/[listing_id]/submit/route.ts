@@ -73,6 +73,12 @@ export async function runComplianceCheckWithRetry(
       return { result, lastError: null };
     } catch (error) {
       lastError = error;
+      if (
+        !/^gemini_(?:timeout|network|http_(?:408|429|5\d\d))$/.test(
+          autoApproveLogCode(error),
+        )
+      )
+        break;
       if (attempt < delaysMs.length) {
         await new Promise((r) => setTimeout(r, delaysMs[attempt]));
       }

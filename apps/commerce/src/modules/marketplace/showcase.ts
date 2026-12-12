@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPublicContacts, type PublicContacts } from "@life/types";
 import type { MarketplaceServiceType } from "../../types/service-types.js";
 import { presentListings } from "./listing-presenter.js";
 
@@ -27,6 +28,7 @@ export type ShowcaseListing = {
     name: string;
     summary: string | null;
     location: string | null;
+    public_contacts?: PublicContacts;
   };
 };
 
@@ -48,7 +50,7 @@ function isShowable(listing: Row): boolean {
 
 /**
  * Approved listings of active workshops. The result is an allow-list
- * projection: no vendor ids, emails, moderation data or storage keys.
+ * projection: no vendor ids, account emails, moderation data or storage keys.
  */
 export async function listShowcaseListings(
   service: MarketplaceServiceType,
@@ -74,6 +76,7 @@ export async function listShowcaseListings(
     const vendor = vendors.find((item) => item["id"] === vendorId);
     if (!vendor) return [];
     const profile = profiles.find((item) => item["vendor_id"] === vendorId);
+    const contacts = profile?.["public_contacts"];
     return [
       {
         vendorId,
@@ -101,6 +104,9 @@ export async function listShowcaseListings(
             name: vendor["name"] as string,
             summary: (profile?.["summary"] as string | null) ?? null,
             location: (profile?.["location"] as string | null) ?? null,
+            ...(isPublicContacts(contacts)
+              ? { public_contacts: contacts }
+              : {}),
           },
         },
       },

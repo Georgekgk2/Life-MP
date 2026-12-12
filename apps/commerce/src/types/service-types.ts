@@ -156,6 +156,7 @@ export type MarketplaceServiceType = {
       display_name?: string;
       summary?: string | null;
       location?: string | null;
+      public_contacts?: import("@life/types").PublicContacts;
     },
   ) => Promise<Record<string, unknown>>;
   listVendorMembers: (

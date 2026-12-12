@@ -1,6 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError } from "@medusajs/framework/utils";
 import { z } from "zod";
+import { isPublicContacts, type PublicContacts } from "@life/types";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
 import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
 import type {
@@ -13,6 +14,12 @@ export const VendorProfileUpdateInput = z
     display_name: z.string().trim().min(2).max(100).optional(),
     summary: z.string().trim().max(1000).nullable().optional(),
     location: z.string().trim().max(120).nullable().optional(),
+    public_contacts: z
+      .custom<PublicContacts>(
+        isPublicContacts,
+        "Вкажіть коректні контакти й основний спосіб зв’язку.",
+      )
+      .optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
@@ -44,6 +51,9 @@ async function getVendorProfilePayload(
       display_name: profile.display_name,
       summary: profile.summary,
       location: profile.location,
+      ...(isPublicContacts(profile.public_contacts)
+        ? { public_contacts: profile.public_contacts }
+        : {}),
     },
     membership: {
       id: membership.id,
@@ -91,6 +101,15 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
     throw new MedusaError(
       MedusaError.Types.NOT_FOUND,
       "Профіль майстерні не знайдено.",
+    );
+  }
+  if (
+    !parsed.data.public_contacts &&
+    !isPublicContacts(profile.public_contacts)
+  ) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Вкажіть хоча б один публічний контакт.",
     );
   }
   await service.updateVendorProfile(

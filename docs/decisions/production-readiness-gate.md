@@ -593,3 +593,11 @@ STAFF_NOTIFY_EMAIL=georgekgk@gmail.com
 - Repository remains `PRIVATE`; GitHub Actions minutes quota exhausted → CI requires temporary `PUBLIC` windows
 
 _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up to and including `ed69438`.
+
+
+### DEMO-UPDATE-f06f428 — Публічні контакти майстрів і надійніше подання на модерацію
+
+- **Кандидат збірки:** main f06f428d4cf0fb6d2e161a48885dfde6e3dee71e; GitHub Release Container Images workflow run 48959897061.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:977da96e7fdb5318223c096cff0e4896e159855b4ee4130df6d73300813d26e1`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:497b990ee82906c2d8be264aff6983241825f6d7275e3c75821b6a332c0e66e4`.
+- **Стан:** код об’єднано, CI пройшов. Розгортання та перевірка на сайті ще очікуються.
+- **Міграція:** `Migration20261212094000` додає поле публічних контактів після перевіреної резервної копії БД.

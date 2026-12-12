@@ -3,6 +3,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { isAutoApproveEnabled } from "../src/modules/marketplace/authorization.js";
 import { handleCreateArtisanApplication } from "../src/modules/marketplace/artisan-application-intake.js";
 import { POST as submitListing } from "../src/api/vendor/marketplace/listings/[listing_id]/submit/route.js";
+import { runComplianceCheckWithRetry } from "../src/api/vendor/marketplace/listings/[listing_id]/submit/route.js";
 
 const mocks = vi.hoisted(() => ({
   submitRun: vi.fn(),
@@ -401,7 +402,7 @@ describe("vendor listing submit auto-approve", () => {
     expect(mocks.notifyStaffOfSubmission).not.toHaveBeenCalled();
   });
 
-  it("Gemini error: fail-safe stays submitted, warns staff, logs code only", async () => {
+  it("Gemini error: fail-safe stays submitted, warns staff, logs code, writes auto_moderation_unavailable audit", async () => {
     setEnv({
       ARTISAN_CABINET_MODE: "closed-beta",
       AUTO_APPROVE_LISTINGS: "true",
@@ -410,6 +411,7 @@ describe("vendor listing submit auto-approve", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const ctx = makeSubmitContext();
     setupSubmitMocks(ctx.listing);
+    // With retry: 3 attempts, all fail
     mocks.checkCompliance.mockRejectedValue(new Error("gemini_http_429"));
 
     await submitListing(ctx.req, ctx.res);
@@ -417,7 +419,17 @@ describe("vendor listing submit auto-approve", () => {
     expect(ctx.getStatus()).toBe(200);
     expect(ctx.getBody().listing.state).toBe("submitted");
     expect(mocks.decideRun).not.toHaveBeenCalled();
-    expect(ctx.service.createAuditEvents).not.toHaveBeenCalled();
+    expect(mocks.checkCompliance).toHaveBeenCalledTimes(3);
+    expect(ctx.service.createAuditEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_id: "system:auto-approve",
+        actor_type: "staff_user",
+        action: "auto_moderation_unavailable",
+        tenant_id: "vendor_1",
+        listing_id: "listing_1",
+        payload: expect.objectContaining({ error_code: "gemini_http_429" }),
+      }),
+    );
     expect(mocks.notifyStaffModerationWarning).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -469,6 +481,95 @@ describe("vendor listing submit auto-approve", () => {
     expect(ctx.getBody().listing.state).toBe("submitted");
     expect(mocks.notifyListingDecision).not.toHaveBeenCalled();
     expect(mocks.notifyStaffOfSubmission).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runComplianceCheckWithRetry", () => {
+  const mockConfig = {
+    apiKey: "test-key",
+    moderationModel: "gemini-4-hydrogen",
+  };
+  const mockInput = {
+    title: "Test",
+    description: "Desc",
+    category_slug: null,
+    listing_type: "product",
+  };
+
+  it("ok on first try: returns result, 1 call", async () => {
+    const checkFn = vi
+      .fn()
+      .mockResolvedValue({ verdict: "ok", risk_level: "none", reasons: [] });
+    const { result } = await runComplianceCheckWithRetry(
+      checkFn,
+      mockConfig,
+      mockInput,
+      [10, 20],
+    );
+    expect(result).toEqual({ verdict: "ok", risk_level: "none", reasons: [] });
+    expect(checkFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("suspicious verdict: returns immediately, 1 call, no retry", async () => {
+    const checkFn = vi.fn().mockResolvedValue({
+      verdict: "suspicious",
+      risk_level: "high",
+      reasons: ["bad"],
+    });
+    const { result } = await runComplianceCheckWithRetry(
+      checkFn,
+      mockConfig,
+      mockInput,
+      [10, 20],
+    );
+    expect(result).toEqual({
+      verdict: "suspicious",
+      risk_level: "high",
+      reasons: ["bad"],
+    });
+    expect(checkFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("transient failure twice then ok: returns ok, 3 calls, delays respected", async () => {
+    const checkFn = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("gemini_timeout"))
+      .mockRejectedValueOnce(new Error("gemini_http_429"))
+      .mockResolvedValue({ verdict: "ok", risk_level: "none", reasons: [] });
+    const delays: number[] = [];
+    const originalSetTimeout = setTimeout;
+    vi.spyOn(global, "setTimeout").mockImplementation((fn, ms) => {
+      delays.push(ms as number);
+      return originalSetTimeout(fn, 0);
+    });
+    const { result } = await runComplianceCheckWithRetry(
+      checkFn,
+      mockConfig,
+      mockInput,
+      [500, 1000],
+    );
+    expect(result).toEqual({ verdict: "ok", risk_level: "none", reasons: [] });
+    expect(checkFn).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([500, 1000]);
+  });
+
+  it("persistent failure: exhausts attempts, returns null, 3 calls, delays respected", async () => {
+    const checkFn = vi.fn().mockRejectedValue(new Error("gemini_network"));
+    const delays: number[] = [];
+    const originalSetTimeout = setTimeout;
+    vi.spyOn(global, "setTimeout").mockImplementation((fn, ms) => {
+      delays.push(ms as number);
+      return originalSetTimeout(fn, 0);
+    });
+    const { result } = await runComplianceCheckWithRetry(
+      checkFn,
+      mockConfig,
+      mockInput,
+      [500, 1000],
+    );
+    expect(result).toBeNull();
+    expect(checkFn).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([500, 1000]);
   });
 });
 

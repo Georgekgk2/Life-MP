@@ -617,3 +617,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:3f907ed364f5d5903f7b31ac2f2660a265aabc13f5feaebc178c407e7691f63b`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:29314e5e751a73fbd43be59a7e41a855d9eab59f480751ace05e5fb8477c6834`.
 - **Стан:** grant підготовлено після merge та CI; production promotion і перевірка на сайті очікуються.
 - **Обмеження:** глобальні deployment/SSH та комерційні production gates залишаються закритими.
+
+
+### DEMO-UPDATE-3d12005 — OpenRouter backup і Gemini fallback
+
+- **Кандидат збірки:** main `3d120052b9478499b67e9f201c61e2b38d2a08a1`; PR #193; Release Container Images workflow run 49027345161.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:222540dbbed90bb93b71130b2dbe58b941f538b2dcd830c8e500b676468e3d36`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:720be0ed28254f75b9fcc241405c6516e6677b0cbbfc3d48d27216a03727edab`.
+- **Стан:** grant підготовлено після merge та CI; production promotion і перевірка на сайті очікуються.
+- **Рішення маршрутизації:** запити проходять GPT-5.4 → Muse Ember → GPT-6 Luna → Gemini Flash-Lite з резервним Gemini ключем → Nemotron 3 Ultra, лише останнім резервом для тексту. Muse працює із забороною збору даних провайдером. Nemotron працює за стандартними умовами провайдера та не отримує фото. Модерація має дві паралельні гілки: GPT-5.4 із резервом GPT-6 Luna та Muse із резервом Gemini Flash-Lite і Nemotron останнім. Для маршрутизації беруться `OPENROUTER_API_KEY` і `GEMINI_FALLBACK_API_KEY` із двох рядків захищеного stdin у `.env.routing`. Старий `GEMINI_API_KEY` явно очищується у `.env.routing`.
+- **Перевірки:** SHA-256 OpenRouter-ключа і Gemini fallback звіряються з Compose та середовищем commerce контейнера. OpenRouter-ключ передається лише серверному commerce сервісу. Схема БД не змінюється, міграції не запускаються.
+- **Обмеження:** глобальні deployment/SSH та комерційні production gates залишаються закритими.

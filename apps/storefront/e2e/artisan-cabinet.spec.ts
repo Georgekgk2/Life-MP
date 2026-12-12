@@ -348,9 +348,37 @@ function setupMockArtisanBackend(
 
 async function expectNoHorizontalOverflow(page: Page) {
   const hasOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
   );
   expect(hasOverflow).toBe(false);
+}
+
+async function expectBelowStickyHeader(page: Page, targetSelector: string) {
+  await expect
+    .poll(() =>
+      page.evaluate((selector) => {
+        const header = document.querySelector(".site-header");
+        const target = document.querySelector(selector);
+        if (!header || !target) return false;
+        const headerRect = header.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        return (
+          targetRect.top >= headerRect.bottom &&
+          targetRect.top < window.innerHeight &&
+          targetRect.bottom > headerRect.bottom
+        );
+      }, targetSelector),
+    )
+    .toBe(true);
+}
+
+async function loginToArtisanCabinet(page: Page, email: string) {
+  await page.goto("/artisan/login");
+  await page.getByLabel(/Електронна пошта/).fill(email);
+  await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+  await page.getByRole("button", { name: "Увійти в кабінет" }).click();
 }
 
 test.describe("Real Artisan Cabinet E2E", () => {
@@ -705,7 +733,15 @@ test.describe("Real Artisan Cabinet E2E", () => {
       })
       .click();
     const duplicateTitle = page.getByLabel(/Назва послуги або майстер-класу/);
-    await expect(duplicateTitle).toBeFocused();
+    const usesMobileEditorFocus = await page.evaluate(
+      () => window.matchMedia("(max-width: 47.99rem)").matches,
+    );
+    if (usesMobileEditorFocus) {
+      await expect(page.locator("#artisan-listing-editor-title")).toBeFocused();
+      await expect(duplicateTitle).not.toBeFocused();
+    } else {
+      await expect(duplicateTitle).toBeFocused();
+    }
     await expect(duplicateTitle).toHaveValue("");
     await expect(
       page.getByRole("checkbox", { name: "Офлайн у майстерні" }),
@@ -1398,5 +1434,130 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(
       page.getByRole("heading", { name: "Схвалений свічник (оновлений)" }),
     ).toHaveCount(0);
+  });
+
+  test("keeps profile AI disclosure available before explicit consent on mobile", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+
+    await loginToArtisanCabinet(page, "profile-ai@craft.ua");
+    await page.getByRole("button", { name: "Редагувати профіль" }).click();
+
+    const assistant = page.locator(".artisan-assistant");
+    await expect(
+      assistant.locator(".artisan-assistant__privacy-summary"),
+    ).toBeVisible();
+    const disclosure = assistant.locator(".artisan-assistant__privacy-details");
+    await expect(disclosure).toBeVisible();
+    await expect(disclosure).not.toHaveJSProperty("open", true);
+    await disclosure.getByText("Докладно про дані та провайдерів").click();
+    await expect(disclosure).toHaveJSProperty("open", true);
+    await expect(disclosure).toContainText("Nemotron");
+    await expect(
+      assistant.getByLabel(/Дозволяю передавати цей текст/),
+    ).not.toBeChecked();
+
+    await page
+      .getByRole("textbox", { name: "Опис майстерні" })
+      .fill("Нове приватне формулювання без дозволу.");
+    expect(backend.getAssistantRequests()).toHaveLength(0);
+    const profileJump = page.getByRole("button", {
+      name: "Перейти до помічника опису",
+    });
+    await expect(profileJump).toBeVisible();
+    await profileJump.click();
+    await expect(page.locator("#artisan-ai-assistant-profile")).toBeInViewport({
+      ratio: 0.1,
+    });
+
+    await assistant.getByLabel(/Дозволяю передавати цей текст/).check();
+    expect(backend.getAssistantRequests()).toHaveLength(0);
+    await assistant.getByRole("button", { name: "Почати з питань" }).click();
+    await expect.poll(() => backend.getAssistantRequests()).toHaveLength(1);
+    expect(backend.getAssistantRequests()[0]).toMatchObject({
+      scope: "profile",
+      consent: true,
+    });
+  });
+
+  test("keeps the listing assistant visible without opening the mobile keyboard", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+
+    await loginToArtisanCabinet(page, "listing-ai-mobile@craft.ua");
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+
+    const editorHeading = page.locator("#artisan-listing-editor-title");
+    await expect(editorHeading).toBeFocused();
+    await expect(editorHeading).toBeInViewport({ ratio: 0.5 });
+    await expectBelowStickyHeader(page, "#artisan-listing-editor-title");
+    const assistantJump = page.locator(".artisan-cabinet__assistant-jump");
+    await expect(assistantJump).toBeVisible();
+    await assistantJump.click();
+    const assistant = page.locator("#artisan-ai-assistant-listing");
+    await expect(
+      assistant.locator(".artisan-assistant__privacy-summary"),
+    ).toBeInViewport({ ratio: 0.1 });
+    await expectBelowStickyHeader(page, "#artisan-ai-assistant-listing");
+    await expect(page.locator("#artisan-listing-title")).not.toBeFocused();
+    await page.getByLabel("Назва виробу").fill("Мобільний тестовий виріб");
+    expect(backend.getAssistantRequests()).toHaveLength(0);
+    await expect(
+      assistant.getByLabel(/Дозволяю передавати вміст картки/),
+    ).not.toBeChecked();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("preserves title field focus when opening the listing editor on desktop", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+
+    await loginToArtisanCabinet(page, "listing-ai-desktop@craft.ua");
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+
+    await expect(page.locator("#artisan-listing-title")).toBeFocused();
+    await expect(
+      page.locator(".artisan-assistant__privacy-summary"),
+    ).toBeVisible();
+    expect(backend.getAssistantRequests()).toHaveLength(0);
+  });
+
+  test("focuses the mobile editor heading when the assistant is disabled", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const backend = setupMockArtisanBackend(page);
+    await backend.registerRoutes();
+
+    await loginToArtisanCabinet(page, "listing-no-ai-mobile@craft.ua");
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+
+    await expect(page.locator("#artisan-listing-editor-title")).toBeFocused();
+    await expect(page.locator("#artisan-listing-title")).not.toBeFocused();
+    await expect(page.locator(".artisan-cabinet__assistant-jump")).toHaveCount(
+      0,
+    );
+    expect(backend.getAssistantRequests()).toHaveLength(0);
+  });
+
+  test("does not overflow a 320px mobile viewport", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+
+    await loginToArtisanCabinet(page, "listing-ai-narrow-mobile@craft.ua");
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+    await expect(page.locator("#artisan-listing-editor-title")).toBeVisible();
+
+    await expectNoHorizontalOverflow(page);
   });
 });

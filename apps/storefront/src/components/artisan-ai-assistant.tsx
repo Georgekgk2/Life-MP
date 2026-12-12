@@ -12,6 +12,7 @@ import {
   ARTISAN_AI_ASSISTANT_LISTING_CONSENT,
   ARTISAN_AI_ASSISTANT_PROFILE_CONSENT,
   ARTISAN_AI_ASSISTANT_PRIVACY,
+  ARTISAN_AI_ASSISTANT_PRIVACY_SUMMARY,
 } from "./artisan-ai-disclosure";
 
 type Props = {
@@ -29,6 +30,19 @@ type AssistantRetryAttempt = {
   fields: ArtisanListingDraft;
   focus?: string;
 };
+
+export function jumpToArtisanAssistant(scope: "listing" | "profile") {
+  const assistant = document.getElementById(`artisan-ai-assistant-${scope}`);
+  if (!assistant) return;
+
+  assistant.focus({ preventScroll: true });
+  assistant.scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+    block: "start",
+  });
+}
 
 const FIELD_LABELS: Record<string, string> = {
   title: "Назва",
@@ -249,8 +263,10 @@ export function ArtisanAiAssistant({
 
   return (
     <section
+      id={`artisan-ai-assistant-${scope}`}
       className="artisan-assistant"
       aria-labelledby={`artisan-assistant-title-${scope}`}
+      tabIndex={-1}
     >
       <div className="artisan-assistant__heading">
         <div>
@@ -265,9 +281,15 @@ export function ArtisanAiAssistant({
           Основна модель · GPT-5.4
         </span>
       </div>
-      <p className="artisan-assistant__privacy">
-        {ARTISAN_AI_ASSISTANT_PRIVACY}
+      <p className="artisan-assistant__privacy-summary">
+        {ARTISAN_AI_ASSISTANT_PRIVACY_SUMMARY}
       </p>
+      <details className="artisan-assistant__privacy-details">
+        <summary>Докладно про дані та провайдерів</summary>
+        <p className="artisan-assistant__privacy">
+          {ARTISAN_AI_ASSISTANT_PRIVACY}
+        </p>
+      </details>
       <label className="artisan-assistant__toggle">
         <input
           type="checkbox"

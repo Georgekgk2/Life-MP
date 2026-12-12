@@ -627,3 +627,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Рішення маршрутизації:** запити проходять GPT-5.4 → Muse Ember → GPT-6 Luna → Gemini Flash-Lite з резервним Gemini ключем → Nemotron 3 Ultra, лише останнім резервом для тексту. Muse працює із забороною збору даних провайдером. Nemotron працює за стандартними умовами провайдера та не отримує фото. Модерація має дві паралельні гілки: GPT-5.4 із резервом GPT-6 Luna та Muse із резервом Gemini Flash-Lite і Nemotron останнім. Для маршрутизації беруться `OPENROUTER_API_KEY` і `GEMINI_FALLBACK_API_KEY` із двох рядків захищеного stdin у `.env.routing`. Старий `GEMINI_API_KEY` явно очищується у `.env.routing`.
 - **Перевірки:** SHA-256 OpenRouter-ключа і Gemini fallback звіряються з Compose та середовищем commerce контейнера. OpenRouter-ключ передається лише серверному commerce сервісу. Схема БД не змінюється, міграції не запускаються.
 - **Обмеження:** глобальні deployment/SSH та комерційні production gates залишаються закритими.
+
+
+### DEMO-UPDATE-1f71a15 — моніторинг ШІ
+
+Збірка `1f71a15a4f2a8f4fd31a5d3a15a7122c98545d14`, PR #195, запуск 49032579293. Перевірено походження образів. Розгортання очікується після злиття.
+
+- `ghcr.io/georgekgk2/life-commerce@sha256:f30dea44913f8c5319288a8dfc79bde7a6019cc073867b16c57f2ca0954b8721`
+- `ghcr.io/georgekgk2/life-storefront@sha256:25230221a0724c430b9e52d523d011fc9a4a0d16eee6cc49407234280a733832`
+
+Ключі, конфігурація провайдерів і схема БД залишаються без змін. Перед перемиканням зберігаються попередній Compose і резервна копія БД.

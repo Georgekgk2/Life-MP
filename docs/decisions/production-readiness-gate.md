@@ -601,3 +601,11 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:977da96e7fdb5318223c096cff0e4896e159855b4ee4130df6d73300813d26e1`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:497b990ee82906c2d8be264aff6983241825f6d7275e3c75821b6a332c0e66e4`.
 - **Стан:** код об’єднано, CI пройшов. Розгортання та перевірка на сайті ще очікуються.
 - **Міграція:** `Migration20261212094000` додає поле публічних контактів після перевіреної резервної копії БД.
+
+
+### DEMO-UPDATE-d13c8c1 — Модерація тексту варіантів товару
+
+- **Кандидат збірки:** main `d13c8c1f42a683fbf2375206414bd7aa880aa16a`; PR #187; Release Container Images workflow run 48993419204.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:7061666cfabe102997b90fc417c1d4dea9648dd67b080ba941edadf255c86ae8`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:d9eab0ebfebc5a6d6b99f0af2479dc4d3d9a186edd831cce3b01b22fec37dd98`.
+- **Стан:** grant підготовлено після merge та CI; production promotion і перевірка на сайті очікуються.
+- **Обмеження:** глобальні deployment/SSH та комерційні production gates залишаються закритими.

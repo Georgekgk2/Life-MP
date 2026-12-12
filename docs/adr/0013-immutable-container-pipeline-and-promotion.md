@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-f06f428)**   |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-d13c8c1)**   |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -165,6 +165,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-eb2608c)**  | Авто-апрув закритої бети з Gemini-перевіркою та попередженням команді            | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-ed69438)**  | Зміна фото у схвалених позиціях (→чернетка) та роздільні лінії між варіантами    | **Closed / Runtime-Verified (2026-12-11)**         |
 | **Scoped Demo Update (DEMO-UPDATE-f06f428)**  | Публічні контакти майстрів і виправлення Jest ESM для CI                        | **Merged; promotion pending**                      |
+| **Scoped Demo Update (DEMO-UPDATE-d13c8c1)** | Модерація тексту варіантів товару, PR #187, run 48993419204 | **Merged; promotion pending** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

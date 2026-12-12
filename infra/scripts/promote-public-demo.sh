@@ -7,14 +7,17 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-d13c8c1
-COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:7061666cfabe102997b90fc417c1d4dea9648dd67b080ba941edadf255c86ae8'
-STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:d9eab0ebfebc5a6d6b99f0af2479dc4d3d9a186edd831cce3b01b22fec37dd98'
+STATE=/var/backups/life-mp/demo-9e484fc
+COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:3f907ed364f5d5903f7b31ac2f2660a265aabc13f5feaebc178c407e7691f63b'
+STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:29314e5e751a73fbd43be59a7e41a855d9eab59f480751ace05e5fb8477c6834'
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
+if [[ "$OPERATION" == promote ]]; then exec 8<&0; fi
+exec </dev/null
 
 test "$(uname -m)" = x86_64
 cd "$DIR"
 test -r .env.production
+if [[ -e .env.openai || -L .env.openai ]]; then test -f .env.openai && test ! -L .env.openai; fi
 test -f docker-compose.prod.yml
 test ! -L docker-compose.prod.yml
 test -S /var/run/docker.sock
@@ -25,8 +28,16 @@ for tool in docker jq curl sha256sum base64 flock; do command -v "$tool" >/dev/n
 
 # Read-only operations do not create files or acquire a host mutation lock.
 compose() {
+  local env_files=(--env-file "$DIR/.env.production")
+  if [[ -e "$DIR/.env.openai" || -L "$DIR/.env.openai" ]]; then
+    test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai" || return 1
+    test "$(stat -c '%a' "$DIR/.env.openai")" = 600 || return 1
+    test -f "$STATE/openai-env.sha256" || return 1
+    sha256sum -c "$STATE/openai-env.sha256" >/dev/null || return 1
+    env_files+=(--env-file "$DIR/.env.openai")
+  fi
   docker compose -p life-mp --project-directory "$DIR" \
-    --env-file "$DIR/.env.production" -f "$1" "${@:2}"
+    "${env_files[@]}" -f "$1" "${@:2}"
 }
 validate_host() {
   compose "$DIR/docker-compose.prod.yml" config --quiet
@@ -84,6 +95,12 @@ assert_runtime() {
   assert_service_runtime commerce "$1" || return 1
   assert_service_runtime storefront "$2" || return 1
 }
+verify_ai_runtime() {
+  docker exec life-mp-commerce node -e 'const e=process.env;const ok=Boolean(e.OPENAI_API_KEY)&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="true"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="gemini"&&(!e.GEMINI_MODERATION_MODEL||e.GEMINI_MODERATION_MODEL==="gemini-4-hydrogen");process.exit(ok?0:1)'
+  local columns
+  columns=$(docker exec -i life-mp-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='openai_daily_usage' AND column_name IN ('day_utc','used_tokens','reserved_tokens')")
+  test "$columns" = 3
+}
 runtime_ref() {
   local service=$1 present
   present=$(docker ps -a --filter "name=^/life-mp-$service$" --format '{{.Names}}') || return 1
@@ -113,20 +130,21 @@ case "$OPERATION" in
     ;;
   verify)
     assert_runtime "$COMMERCE" "$STOREFRONT"
+    verify_ai_runtime
     health
     refs
-    echo 'HTTP and image verification passed; operator must also inspect the browser surface.'
+    echo 'HTTP, image, OpenAI flags, configured Gemini moderation model, and quota table verified.'
     exit 0
     ;;
 esac
 
 # Serialize mutations across terminals without touching other projects.
 test -w /var/backups/life-mp
-exec 9>/var/backups/life-mp/demo-d13c8c1.lock
+exec 9>/var/backups/life-mp/demo-9e484fc.lock
 flock -n 9
 # Preserve only candidate YAML and sanitized comparison evidence.
 # mktemp creates a unique mode-0700 sibling directory for every invocation.
-PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-d13c8c1.preflight.XXXXXX")
+PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-9e484fc.preflight.XXXXXX")
 CANDIDATE="$PREFLIGHT/candidate.yml"
 AUTH_CONFIG=
 MUTATED=0
@@ -146,10 +164,20 @@ atomic_compose() {
   fi
 }
 rollback_apps() {
+  if [[ -e "$DIR/.env.openai" || -L "$DIR/.env.openai" ]]; then
+    test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai" || return 1
+    test "$(stat -c '%a' "$DIR/.env.openai")" = 600 || return 1
+    sha256sum -c "$STATE/openai-env.sha256" >/dev/null || return 1
+  fi
   atomic_compose "$STATE/compose.before.yml" || return 1
   start_apps || return 1
   assert_runtime "$OLD_C" "$OLD_S" || return 1
   health || return 1
+  if [[ -f "$DIR/.env.openai" ]]; then
+    sha256sum -c "$STATE/openai-env.sha256" >/dev/null || return 1
+    mv -n "$DIR/.env.openai" "$STATE/openai.env.rolled-back"
+    test ! -e "$DIR/.env.openai" || return 1
+  fi
   touch "$STATE/ROLLBACK_COMPLETE" || return 1
 }
 finish() {
@@ -189,9 +217,9 @@ CANDIDATE_IMAGES=$(compose "$CANDIDATE" config --format json |
 jq -e --arg c "$COMMERCE" --arg s "$STOREFRONT" \
   '.services.commerce.image==$c and .services.storefront.image==$s' <<< "$CANDIDATE_IMAGES" >/dev/null
 ACTIVE_HASH=$(compose "$DIR/docker-compose.prod.yml" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.GEMINI_FALLBACK_API_KEY,.services.commerce.environment.GEMINI_FALLBACK_MODEL,.services.commerce.environment.OPENAI_API_KEY,.services.commerce.environment.OPENAI_ASSISTANT_ENABLED,.services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT,.services.commerce.environment.AI_DRAFT_PROVIDER,.services.commerce.environment.OPENAI_DRAFT_REASONING,.services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
 CANDIDATE_HASH=$(compose "$CANDIDATE" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.GEMINI_FALLBACK_API_KEY,.services.commerce.environment.GEMINI_FALLBACK_MODEL,.services.commerce.environment.OPENAI_API_KEY,.services.commerce.environment.OPENAI_ASSISTANT_ENABLED,.services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT,.services.commerce.environment.AI_DRAFT_PROVIDER,.services.commerce.environment.OPENAI_DRAFT_REASONING,.services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
 printf '%s\n' "$ACTIVE_IMAGES" > "$PREFLIGHT/active.images.json"
 printf '%s\n' "$CANDIDATE_IMAGES" > "$PREFLIGHT/candidate.images.json"
 printf '%s\n' "$ACTIVE_HASH" > "$PREFLIGHT/active.normalized.sha256"
@@ -267,6 +295,7 @@ if [[ -t 0 && -t 1 ]]; then
 fi
 
 if (( RESUMING == 0 )); then
+  test ! -e "$DIR/.env.openai" && test ! -L "$DIR/.env.openai"
   mkdir -m 700 "$STATE"
   cp docker-compose.prod.yml "$STATE/compose.before.yml"
   printf '%s\n%s\n' "$OLD_C" "$OLD_S" > "$STATE/runtime.before.txt"
@@ -284,6 +313,68 @@ else
   echo 'Continuing the captured pre-cutover attempt; existing backup evidence retained.'
 fi
 
+# Parse a bounded ASCII credential from the isolated descriptor. Python reads
+# at most 514 bytes, rejects NUL/control/trailing data, and emits only the key
+# into this shell's command-substitution capture (never terminal/log/argv).
+OPENAI_KEY=$(python3 -I -B -c 'import re,sys; b=sys.stdin.buffer.read(514); m=re.fullmatch(rb"(sk-[A-Za-z0-9_-]{20,509})(?:\x0a)?",b); sys.stdout.write(m.group(1).decode("ascii") if m else ""); sys.exit(0 if m else 2)' <&8) || { exec 8<&-; echo 'Invalid OpenAI credential input.' >&2; exit 2; }
+exec 8<&-
+OPENAI_ENV_TEXT=$(printf 'OPENAI_API_KEY=%s
+OPENAI_ASSISTANT_ENABLED=true
+OPENAI_MODERATION_SHADOW_ENABLED=true
+OPENAI_DAILY_TOKEN_LIMIT=800000
+AI_DRAFT_PROVIDER=gemini
+OPENAI_DRAFT_REASONING=high
+' "$OPENAI_KEY")
+EXPECTED_OPENAI_ENV_HASH=$(printf '%s' "$OPENAI_ENV_TEXT" | sha256sum | awk '{print $1}')
+EXPECTED_OPENAI_RECORD="$EXPECTED_OPENAI_ENV_HASH  $DIR/.env.openai"
+if [[ -e "$DIR/.env.openai" || -L "$DIR/.env.openai" ]]; then
+  test "$RESUMING" = 1
+  test -f "$STATE/openai-env.sha256"
+  test "$(cat "$STATE/openai-env.sha256")" = "$EXPECTED_OPENAI_RECORD"
+  sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+  test "$(sha256sum "$DIR/.env.openai" | awk '{print $1}')" = "$EXPECTED_OPENAI_ENV_HASH"
+else
+  OPENAI_STAGED=$(mktemp "$DIR/.env.openai.next.XXXXXX")
+  chmod 600 "$OPENAI_STAGED"
+  printf '%s' "$OPENAI_ENV_TEXT" > "$OPENAI_STAGED"
+  chmod 600 "$OPENAI_STAGED"
+  STAGED_OPENAI_HASH=$(sha256sum "$OPENAI_STAGED" | awk '{print $1}')
+  test "$STAGED_OPENAI_HASH" = "$EXPECTED_OPENAI_ENV_HASH"
+  if [[ -e "$STATE/openai-env.sha256" || -L "$STATE/openai-env.sha256" ]]; then
+    test -f "$STATE/openai-env.sha256" && test ! -L "$STATE/openai-env.sha256"
+    test "$(cat "$STATE/openai-env.sha256")" = "$EXPECTED_OPENAI_RECORD"
+  else
+    printf '%s
+' "$EXPECTED_OPENAI_RECORD" > "$STATE/openai-env.sha256"
+    chmod 600 "$STATE/openai-env.sha256"
+  fi
+  CHECKSUM_ENTRY=$(cd "$STATE" && sha256sum openai-env.sha256)
+  CHECKSUM_MATCHES=$(grep -Fxc "$CHECKSUM_ENTRY" "$STATE/CHECKSUMS.sha256" || true)
+  test "$CHECKSUM_MATCHES" -le 1
+  if [[ "$CHECKSUM_MATCHES" == 0 ]]; then
+    test "$(grep -Ec '  openai-env.sha256$' "$STATE/CHECKSUMS.sha256" || true)" = 0
+    (cd "$STATE" && sha256sum openai-env.sha256 >> CHECKSUMS.sha256)
+  fi
+  (cd "$STATE" && sha256sum -c CHECKSUMS.sha256 >/dev/null)
+  if ! mv -n "$OPENAI_STAGED" "$DIR/.env.openai" || test -e "$OPENAI_STAGED"; then
+    mv -n "$OPENAI_STAGED" "$STATE/openai.env.conflict.$(date +%s%N)"
+    echo 'Supplemental OpenAI env file appeared concurrently; promotion stopped.' >&2
+    exit 2
+  fi
+  test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai"
+  test "$(stat -c '%a' "$DIR/.env.openai")" = 600
+  sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+fi
+unset OPENAI_KEY OPENAI_ENV_TEXT EXPECTED_OPENAI_ENV_HASH
+sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+compose "$CANDIDATE" config --format json | jq -e \
+  '.services.commerce.environment.OPENAI_ASSISTANT_ENABLED=="true" and
+   .services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED=="true" and
+   .services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT=="800000" and
+   .services.commerce.environment.AI_DRAFT_PROVIDER=="gemini" and
+   .services.commerce.environment.OPENAI_DRAFT_REASONING=="high" and
+   (.services.commerce.environment.OPENAI_API_KEY|length>0)' >/dev/null
+
 docker pull "$COMMERCE"
 docker pull "$STOREFRONT"
 test "$(docker image inspect --format '{{.Architecture}}' "$COMMERCE")" = amd64
@@ -292,6 +383,15 @@ test "$(docker image inspect --format '{{.Architecture}}' "$STOREFRONT")" = amd6
 # Stop if operator configuration changed during backup/pull.
 cmp -s docker-compose.prod.yml "$STATE/compose.before.yml"
 sha256sum -c "$STATE/environment.sha256" >/dev/null
+sha256sum -c "$STATE/openai-env.sha256" >/dev/null
+test "$(stat -c '%a' "$DIR/.env.openai")" = 600
+compose "$CANDIDATE" config --format json | jq -e \
+  '.services.commerce.environment.OPENAI_ASSISTANT_ENABLED=="true" and
+   .services.commerce.environment.OPENAI_MODERATION_SHADOW_ENABLED=="true" and
+   .services.commerce.environment.OPENAI_DAILY_TOKEN_LIMIT=="800000" and
+   .services.commerce.environment.AI_DRAFT_PROVIDER=="gemini" and
+   .services.commerce.environment.OPENAI_DRAFT_REASONING=="high" and
+   (.services.commerce.environment.OPENAI_API_KEY|length>0)' >/dev/null
 assert_runtime "$OLD_C" "$OLD_S"
 # Irreversible attempt marker: no automatic/manual re-promotion after cutover begins.
 touch "$STATE/CUTOVER_STARTED"
@@ -299,8 +399,9 @@ MUTATED=1
 atomic_compose "$CANDIDATE"
 start_apps
 assert_runtime "$COMMERCE" "$STOREFRONT"
-# Run idempotent schema migrations (including Migration20261212094000) after pre-cutover DB backup.
+# Run idempotent schema migrations (including Migration20261212190000) after pre-cutover DB backup.
 docker exec life-mp-commerce node --import tsx node_modules/@medusajs/cli/cli.js db:migrate
+verify_ai_runtime
 health
 touch "$STATE/PROMOTION_COMPLETE"
 MUTATED=0

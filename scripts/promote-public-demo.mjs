@@ -19,7 +19,7 @@ function run(binary, args, capture = false) {
   const result = spawnSync(binary, args, {
     cwd: root,
     encoding: "utf8",
-    stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
+    stdio: capture ? ["ignore", "pipe", "inherit"] : ["ignore", "inherit", "inherit"],
   });
   if (result.error) throw result.error;
   if (result.status !== 0)
@@ -38,6 +38,9 @@ try {
     ])
     .parse(process.argv.slice(2));
   const operation = args[0];
+  if (operation === "promote" && process.stdin.isTTY) {
+    throw new Error("Headless promotion requires the protected OpenAI credential file redirected to stdin.");
+  }
   const authorization = readDemoUpdateAuthorization(root);
   const containment = scanDeploymentContainment(root);
   if (!containment.valid) {
@@ -153,13 +156,17 @@ try {
     resolve(root, authorization.compose_path),
   ).toString("base64");
   const command = `bash --norc -Eeuo pipefail -c ${quote(payload)} -- ${quote(operation)} ${quote(compose)}`;
-  run("ssh", [
-    ...demoUpdateSshOptions(
-      authorization,
-      operation === "promote" && Boolean(process.stdin.isTTY),
-    ),
-    command,
-  ]);
+  const result = spawnSync(
+    "ssh",
+    [...demoUpdateSshOptions(authorization, false), command],
+    {
+      cwd: root,
+      encoding: "utf8",
+      stdio: [operation === "promote" ? "inherit" : "ignore", "inherit", "inherit"],
+    },
+  );
+  if (result.error) throw new Error("SSH operation failed.");
+  if (result.status !== 0) throw new Error(`SSH operation failed (${result.status ?? result.signal}).`);
 } catch (error) {
   console.error(
     error instanceof Error ? error.message : "Demo operation denied.",

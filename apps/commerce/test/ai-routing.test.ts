@@ -27,9 +27,14 @@ const okCompliance = {
   reasons: [],
 };
 
-function geminiResponse(output: unknown, finishReason = "STOP") {
+function geminiResponse(
+  output: unknown,
+  finishReason = "STOP",
+  usageMetadata?: Record<string, unknown>,
+) {
   return new Response(
     JSON.stringify({
+      ...(usageMetadata ? { usageMetadata } : {}),
       candidates: [
         {
           finishReason,
@@ -57,9 +62,14 @@ function openAiResponse(output: unknown) {
   );
 }
 
-function openRouterResponse(output: unknown, finishReason = "stop") {
+function openRouterResponse(
+  output: unknown,
+  finishReason = "stop",
+  usage?: Record<string, unknown>,
+) {
   return new Response(
     JSON.stringify({
+      ...(usage ? { usage } : {}),
       choices: [
         {
           finish_reason: finishReason,
@@ -90,12 +100,154 @@ function enableQuota() {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   queryMock.mockReset();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 describe("unified AI fallback routing", () => {
+  it("records sanitized attempts, error usage, and moderation fallback order", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-gemini-key");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    const logged: Record<string, unknown>[] = [];
+    vi.spyOn(console, "info").mockImplementation((message) => {
+      if (typeof message === "string") logged.push(JSON.parse(message));
+    });
+    let openAiCalls = 0;
+    let routerCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com")) {
+          openAiCalls += 1;
+          if (openAiCalls === 1)
+            return new Response(
+              JSON.stringify({
+                usage: {
+                  input_tokens: 13,
+                  output_tokens: 4,
+                  total_tokens: 17,
+                  secret_provider_field: "must-not-log",
+                },
+                error: { message: "unavailable" },
+              }),
+              { status: 503 },
+            );
+          return openAiResponse(okCompliance);
+        }
+        if (requestUrl.includes("openrouter.ai")) {
+          routerCalls += 1;
+          const { model } = JSON.parse(String(init?.body)) as {
+            model: string;
+          };
+          if (routerCalls === 1)
+            return openRouterResponse({ reply: "Готово" }, "stop", {
+              prompt_tokens: 7,
+              completion_tokens: 3,
+              total_tokens: 10,
+              secret_provider_field: "must-not-log",
+            });
+          expect(model).toBe("meta/muse-ember-1.1:free");
+          return new Response(
+            JSON.stringify({
+              usage: {
+                prompt_tokens: 5,
+                completion_tokens: 2,
+                total_tokens: 7,
+                secret_provider_field: "must-not-log",
+              },
+              error: { code: "upstream_unavailable" },
+            }),
+            { status: 503 },
+          );
+        }
+        return geminiResponse(okCompliance, "STOP", {
+          promptTokenCount: 8,
+          candidatesTokenCount: 3,
+          totalTokenCount: 11,
+          secret_provider_field: "must-not-log",
+        });
+      }),
+    );
+
+    await expect(
+      requestAssistant({ instructions: "Answer", data: {}, schema: {} }),
+    ).resolves.toEqual({ reply: "Готово" });
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual(
+      okCompliance,
+    );
+
+    const attempts = logged
+      .map((record) => record as { component?: string; event?: string })
+      .filter((record) => record.event === "ai_attempt");
+    expect(attempts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          task: "assistant",
+          provider: "openai",
+          model: OPENAI_ASSISTANT_MODEL,
+          attempt: 1,
+          fallback: false,
+          outcome: "error",
+          error_code: "ai_unavailable",
+          input_tokens: 13,
+          output_tokens: 4,
+          total_tokens: 17,
+        }),
+        expect.objectContaining({
+          task: "assistant",
+          provider: "openrouter",
+          model: "meta/muse-ember-1.1:free",
+          attempt: 2,
+          fallback: true,
+          outcome: "success",
+          input_tokens: 7,
+          output_tokens: 3,
+          total_tokens: 10,
+        }),
+        expect.objectContaining({
+          task: "moderation",
+          provider: "openrouter",
+          model: "meta/muse-ember-1.1:free",
+          attempt: 1,
+          fallback: false,
+          outcome: "error",
+          input_tokens: 5,
+          output_tokens: 2,
+          total_tokens: 7,
+        }),
+        expect.objectContaining({
+          task: "moderation",
+          provider: "google",
+          model: GEMINI_MODEL_FLASH_LITE,
+          attempt: 2,
+          fallback: true,
+          outcome: "success",
+          input_tokens: 8,
+          output_tokens: 3,
+          total_tokens: 11,
+        }),
+      ]),
+    );
+    expect(JSON.stringify(logged)).not.toContain("secret_provider_field");
+    expect(JSON.stringify(logged)).not.toContain("must-not-log");
+    expect(attempts.every((event) => event.model !== undefined)).toBe(true);
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        component: "artisan_ai",
+        event: "ai_moderation_pair",
+        outcome: "agreement",
+        verdicts: ["ok", "ok"],
+      }),
+    );
+  });
+
   it("uses the requested model and key order, including separate Gemini credentials", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
@@ -327,7 +479,7 @@ describe("unified AI fallback routing", () => {
         },
         { timeoutMs: 10_000 },
       ),
-    ).rejects.toThrow("ai_unavailable");
+    ).rejects.toThrow("gemini_http_503");
     expect(calls.map(({ provider, model }) => [provider, model])).toEqual([
       ["openrouter", "meta/muse-ember-1.1:free"],
       ["google", GEMINI_MODEL_FLASH_LITE],

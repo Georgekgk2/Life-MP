@@ -17,6 +17,7 @@ import {
 import { readGeminiConfig } from "./config.js";
 import { redactContacts } from "./assistant-contract.js";
 import { generateOpenRouterStructured } from "./openrouter-client.js";
+import { observeAttempt, observeModerationPair } from "./observability.js";
 
 export const OPENAI_ASSISTANT_MODEL = "gpt-5.4";
 const DAILY_TOKEN_LIMIT = 800_000;
@@ -32,6 +33,7 @@ const FALLBACK_MODEL = "gpt-6-luna";
 let sharedPool: Pool | null = null;
 
 type OpenAiInput = {
+  task?: "assistant" | "draft" | "moderation";
   instructions: string;
   data: unknown;
   schema: Record<string, unknown>;
@@ -54,6 +56,7 @@ type Runtime = {
   timeoutMs: number;
   model: string;
   maxOutputTokens: number;
+  onUsage?: (usage: Usage) => void;
 };
 
 export type AssistantMode = "chat" | "review";
@@ -350,6 +353,7 @@ async function invoke(
     throw new Error(controller.aborted ? "ai_timeout" : "ai_failed");
   }
   const usage = parseUsage(payload);
+  if (usage) runtime.onUsage?.(usage);
   const totalTokens =
     typeof usage?.total_tokens === "number"
       ? usage.total_tokens
@@ -489,16 +493,38 @@ async function runOpenAiModel(
   reasoning: AssistantReasoning,
   deadline: number,
   validate?: AssistantOptions["validate"],
+  attempt = 1,
+  fallback = attempt > 1,
 ): Promise<unknown> {
-  const config = readOpenAiConfig();
-  const quota = getQuota();
-  const timeoutMs = remainingTimeout(deadline);
-  if (!config.apiKey || !quota || timeoutMs < 1_000)
-    throw new Error("ai_unavailable");
-  const output = await createRequester(
-    createRuntime(config.apiKey, quota, fetch, timeoutMs, model),
-  )(input, model === OPENAI_ASSISTANT_MODEL ? reasoning : "medium");
-  return validateOutput(output, validate);
+  let usage: Usage | undefined;
+  return observeAttempt(
+    input.task ?? "assistant",
+    "openai",
+    model,
+    async () => {
+      const config = readOpenAiConfig();
+      const quota = getQuota();
+      const timeoutMs = remainingTimeout(deadline);
+      if (!config.apiKey || !quota || timeoutMs < 1_000)
+        throw new Error("ai_unavailable");
+      const runtime = createRuntime(
+        config.apiKey,
+        quota,
+        fetch,
+        timeoutMs,
+        model,
+      );
+      runtime.onUsage = (value) => {
+        usage = value;
+      };
+      const output = await createRequester(runtime)(
+        input,
+        model === OPENAI_ASSISTANT_MODEL ? reasoning : "medium",
+      );
+      return validateOutput(output, validate);
+    },
+    { attempt, fallback, usage: () => usage },
+  );
 }
 
 async function runUnifiedChain(
@@ -511,24 +537,28 @@ async function runUnifiedChain(
   const primary = readGeminiConfig()?.apiKey;
   const backup = process.env["GEMINI_FALLBACK_API_KEY"]?.trim();
   const openRouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
-  const steps: { openAi: boolean; run: () => Promise<unknown> }[] = [];
+  const steps: {
+    openAi: boolean;
+    run: (attempt: number) => Promise<unknown>;
+  }[] = [];
   if (isOpenAiEnabled()) {
     steps.push({
       openAi: true,
-      run: () =>
+      run: (attempt) =>
         runOpenAiModel(
           input,
           OPENAI_ASSISTANT_MODEL,
           reasoning,
           deadline,
           validate,
+          attempt,
         ),
     });
   }
   if (openRouterKey) {
     steps.push({
       openAi: false,
-      run: () =>
+      run: (attempt) =>
         runOpenRouterModel(
           input,
           "meta/muse-ember-1.1:free",
@@ -536,12 +566,14 @@ async function runUnifiedChain(
           deadline,
           photos,
           validate,
+          true,
+          attempt,
         ),
     });
   } else if (primary) {
     steps.push({
       openAi: false,
-      run: () =>
+      run: (attempt) =>
         runGeminiModel(
           input,
           GEMINI_MODEL_FLASH,
@@ -549,20 +581,28 @@ async function runUnifiedChain(
           deadline,
           photos,
           validate,
+          attempt,
         ),
     });
   }
   if (isOpenAiEnabled()) {
     steps.push({
       openAi: true,
-      run: () =>
-        runOpenAiModel(input, FALLBACK_MODEL, reasoning, deadline, validate),
+      run: (attempt) =>
+        runOpenAiModel(
+          input,
+          FALLBACK_MODEL,
+          reasoning,
+          deadline,
+          validate,
+          attempt,
+        ),
     });
   }
   if (backup) {
     steps.push({
       openAi: false,
-      run: () =>
+      run: (attempt) =>
         runGeminiModel(
           input,
           GEMINI_MODEL_FLASH_LITE,
@@ -570,27 +610,31 @@ async function runUnifiedChain(
           deadline,
           photos,
           validate,
+          attempt,
         ),
     });
   }
   if (openRouterKey) {
-    steps.push({
-      openAi: false,
-      run: () =>
-        runOpenRouterModel(
-          input,
-          "nvidia/nemotron-3-ultra-550b-a55b:free",
-          openRouterKey,
-          deadline,
-          photos,
-          validate,
-          false,
-        ),
-    });
+    if (!photos?.length) {
+      steps.push({
+        openAi: false,
+        run: (attempt) =>
+          runOpenRouterModel(
+            input,
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            openRouterKey,
+            deadline,
+            photos,
+            validate,
+            false,
+            attempt,
+          ),
+      });
+    }
   } else if (primary) {
     steps.push({
       openAi: false,
-      run: () =>
+      run: (attempt) =>
         runGeminiModel(
           input,
           GEMINI_MODEL_HYDROGEN,
@@ -598,16 +642,19 @@ async function runUnifiedChain(
           deadline,
           photos,
           validate,
+          attempt,
         ),
     });
   }
   if (steps.length === 0) throw new Error("ai_unavailable");
   let lastError: unknown = new Error("ai_unavailable");
   let openAiQuotaExhausted = false;
+  let attempt = 0;
   for (const step of steps) {
     if (openAiQuotaExhausted && step.openAi) continue;
     try {
-      return await step.run();
+      attempt += 1;
+      return await step.run(attempt);
     } catch (error) {
       lastError = error;
       if (
@@ -630,19 +677,32 @@ async function runOpenRouterModel(
   photos?: { mimeType: string; base64: string }[],
   validate: AssistantOptions["validate"] = (output) => output,
   schemaSupported = true,
+  attempt = 1,
 ): Promise<unknown> {
   if (model === "nvidia/nemotron-3-ultra-550b-a55b:free" && photos?.length)
     throw new Error("ai_unavailable");
-  const timeoutMs = remainingTimeout(deadline);
-  return generateOpenRouterStructured({
-    ...input,
-    photos,
+  let usage: Usage | undefined;
+  return observeAttempt(
+    input.task ?? "assistant",
+    "openrouter",
     model,
-    apiKey,
-    timeoutMs,
-    validate,
-    schemaSupported,
-  });
+    async () => {
+      const timeoutMs = remainingTimeout(deadline);
+      return generateOpenRouterStructured({
+        ...input,
+        photos,
+        model,
+        apiKey,
+        timeoutMs,
+        validate,
+        schemaSupported,
+        onUsage: (value) => {
+          usage = value;
+        },
+      });
+    },
+    { attempt, fallback: attempt > 1, usage: () => usage },
+  );
 }
 
 async function runGeminiModel(
@@ -652,17 +712,30 @@ async function runGeminiModel(
   deadline: number,
   photos?: { mimeType: string; base64: string }[],
   validate?: AssistantOptions["validate"],
+  attempt = 1,
 ): Promise<unknown> {
-  const timeoutMs = remainingTimeout(deadline);
-  if (timeoutMs < 1_000) throw new Error("ai_unavailable");
-  const output = await generateGeminiStructured({
-    ...input,
+  let usage: Usage | undefined;
+  return observeAttempt(
+    input.task ?? "assistant",
+    "google",
     model,
-    apiKey,
-    ...(photos ? { photos } : {}),
-    timeoutMs,
-  });
-  return validateOutput(output, validate);
+    async () => {
+      const timeoutMs = remainingTimeout(deadline);
+      if (timeoutMs < 1_000) throw new Error("ai_unavailable");
+      const output = await generateGeminiStructured({
+        ...input,
+        model,
+        apiKey,
+        ...(photos ? { photos } : {}),
+        timeoutMs,
+        onUsage: (value) => {
+          usage = value;
+        },
+      });
+      return validateOutput(output, validate);
+    },
+    { attempt, fallback: attempt > 1, usage: () => usage },
+  );
 }
 
 function validateOutput(
@@ -687,7 +760,7 @@ export async function requestAssistant(
   const timeoutMs = options.timeoutMs ?? ROUTING_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   return runUnifiedChain(
-    input,
+    { ...input, task: "assistant" },
     reasoning,
     deadline,
     undefined,
@@ -705,6 +778,7 @@ export async function generateListingDraft(
     mimeType,
   }));
   const request: OpenAiInput = {
+    task: "draft",
     instructions: LISTING_DRAFT_SYSTEM_PROMPT,
     data: { ...input, images: undefined },
     schema: openAiDraftSchema(),
@@ -746,6 +820,7 @@ export async function checkListingCompliance(
       : {}),
   };
   const inputRequest: OpenAiInput = {
+    task: "moderation",
     instructions: LISTING_COMPLIANCE_SYSTEM_PROMPT,
     data: safeInput,
     schema: openAiSchema({
@@ -770,6 +845,7 @@ export async function checkListingCompliance(
     (review): review is ModerationReview => review !== null,
   );
   const blocked = reviews.some((review) => review.safetyBlocked);
+  observeModerationPair(reviews.map(({ result }) => result.verdict));
   const suspicious = reviews.some(
     ({ result }) => result.verdict === "suspicious",
   );
@@ -840,6 +916,7 @@ async function runModerationOpenRouter(
       apiKey: key,
     },
   ];
+  let attempt = 0;
   for (const { model, schemaSupported, apiKey } of sequence) {
     try {
       const result =
@@ -851,6 +928,7 @@ async function runModerationOpenRouter(
               deadline,
               undefined,
               validate,
+              ++attempt,
             )) as ListingComplianceResult)
           : ((await runOpenRouterModel(
               input,
@@ -860,6 +938,7 @@ async function runModerationOpenRouter(
               undefined,
               validate,
               schemaSupported,
+              ++attempt,
             )) as ListingComplianceResult);
       return { result, safetyBlocked: blocked };
     } catch (error) {
@@ -893,6 +972,7 @@ async function runModerationOpenAi(
   validate: AssistantOptions["validate"],
 ): Promise<ModerationReview | null> {
   let blocked = false;
+  let attempt = 0;
   for (const model of [OPENAI_ASSISTANT_MODEL, FALLBACK_MODEL]) {
     try {
       return {
@@ -902,6 +982,7 @@ async function runModerationOpenAi(
           reasoning,
           deadline,
           validate,
+          ++attempt,
         )) as ListingComplianceResult,
         safetyBlocked: blocked,
       };
@@ -933,18 +1014,22 @@ async function runModerationGemini(
     Boolean(entry),
   );
   let blocked = false;
+  let attempt = 0;
   for (const { model, apiKey } of sequence) {
     const timeoutMs = remainingTimeout(deadline);
     if (timeoutMs < 1_000) break;
     try {
-      const output = await generateGeminiStructured({
-        ...input,
+      const output = await runGeminiModel(
+        input,
         model,
         apiKey,
-        timeoutMs,
-      });
+        deadline,
+        undefined,
+        validate,
+        ++attempt,
+      );
       return {
-        result: validateOutput(output, validate) as ListingComplianceResult,
+        result: output as ListingComplianceResult,
         safetyBlocked: blocked,
       };
     } catch (error) {

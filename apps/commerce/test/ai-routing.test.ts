@@ -8,6 +8,7 @@ import {
 import {
   OPENAI_ASSISTANT_MODEL,
   checkListingCompliance,
+  generateListingDraft,
   requestAssistant,
 } from "../src/modules/ai-draft/provider.js";
 
@@ -19,6 +20,12 @@ vi.mock("pg", () => ({
     query = queryMock;
   },
 }));
+
+const okCompliance = {
+  verdict: "ok",
+  risk_level: "none",
+  reasons: [],
+};
 
 function geminiResponse(output: unknown, finishReason = "STOP") {
   return new Response(
@@ -34,6 +41,40 @@ function geminiResponse(output: unknown, finishReason = "STOP") {
   );
 }
 
+function openAiResponse(output: unknown) {
+  return new Response(
+    JSON.stringify({
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [{ type: "output_text", text: JSON.stringify(output) }],
+        },
+      ],
+      usage: { total_tokens: 41 },
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function complianceInput() {
+  return {
+    title: "Опис послуги",
+    description: "Перевірити формулювання.",
+    category_slug: null,
+    listing_type: "service" as const,
+  };
+}
+
+function enableQuota() {
+  vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
+  queryMock.mockImplementation(async (sql: string) =>
+    String(sql).includes("INSERT")
+      ? { rows: [{ day_utc: "2026-12-12" }] }
+      : { rows: [] },
+  );
+}
+
 afterEach(() => {
   queryMock.mockReset();
   vi.unstubAllEnvs();
@@ -41,22 +82,28 @@ afterEach(() => {
 });
 
 describe("unified AI fallback routing", () => {
-  it("uses Hydrogen before Flash and rotates the credential before a weaker model", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
+  it("uses the requested model and key order, including separate Gemini credentials", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-test-key");
-    const calls: { url: string; key: string }[] = [];
+    enableQuota();
+    const calls: { model: string; key: string }[] = [];
     const fetch = vi.fn(
       async (url: string | URL | Request, init?: RequestInit) => {
-        calls.push({
-          url: String(url),
-          key:
-            (init?.headers as Record<string, string>)["x-goog-api-key"] ?? "",
-        });
-        if (calls.length === 1) {
+        if (String(url).includes("api.openai.com")) {
+          const model = String(
+            (JSON.parse(String(init?.body)) as { model?: unknown }).model,
+          );
+          calls.push({ model, key: "openai-test-key" });
           return new Response("{}", { status: 503 });
         }
+        const model = String(url).split("/models/")[1]?.split(":")[0] ?? "";
+        const key =
+          (init?.headers as Record<string, string>)["x-goog-api-key"] ?? "";
+        calls.push({ model, key });
+        if (calls.length < 5) return new Response("{}", { status: 503 });
         return geminiResponse({ reply: "Готово" });
       },
     );
@@ -64,28 +111,45 @@ describe("unified AI fallback routing", () => {
 
     await expect(
       requestAssistant(
-        {
-          instructions: "Answer briefly",
-          data: { question: "Hi" },
-          schema: {
-            type: "object",
-            properties: { reply: { type: "string" } },
-            required: ["reply"],
-          },
-        },
-        { timeoutMs: 5_000 },
+        { instructions: "Answer", data: {}, schema: {} },
+        { timeoutMs: 20_000 },
       ),
     ).resolves.toEqual({ reply: "Готово" });
 
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.url).toContain(GEMINI_MODEL_HYDROGEN);
-    expect(calls[0]?.key).toBe("primary-test-key");
-    expect(calls[1]?.url).toContain(GEMINI_MODEL_HYDROGEN);
-    expect(calls[1]?.key).toBe("backup-test-key");
-    expect(GEMINI_MODEL_FLASH).not.toBe(GEMINI_MODEL_HYDROGEN);
+    expect(calls).toEqual([
+      { model: OPENAI_ASSISTANT_MODEL, key: "openai-test-key" },
+      { model: GEMINI_MODEL_FLASH, key: "primary-test-key" },
+      { model: "gpt-6-luna", key: "openai-test-key" },
+      { model: GEMINI_MODEL_FLASH_LITE, key: "backup-test-key" },
+      { model: GEMINI_MODEL_HYDROGEN, key: "primary-test-key" },
+    ]);
   });
 
-  it("retries semantic validation on the next provider attempt", async () => {
+  it("skips a missing primary Gemini credential and never uses the backup for primary models", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-only-key");
+    const calls: { model: string; key: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const model = String(url).split("/models/")[1]?.split(":")[0] ?? "";
+        const key =
+          (init?.headers as Record<string, string>)["x-goog-api-key"] ?? "";
+        calls.push({ model, key });
+        return geminiResponse({ reply: "Готово" });
+      }),
+    );
+    await expect(
+      requestAssistant({ instructions: "Answer", data: {}, schema: {} }),
+    ).resolves.toEqual({ reply: "Готово" });
+    expect(calls).toEqual([
+      { model: GEMINI_MODEL_FLASH_LITE, key: "backup-only-key" },
+    ]);
+  });
+
+  it("retries semantic validation on the next configured provider", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
@@ -98,20 +162,11 @@ describe("unified AI fallback routing", () => {
 
     await expect(
       requestAssistant(
-        {
-          instructions: "Answer briefly",
-          data: { question: "Hi" },
-          schema: {
-            type: "object",
-            properties: { reply: { type: "string" } },
-            required: ["reply"],
-          },
-        },
+        { instructions: "Answer", data: {}, schema: {} },
         {
           timeoutMs: 5_000,
           validate(output) {
-            const reply = (output as { reply?: string }).reply;
-            if (reply !== "accepted")
+            if ((output as { reply?: string }).reply !== "accepted")
               throw new Error("invalid semantic result");
             return output;
           },
@@ -121,144 +176,286 @@ describe("unified AI fallback routing", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("treats Gemini safety blocks as terminal and does not try another model", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
+  it("starts independent OpenAI and Google moderation checks in parallel", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-test-key");
-    const fetch = vi.fn(async () => geminiResponse({}, "SAFETY"));
+    enableQuota();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let started = 0;
+    let bothStarted!: () => void;
+    const both = new Promise<void>((resolve) => (bothStarted = resolve));
+    const fetch = vi.fn(async (url: string | URL | Request) => {
+      started += 1;
+      if (started === 2) bothStarted();
+      await gate;
+      if (String(url).includes("api.openai.com"))
+        return openAiResponse(okCompliance);
+      return geminiResponse(okCompliance);
+    });
     vi.stubGlobal("fetch", fetch);
 
-    await expect(
-      requestAssistant(
-        { instructions: "Check", data: {}, schema: {} },
-        { timeoutMs: 5_000 },
-      ),
-    ).rejects.toThrow("gemini_blocked");
-    expect(fetch).toHaveBeenCalledOnce();
+    const moderation = checkListingCompliance(complianceInput(), {
+      timeoutMs: 5_000,
+    });
+    await both;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    release();
+    await expect(moderation).resolves.toEqual(okCompliance);
   });
 
-  it("tries the complete five-model fallback chain in order", async () => {
+  it("requires both providers to agree on approval", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
-    vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
-    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
-    queryMock.mockImplementation(async (sql: string) =>
-      String(sql).includes("INSERT")
-        ? { rows: [{ day_utc: "2026-12-12" }] }
-        : { rows: [] },
-    );
-    const models: string[] = [];
-    const fetch = vi.fn(
-      async (url: string | URL | Request, init?: RequestInit) => {
-        let model: string;
-        if (String(url).includes("api.openai.com")) {
-          model = String(
-            (JSON.parse(String(init?.body)) as { model?: unknown }).model,
-          );
-        } else {
-          model = String(url).split("/models/")[1]?.split(":")[0] ?? "";
-        }
-        models.push(model);
-        if (models.length < 5) return new Response("{}", { status: 503 });
-        return geminiResponse({ reply: "Готово" });
-      },
-    );
-    vi.stubGlobal("fetch", fetch);
-
-    await expect(
-      requestAssistant(
-        {
-          instructions: "Answer briefly",
-          data: { question: "Hi" },
-          schema: {
-            type: "object",
-            properties: { reply: { type: "string" } },
-            required: ["reply"],
-          },
-        },
-        { timeoutMs: 20_000 },
-      ),
-    ).resolves.toEqual({ reply: "Готово" });
-
-    expect(models).toEqual([
-      OPENAI_ASSISTANT_MODEL,
-      "gpt-6-luna",
-      GEMINI_MODEL_HYDROGEN,
-      GEMINI_MODEL_FLASH,
-      GEMINI_MODEL_FLASH_LITE,
-    ]);
-    expect(queryMock).toHaveBeenCalledTimes(4);
-  });
-
-  it("stops at a valid GPT-5.4 suspicious moderation verdict", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
-    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
-    vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
-    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
-    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
-    queryMock.mockImplementation(async (sql: string) =>
-      String(sql).includes("INSERT")
-        ? { rows: [{ day_utc: "2026-12-12" }] }
-        : { rows: [] },
-    );
-    const fetch = vi.fn(
-      async (_url: string | URL | Request, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body)) as { model?: string };
-        expect(body.model).toBe(OPENAI_ASSISTANT_MODEL);
-        return new Response(
-          JSON.stringify({
-            status: "completed",
-            output: [
-              {
-                type: "message",
-                content: [
-                  {
-                    type: "output_text",
-                    text: JSON.stringify({
-                      verdict: "suspicious",
-                      risk_level: "high",
-                      reasons: ["Потрібна перевірка тверджень."],
-                    }),
-                  },
-                ],
-              },
-            ],
-            usage: { total_tokens: 41 },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      },
-    );
-    vi.stubGlobal("fetch", fetch);
-
-    await expect(
-      checkListingCompliance(
-        {
-          title: "Опис послуги",
-          description: "Перевірити формулювання.",
-          category_slug: null,
-          listing_type: "service",
-        },
-        { timeoutMs: 20_000 },
-      ),
-    ).resolves.toEqual({
+    enableQuota();
+    const suspicious = {
       verdict: "suspicious",
       risk_level: "high",
-      reasons: ["Потрібна перевірка тверджень."],
+      reasons: ["Потрібно перевірити твердження."],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) =>
+        String(url).includes("api.openai.com")
+          ? openAiResponse(suspicious)
+          : geminiResponse(okCompliance),
+      ),
+    );
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual({
+      verdict: "suspicious",
+      risk_level: "high",
+      reasons: ["Потрібно перевірити твердження."],
     });
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(queryMock).toHaveBeenCalledTimes(2);
   });
 
-  it("does not start another provider attempt when the overall deadline is too short", async () => {
+  it("preserves a shared ok verdict with low risk", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    enableQuota();
+    const lowRisk = {
+      verdict: "ok",
+      risk_level: "low",
+      reasons: ["Незначна редакторська примітка."],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) =>
+        String(url).includes("api.openai.com")
+          ? openAiResponse(lowRisk)
+          : geminiResponse(lowRisk),
+      ),
+    );
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual(
+      lowRisk,
+    );
+  });
+
+  it("preserves a low-risk suspicious verdict when the other provider is unavailable", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    enableQuota();
+    const suspicious = {
+      verdict: "suspicious",
+      risk_level: "low",
+      reasons: ["Потрібна редакторська перевірка."],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) =>
+        String(url).includes("api.openai.com")
+          ? openAiResponse(suspicious)
+          : new Response("{}", { status: 503 }),
+      ),
+    );
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual({
+      verdict: "suspicious",
+      risk_level: "low",
+      reasons: ["Потрібна редакторська перевірка."],
+    });
+  });
+
+  it("fails closed when one moderation provider is unavailable and the other returns ok", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    enableQuota();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) =>
+        String(url).includes("api.openai.com")
+          ? new Response("{}", { status: 503 })
+          : geminiResponse(okCompliance),
+      ),
+    );
+    await expect(checkListingCompliance(complianceInput())).rejects.toThrow(
+      "ai_unavailable",
+    );
+  });
+
+  it("keeps a safety refusal in manual review even when Luna and Google return ok", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    enableQuota();
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).includes("api.openai.com")) {
+          const model = String(
+            (JSON.parse(String(init?.body)) as { model?: unknown }).model,
+          );
+          calls.push(model);
+          if (model === OPENAI_ASSISTANT_MODEL) {
+            return new Response(
+              JSON.stringify({
+                status: "completed",
+                output: [{ content: [{ type: "refusal" }] }],
+              }),
+              { status: 200 },
+            );
+          }
+          return openAiResponse(okCompliance);
+        }
+        calls.push(GEMINI_MODEL_FLASH);
+        return geminiResponse(okCompliance);
+      }),
+    );
+    await expect(
+      checkListingCompliance(complianceInput()),
+    ).resolves.toMatchObject({
+      verdict: "suspicious",
+      risk_level: "high",
+    });
+    expect(calls).toContain("gpt-6-luna");
+  });
+
+  it("rechecks a Gemini refusal with the backup key but never converts the refusal into approval", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-test-key");
+    enableQuota();
+    const geminiCalls: { model: string; key: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).includes("api.openai.com"))
+          return openAiResponse(okCompliance);
+        const model = String(url).split("/models/")[1]?.split(":")[0] ?? "";
+        const key =
+          (init?.headers as Record<string, string>)["x-goog-api-key"] ?? "";
+        geminiCalls.push({ model, key });
+        return model === GEMINI_MODEL_FLASH
+          ? geminiResponse({}, "SAFETY")
+          : geminiResponse(okCompliance);
+      }),
+    );
+    await expect(
+      checkListingCompliance(complianceInput()),
+    ).resolves.toMatchObject({
+      verdict: "suspicious",
+      risk_level: "high",
+    });
+    expect(geminiCalls).toEqual([
+      { model: GEMINI_MODEL_FLASH, key: "primary-test-key" },
+      { model: GEMINI_MODEL_FLASH_LITE, key: "backup-test-key" },
+    ]);
+  });
+
+  it("skips the second OpenAI model when the shared daily quota is exhausted", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    queryMock.mockResolvedValue({ rows: [] });
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).includes("api.openai.com")) {
+          calls.push(
+            String(
+              (JSON.parse(String(init?.body)) as { model?: unknown }).model,
+            ),
+          );
+          return new Response("{}", { status: 503 });
+        }
+        calls.push(String(url).split("/models/")[1]?.split(":")[0] ?? "");
+        return geminiResponse({ reply: "Готово" });
+      }),
+    );
+    await expect(
+      requestAssistant({ instructions: "Answer", data: {}, schema: {} }),
+    ).resolves.toEqual({ reply: "Готово" });
+    expect(calls).toEqual([GEMINI_MODEL_FLASH]);
+  });
+
+  it("keeps draft images on GPT and forwards them as mapped Gemini image parts", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
+    vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
+    enableQuota();
+    const bodies: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        bodies.push({ url: String(url), body });
+        if (String(url).includes("api.openai.com"))
+          return new Response("{}", { status: 503 });
+        return geminiResponse({
+          title: "Виріб",
+          description: "Опис виробу",
+          listing_type: "product",
+          category_slug: null,
+          price_uah: null,
+          service_format: null,
+          compliance_warnings: [],
+        });
+      }),
+    );
+    const image = Buffer.from("image-bytes").toString("base64");
+    await generateListingDraft(
+      {
+        mode: "draft",
+        images: [{ mimeType: "image/webp", base64: image }],
+        workshopContext: { workshopName: "Майстерня", recentListings: [] },
+      },
+      { timeoutMs: 5_000 },
+    );
+    expect(bodies[0]?.body).toMatchObject({
+      model: OPENAI_ASSISTANT_MODEL,
+      input: [
+        {
+          content: expect.arrayContaining([
+            expect.objectContaining({ type: "input_image" }),
+          ]),
+        },
+      ],
+    });
+    const geminiParts = ((
+      bodies[1]?.body["contents"] as { parts?: unknown[] }[]
+    )?.[0]?.parts ?? []) as Record<string, unknown>[];
+    expect(geminiParts).toContainEqual(
+      expect.objectContaining({
+        inline_data: { mime_type: "image/webp", data: image },
+      }),
+    );
+  });
+
+  it("does not begin provider requests when the shared deadline cannot fit a call", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-
     await expect(
       requestAssistant(
         { instructions: "Answer", data: {}, schema: {} },
@@ -266,5 +463,19 @@ describe("unified AI fallback routing", () => {
       ),
     ).rejects.toThrow("ai_unavailable");
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when fewer than two moderation providers can produce a verdict", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    enableQuota();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 503 })),
+    );
+    await expect(checkListingCompliance(complianceInput())).rejects.toThrow(
+      "ai_unavailable",
+    );
   });
 });

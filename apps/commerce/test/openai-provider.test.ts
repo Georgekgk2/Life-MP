@@ -164,7 +164,7 @@ describe("OpenAI Responses provider", () => {
     );
   });
 
-  it("treats an OpenAI refusal as terminal", async () => {
+  it("returns an OpenAI safety refusal as blocked for independent routing", async () => {
     const quota = makeQuota();
     const fetch = vi.fn(
       async () =>

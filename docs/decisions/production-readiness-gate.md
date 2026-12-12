@@ -609,3 +609,11 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:7061666cfabe102997b90fc417c1d4dea9648dd67b080ba941edadf255c86ae8`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:d9eab0ebfebc5a6d6b99f0af2479dc4d3d9a186edd831cce3b01b22fec37dd98`.
 - **Стан:** grant підготовлено після merge та CI; production promotion і перевірка на сайті очікуються.
 - **Обмеження:** глобальні deployment/SSH та комерційні production gates залишаються закритими.
+
+
+### DEMO-UPDATE-9e484fc — Асистент майстра, облік квоти й паралельна модерація
+
+- **Кандидат збірки:** main `9e484fc623d0a5b465ec6d5d99aa16bf3de34e96`; PR #189; Release Container Images workflow run 49010165491.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:3f907ed364f5d5903f7b31ac2f2660a265aabc13f5feaebc178c407e7691f63b`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:29314e5e751a73fbd43be59a7e41a855d9eab59f480751ace05e5fb8477c6834`.
+- **Стан:** grant підготовлено після merge та CI; production promotion і перевірка на сайті очікуються.
+- **Обмеження:** глобальні deployment/SSH та комерційні production gates залишаються закритими.

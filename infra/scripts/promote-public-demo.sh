@@ -7,9 +7,9 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-ed69438
-COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:5d31b0a8bc3068ebf796f96d0d994b94083a36365bab82465be1c267d5deb3a4'
-STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:76b9eab7ab0fcdeefd2465b1ffaf5acea8bda2ec8fa1874a0aae6fbf35097bc4'
+STATE=/var/backups/life-mp/demo-f06f428
+COMMERCE='ghcr.io/georgekgk2/life-commerce@sha256:977da96e7fdb5318223c096cff0e4896e159855b4ee4130df6d73300813d26e1'
+STOREFRONT='ghcr.io/georgekgk2/life-storefront@sha256:497b990ee82906c2d8be264aff6983241825f6d7275e3c75821b6a332c0e66e4'
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 
 test "$(uname -m)" = x86_64
@@ -122,18 +122,28 @@ esac
 
 # Serialize mutations across terminals without touching other projects.
 test -w /var/backups/life-mp
-exec 9>/var/backups/life-mp/demo-ed69438.lock
+exec 9>/var/backups/life-mp/demo-f06f428.lock
 flock -n 9
-TEMP=$(mktemp -d "$DIR/.demo-update.XXXXXX")
+# Preserve only candidate YAML and sanitized comparison evidence.
+# mktemp creates a unique mode-0700 sibling directory for every invocation.
+PREFLIGHT=$(mktemp -d "/var/backups/life-mp/demo-f06f428.preflight.XXXXXX")
+CANDIDATE="$PREFLIGHT/candidate.yml"
 AUTH_CONFIG=
 MUTATED=0
 OLD_C=
 OLD_S=
 
 atomic_compose() {
-  cp "$1" "$TEMP/compose.next.yml" || return 1
-  chmod 600 "$TEMP/compose.next.yml" || return 1
-  mv -f "$TEMP/compose.next.yml" "$DIR/docker-compose.prod.yml" || return 1
+  local staged
+  staged=$(mktemp "$DIR/.compose.next.XXXXXX") || return 1
+  if ! cp "$1" "$staged" || ! chmod 600 "$staged"; then
+    mv "$staged" "$STATE/compose-stage-failed.$(date +%s%N)" || return 1
+    return 1
+  fi
+  if ! mv -f "$staged" "$DIR/docker-compose.prod.yml"; then
+    mv "$staged" "$STATE/compose-stage-failed.$(date +%s%N)" || return 1
+    return 1
+  fi
 }
 rollback_apps() {
   atomic_compose "$STATE/compose.before.yml" || return 1
@@ -160,7 +170,6 @@ finish() {
       echo 'STOP: rollback verification failed. No DB restore/prune is permitted.' >&2
     fi
   fi
-  rm -rf -- "$TEMP"
   exit "$rc"
 }
 trap finish EXIT
@@ -168,18 +177,27 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-printf '%s' "$CANDIDATE_BASE64" | base64 --decode > "$TEMP/candidate.yml"
-compose "$TEMP/candidate.yml" config --quiet
-compose "$DIR/docker-compose.prod.yml" config --format json > "$TEMP/active.json"
-compose "$TEMP/candidate.yml" config --format json > "$TEMP/candidate.json"
+printf '%s' "$CANDIDATE_BASE64" | base64 --decode > "$CANDIDATE"
+chmod 600 "$CANDIDATE"
+compose "$CANDIDATE" config --quiet
+# Persist only image references and hashes of normalized configuration.
+# Rendered config containing secrets flows through jq and sha256sum only.
+ACTIVE_IMAGES=$(compose "$DIR/docker-compose.prod.yml" config --format json |
+  jq -ce '{services:{commerce:{image:.services.commerce.image},storefront:{image:.services.storefront.image}}}')
+CANDIDATE_IMAGES=$(compose "$CANDIDATE" config --format json |
+  jq -ce '{services:{commerce:{image:.services.commerce.image},storefront:{image:.services.storefront.image}}}')
 jq -e --arg c "$COMMERCE" --arg s "$STOREFRONT" \
-  '.services.commerce.image==$c and .services.storefront.image==$s' "$TEMP/candidate.json" >/dev/null
-# Same project directory ensures relative paths resolve identically for both files.
-# Materialize both sides: process-substitution failures must not compare as empty output.
-jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' "$TEMP/active.json" > "$TEMP/active.normalized.json"
-jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' "$TEMP/candidate.json" > "$TEMP/candidate.normalized.json"
-cmp -s "$TEMP/active.normalized.json" "$TEMP/candidate.normalized.json"
-
+  '.services.commerce.image==$c and .services.storefront.image==$s' <<< "$CANDIDATE_IMAGES" >/dev/null
+ACTIVE_HASH=$(compose "$DIR/docker-compose.prod.yml" config --format json |
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
+CANDIDATE_HASH=$(compose "$CANDIDATE" config --format json |
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.STOREFRONT_PUBLIC_URL,.services.commerce.environment.R2_ACCOUNT_ID,.services.commerce.environment.R2_ACCESS_KEY_ID,.services.commerce.environment.R2_SECRET_ACCESS_KEY,.services.commerce.environment.R2_BUCKET_NAME,.services.commerce.environment.R2_ENDPOINT,.services.commerce.environment.RESEND_API_KEY,.services.commerce.environment.ARTISAN_EMAIL_FROM,.services.commerce.environment.STAFF_NOTIFY_EMAIL,.services.commerce.environment.GEMINI_API_KEY,.services.commerce.environment.GEMINI_MODEL,.services.commerce.environment.GEMINI_MODERATION_MODEL,.services.commerce.environment.AUTO_APPROVE_LISTINGS,.services.storefront.environment.TEAM_PORTAL_ENABLED,.services.commerce.environment.SHOWCASE_ENABLED,.services.storefront.environment.SHOWCASE_ENABLED)' | sha256sum | awk '{print $1}')
+printf '%s\n' "$ACTIVE_IMAGES" > "$PREFLIGHT/active.images.json"
+printf '%s\n' "$CANDIDATE_IMAGES" > "$PREFLIGHT/candidate.images.json"
+printf '%s\n' "$ACTIVE_HASH" > "$PREFLIGHT/active.normalized.sha256"
+printf '%s\n' "$CANDIDATE_HASH" > "$PREFLIGHT/candidate.normalized.sha256"
+[[ "$ACTIVE_HASH" == "$CANDIDATE_HASH" ]]
+(cd "$PREFLIGHT" && sha256sum candidate.yml active.images.json candidate.images.json active.normalized.sha256 candidate.normalized.sha256 > SHA256SUMS)
 if [[ "$OPERATION" == rollback ]]; then
   test -d "$STATE"
   test ! -L "$STATE"
@@ -234,7 +252,7 @@ OLD_S=$(docker inspect --format '{{.Config.Image}}' life-mp-storefront)
 [[ "$OLD_S" =~ ^ghcr\.io/georgekgk2/life-storefront@sha256:[a-f0-9]{64}$ ]]
 assert_runtime "$OLD_C" "$OLD_S"
 jq -e --arg c "$OLD_C" --arg s "$OLD_S" \
-  '.services.commerce.image==$c and .services.storefront.image==$s' "$TEMP/active.json" >/dev/null
+  '.services.commerce.image==$c and .services.storefront.image==$s' "$PREFLIGHT/active.images.json" >/dev/null
 check_pre_cutover_resume
 
 # Interactive operator credentials live only in a temporary Docker config.
@@ -253,8 +271,10 @@ if (( RESUMING == 0 )); then
   cp docker-compose.prod.yml "$STATE/compose.before.yml"
   printf '%s\n%s\n' "$OLD_C" "$OLD_S" > "$STATE/runtime.before.txt"
   sha256sum "$DIR/.env.production" > "$STATE/environment.sha256"
-  DB_USER=$(jq -er '.services.postgres.environment.POSTGRES_USER' "$TEMP/active.json")
-  DB_NAME=$(jq -er '.services.postgres.environment.POSTGRES_DB' "$TEMP/active.json")
+  DB_USER=$(docker exec life-mp-postgres printenv POSTGRES_USER)
+  DB_NAME=$(docker exec life-mp-postgres printenv POSTGRES_DB)
+  test -n "$DB_USER"
+  test -n "$DB_NAME"
   docker exec life-mp-postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$STATE/database.dump"
   test -s "$STATE/database.dump"
   docker exec -i life-mp-postgres pg_restore -l < "$STATE/database.dump" >/dev/null
@@ -276,10 +296,10 @@ assert_runtime "$OLD_C" "$OLD_S"
 # Irreversible attempt marker: no automatic/manual re-promotion after cutover begins.
 touch "$STATE/CUTOVER_STARTED"
 MUTATED=1
-atomic_compose "$TEMP/candidate.yml"
+atomic_compose "$CANDIDATE"
 start_apps
 assert_runtime "$COMMERCE" "$STOREFRONT"
-# Run idempotent schema migrations (Migration20261210120000) after pre-cutover DB backup.
+# Run idempotent schema migrations (including Migration20261212094000) after pre-cutover DB backup.
 docker exec life-mp-commerce node --import tsx node_modules/@medusajs/cli/cli.js db:migrate
 health
 touch "$STATE/PROMOTION_COMPLETE"

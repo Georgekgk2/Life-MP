@@ -1,8 +1,8 @@
 # Life-MP — «ЛАЙФ»
 
-Life-MP — український монорепозиторій для майбутнього багатопостачальницького маркетплейсу. Поточний репозиторій призначений для локальної розробки, тестування та контрольованих sandbox-сценаріїв. **Це не production, не staging і не дозвіл на комерційний запуск.**
+Life-MP — український монорепозиторій для багатопостачальницького маркетплейсу. Код у цьому репозиторії підтримує локальну розробку й контрольовані сценарії. Закрита бета `public-demo` працює на `https://life-mp.pp.ua`; **це не комерційний production і не дозвіл на комерційний запуск.**
 
-> **Коротко про межу:** на `https://life-mp.pp.ua` живе закрита бета (`public-demo`): реальний кабінет майстра за інвайт-кодом, позиції з фото, автоматична ШІ-перевірка з авто-апрувом, портал модерації `/team` і публічна вітрина (реальні позиції + підписані демо-приклади). Комерційний запуск і досі заблокований: бойові платежі, фіскалізація, реальна доставка, виплати та юридична модель не ввімкнені.
+> **Коротко про межу:** на `https://life-mp.pp.ua` працює закрита бета (`public-demo`) із кабінетом майстра, модерацією та публічною вітриною. Образи зібрано з merge commit PR #199 (`71be6b4`) і закріплено за digest у релізному PR #200 (`b79c11c`, після злиття `e3a9a35`). Комерційний запуск і далі заблокований: бойові платежі, фіскалізація, реальна доставка, виплати та юридична модель не ввімкнені.
 
 ## Перед початком
 
@@ -66,7 +66,7 @@ pnpm --filter @life/storefront dev
 - реальний API Нової Пошти, бойові ЕН/ТТН і fulfillment SLA;
 - vendor settlements, affiliate payouts і booking;
 - production auth/onboarding для комерційного запуску (живе лише invite-only бета-кабінет майстра), public regulated claims та CMS runtime;
-- комерційний production server і promotion для комерційного запуску (живе лише `public-demo` closed-beta хост із щоденними зашифрованими бекапами в R2; див. [disaster-recovery](docs/runbooks/disaster-recovery.md)).
+- комерційний production server і promotion для комерційного запуску (живе лише `public-demo` closed-beta хост; див. [посібник покупця й майстра V3](docs/runbooks/life-v3.md) та [аварійне відновлення](docs/runbooks/disaster-recovery.md)).
 
 Внутрішні кошик, checkout, order split, escrow та tracking fixtures можуть існувати як **sandbox/draft** для UI або тестів. Вони не є фінансовою, юридичною чи логістичною операційною системою. Commerce capability guard у `apps/commerce/src/index.ts` навмисно залишає checkout, payment, fiscalization, order split, shipment, affiliate payout і booking поза production scope.
 
@@ -80,18 +80,20 @@ pnpm --filter @life/storefront dev
 - [ERD v1](docs/architecture/erd-v1.md)
 - [Ворота production readiness](docs/decisions/production-readiness-gate.md)
 
-## Статус розгортання та політика ізоляції (2026-12-12)
+## Статус розгортання та політика ізоляції (2026-12-13)
 
 Проєкт Life-MP розділений на два контури:
 
-- **Public-demo Closed Beta (`https://life-mp.pp.ua`)** — живий хост із незмінними образами `DEMO-UPDATE-ed69438` (commerce `sha256:5d31b0a8`, storefront `sha256:76b9eab7`), ввімкнено: `ARTISAN_CABINET_MODE=closed-beta`, `AUTO_APPROVE_LISTINGS=true`, `GEMINI_MODERATION_MODEL=gemini-4-hydrogen`, `SHOWCASE_ENABLED=true`, `TEAM_PORTAL_ENABLED=true`, R2 private media, Resend (`life.jorvis.app`), щоденні GPG-шифровані бекапи в R2 (`life-mp-media/db-backups/`, утримання 35 днів). Всі фічі працюють, але **комерційні транзакції вимкнені** (`published` блокується в бета-режимі, оплата/доставка/фіскалізація не підключені).
+- **Public-demo Closed Beta (`https://life-mp.pp.ua`)** — source commit `71be6b4b975cf9f885cef8a806db0f35b897e2eb` пройшов CI у PR #199 і створив образи в GitHub Release Container Images run 49070513498. PR #200 лише зафіксував перевірені digest для promotion і пройшов CI; злитий commit `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`. Commerce працює з `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront — з `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Перед міграцією створено й перевірено резервну копію `/var/backups/life-mp/demo-71be6b4`. `Migration20261213090000` додала `catalog_listing.approved_snapshot`; лічильники міграцій змінилися з `188 21 5 15` на `189 21 5 15`. Перевірка знайшла 10 схвалених позицій, 10 знімків і 0 розбіжностей. Усі сервіси були healthy після переходу.
+- **Перевірка сайту:** домашня сторінка, каталог, збережене, майстри, кошик і вхід у кабінет відповіли HTTP 200 на ширинах 320, 390, 728 і 1366 px. Форма звернення була видима на сторінці позиції. Запит не надсилали; живі операції майстра й реальна відповідь AI в цьому проході не перевіряли.
+- **Комерційна межа:** закрита бета не вмикає бойові платежі, фіскалізацію, доставку, виплати або комерційне оформлення замовлень. Відкриті рішення перелічено в `docs/decisions/open-questions.md`.
 - **Commercial production** — `STRICT NO-GO` до закриття бізнес-рішень у `docs/decisions/open-questions.md` (`CAT-1..6`, `COM-1..8`, `LOG-1..7`, `EVT-1..7`, `AFF-1..2`) і ADR 0004 (production server isolation).
 
-Політика репозиторію: `infra/deployment-policy.json` статус `CONTAINED`; скрипти віддаленого виконання вилучено. До затвердження продакшн-гейтів будь-які прямі мутації комерційного хоста заборонені.
+Релізні образи походять із PR #199 і його перевіреної збірки. PR #200 зафіксував їхні digest, пройшов CI та злився до promotion. Попередня пара образів і перевірений дамп збережені для відкату. Операційні докази зафіксовано у [воротах readiness](docs/decisions/production-readiness-gate.md). Посібник V3 описує використання продукту, а комерційний production gate лишається закритим.
 
 ## Безпека
 
 - Не додавайте секрети, auth tokens, PII, реальні документи вендорів або `.env` до Git.
 - Не використовуйте `.env.example` як production-конфігурацію.
 - Не обходьте decision gates «тимчасовим» checkout, payment, shipment або vendor onboarding.
-- Не виконуйте production runbook: він заблокований до авторизованого discovery, юридичних/фінансових рішень та окремого sign-off.
+- Не використовуйте комерційний production runbook для змін `public-demo`; застосовуйте лише окремий погоджений операційний контур із точним образом, резервною копією та міграцією.

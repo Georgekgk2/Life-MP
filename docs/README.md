@@ -1,7 +1,7 @@
 # Документація «ЛАЙФ»
 
-**Дата огляду структури:** 2026-08-23
-**Поточний статус системи:** локальна розробка та контрольований sandbox; комерційний production — **не готовий і заблокований**.
+**Дата огляду структури:** 2026-12-13
+**Поточний статус системи:** на `life-mp.pp.ua` працює закрита бета `public-demo`; комерційний production — **не готовий і заблокований**.
 
 Цей файл є головною картою документації. Він не замінює рішення або докази, на які посилається.
 
@@ -44,13 +44,14 @@
 | --------------------------------------------- | --------------------------------------------------------------------- |
 | Увімкнені, вимкнені та заблоковані можливості | [Межі запуску](decisions/launch-scope.md)                             |
 | Бізнесові, юридичні та операційні блокери     | [Реєстр відкритих рішень](decisions/open-questions.md)                |
-| Докази та статус production gate              | [Ворота production readiness](decisions/production-readiness-gate.md) |
+| Докази public-demo та статус комерційного production gate | [Ворота production readiness](decisions/production-readiness-gate.md) |
 | Public DNS/TLS/HTTP infrastructure evidence    | [Infrastructure cutover evidence](decisions/production-infrastructure-cutover-2026-08-23.md) |
 | Фактична структура системи                    | [Огляд архітектури](architecture/overview.md)                         |
 | Фактична модель даних marketplace             | [ERD v1](architecture/erd-v1.md)                                      |
 | Рішення, які не можна змінювати неявно        | [Каталог ADR](adr/)                                                   |
 | Локальний запуск і перевірки                  | [Посібник локальної розробки](runbooks/local-development.md)          |
 | Реєстр документації та власники               | [Реєстр документації](documentation-register.md)                      |
+| Використання маркетплейсу покупцями й майстрами | [Посібник V3](runbooks/life-v3.md)                                   |
 
 ## Архітектура
 
@@ -92,7 +93,11 @@
 - [Безпека та політика стримування](runbooks/security-and-containment.md)
 - [Sandbox-замовлення та відгуки](runbooks/transactional-sandbox-runbook.md)
 - [Авторизоване обстеження production-сервера](runbooks/production-server-discovery.md) — лише read-only і лише після письмового дозволу.
-- [Production-розгортання](runbooks/remote-server-production-deployment-guide.md) — заблокований неопераційний документ; виконувати не можна.
+- [Commercial production deployment](runbooks/remote-server-production-deployment-guide.md) — залишається заблокованим; цей документ не описує зміни закритої бети.
+
+## Посібник користувача
+
+- [Посібник V3 для покупців і майстрів](runbooks/life-v3.md) — робота з каталогом, зверненнями, позиціями та їхніми версіями.
 
 ## Шаблони
 

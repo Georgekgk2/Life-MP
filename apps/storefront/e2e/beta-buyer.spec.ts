@@ -22,13 +22,48 @@ async function expectFeedbackInView(
   expect(box).not.toBeNull();
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
-  expect(box!.y).toBeGreaterThanOrEqual(0);
+  const header = await page.locator(".site-header").boundingBox();
+  expect(header).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height + 8);
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
 }
 
 test.describe("beta buyer mobile feedback", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
+  });
+
+  test("keeps success and failure feedback below the sticky header", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    let responseStatus = 202;
+    await page.route("**/showcase/api/listings/lst_cup/inquiry", (route) =>
+      route.fulfill({
+        status: responseStatus,
+        json: { status: responseStatus === 202 ? "sent" : "error" },
+      }),
+    );
+
+    for (const width of [320, 360, 375, 390, 728, 1366]) {
+      for (const height of [667, 800]) {
+        for (const status of [202, 500]) {
+          responseStatus = status;
+          await page.setViewportSize({ width, height });
+          await page.goto("/catalog/keramika-i-posud/lst_cup");
+          await fillInquiry(page);
+          await page.getByRole("button", { name: "Надіслати запит" }).click();
+
+          const feedback = page.locator(
+            "#showcase-inquiry .showcase-inquiry__feedback",
+          );
+          await expect(feedback).toContainText(
+            status === 202 ? "Запит прийнято" : "Не вдалося надіслати запит",
+          );
+          await expectFeedbackInView(page, feedback);
+        }
+      }
+    }
   });
 
   test("focuses and reveals acceptance after the form is replaced", async ({

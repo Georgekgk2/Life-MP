@@ -7,11 +7,11 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-71be6b4
+STATE=/var/backups/life-mp/demo-b194b07
 PREVIOUS_STATE=/var/backups/life-mp/demo-9e484fc
 ROUTING_STATE=/var/backups/life-mp/demo-3d12005
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:67b0f89e64d7bd1ee340846316be44e0401d3d30d2dba90ceb9acb6d9ef4f706
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:9b3dcc8a00894365b078206fd73618d9fcbbd95e66cbba9e1f4be6e522d17fb0
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING
@@ -124,11 +124,6 @@ runtime_ref() {
     docker inspect --format '{{.Config.Image}}' "life-mp-$service"
   fi
 }
-# Bounded additive schema step for Migration20261213090000; never a schema rollback.
-MIGRATION=Migration20261213090000
-MIGRATION_SHA256=d166b482c8a7695bd86b3c68a73abfb50c2edbaa15cfa24e43c4c23cbf88fca4
-MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
-MIGRATION_RUNNER=life-mp-migrate-71be6b4
 psql_scalar() {
   docker exec -i life-mp-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'
 }
@@ -136,7 +131,7 @@ schema_column() {
   psql_scalar <<< "SELECT data_type||':'||is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='catalog_listing' AND column_name='approved_snapshot'"
 }
 migration_recorded() {
-  psql_scalar <<< "SELECT count(*) FROM mikro_orm_migrations WHERE name='$MIGRATION'"
+  psql_scalar <<< "SELECT count(*) FROM mikro_orm_migrations WHERE name='Migration20261213090000'"
 }
 migration_counts() {
   psql_scalar <<< "SELECT (SELECT count(*) FROM mikro_orm_migrations)||' '||(SELECT count(*) FROM link_module_migrations)||' '||(SELECT count(*) FROM script_migrations)||' '||(SELECT count(*) FROM catalog_listing)"
@@ -144,55 +139,6 @@ migration_counts() {
 verify_schema() {
   test "$(schema_column)" = 'jsonb:YES' || return 1
   test "$(migration_recorded)" = 1 || return 1
-}
-candidate_image_file() {
-  docker run --rm --pull never --network none --cap-drop ALL --security-opt no-new-privileges \
-    --entrypoint "$1" "$COMMERCE" "${@:2}"
-}
-migration_preflight() {
-  local listed applied name pending=()
-  test -f "$STATE/BACKUP_COMPLETE" && test ! -L "$STATE/BACKUP_COMPLETE" || return 1
-  test ! -e "$STATE/MIGRATION_STARTED" || return 1
-  (cd "$STATE" && sha256sum -c CHECKSUMS.sha256 >/dev/null) || return 1
-  docker exec -i life-mp-postgres pg_restore -l < "$STATE/database.dump" >/dev/null || return 1
-  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$COMMERCE" | grep -Fxq "$COMMERCE" || return 1
-  test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/$MIGRATION.ts" | awk '{print $1}')" = "$MIGRATION_SHA256" || return 1
-  test -z "$(schema_column)" || return 1
-  test "$(migration_recorded)" = 0 || return 1
-  listed=$(candidate_image_file ls -1 "$MIGRATION_SOURCE") || return 1
-  applied=$(psql_scalar <<< "SELECT name FROM mikro_orm_migrations") || return 1
-  while IFS= read -r name; do
-    [[ "$name" =~ ^Migration[0-9]{14}\.ts$ ]] || return 1
-    grep -Fxq "${name%.ts}" <<< "$applied" || pending+=("${name%.ts}")
-  done <<< "$listed"
-  test "${#pending[@]}" = 1 && test "${pending[0]}" = "$MIGRATION" || return 1
-  test -z "$(docker ps -a --filter "name=^/$MIGRATION_RUNNER$" --format '{{.Names}}')" || return 1
-}
-run_bounded_migration() {
-  # One-shot candidate container: no published ports, no dependent services, no links or scripts.
-  compose "$CANDIDATE" run --rm --no-deps -T --name "$MIGRATION_RUNNER" commerce \
-    node --import tsx node_modules/@medusajs/cli/cli.js db:migrate --skip-scripts --skip-links --all-or-nothing
-}
-verify_migration_result() {
-  local before after
-  verify_schema || return 1
-  read -r -a before < "$STATE/migration.before.txt" || return 1
-  read -r -a after <<< "$(migration_counts)" || return 1
-  test "${#before[@]}" = 4 && test "${#after[@]}" = 4 || return 1
-  test "${after[0]}" = "$(( before[0] + 1 ))" || return 1
-  test "${after[1]}" = "${before[1]}" && test "${after[2]}" = "${before[2]}" || return 1
-  # after[3] (catalog_listing rows) is evidence only: the live prior app may still write.
-  printf '%s\n' "${after[*]}" > "$STATE/migration.after.txt" || return 1
-  test -z "$(docker ps -a --filter "name=^/$MIGRATION_RUNNER$" --format '{{.Names}}')" || return 1
-  # The old pair must remain offline throughout the migration.
-  assert_runtime "$OLD_C" "$OLD_S" || return 1
-  apps_stopped || return 1
-}
-apps_stopped() {
-  local service
-  for service in commerce storefront; do
-    test "$(docker inspect --format '{{.State.Running}}' "life-mp-$service")" = false || return 1
-  done
 }
 start_apps() {
   compose "$DIR/docker-compose.prod.yml" stop --timeout 30 storefront || return 1
@@ -333,7 +279,6 @@ check_pre_cutover_resume() {
     test -f "$STATE/BACKUP_COMPLETE"
     test ! -e "$STATE/CUTOVER_STARTED"
     test ! -e "$STATE/PROMOTION_COMPLETE"
-    test ! -e "$STATE/MIGRATION_STARTED"
     test ! -e "$STATE/ROLLBACK_COMPLETE"
     (cd "$STATE" && sha256sum -c CHECKSUMS.sha256 >/dev/null)
     sha256sum -c "$STATE/environment.sha256" >/dev/null
@@ -409,23 +354,7 @@ compose "$CANDIDATE" config --format json | jq -e \
    (.services.commerce.environment.GEMINI_API_KEY|length==0) and
    (.services.commerce.environment.GEMINI_FALLBACK_API_KEY|length>0)' >/dev/null
 assert_runtime "$OLD_C" "$OLD_S"
-# Bounded additive migration after verified backup and digest, with application writes paused.
-if ! migration_preflight; then
-  echo 'STOP: migration preflight failed; schema and applications unchanged.' >&2
-  exit 1
-fi
 health || exit 1
-MUTATED=1
-compose "$DIR/docker-compose.prod.yml" stop --timeout 30 storefront commerce
-apps_stopped || exit 1
-migration_counts > "$STATE/migration.before.txt"
-# Irreversible schema marker: this release ID may not resume or migrate again.
-touch "$STATE/MIGRATION_STARTED"
-if ! run_bounded_migration || ! verify_migration_result; then
-  echo 'STOP: bounded migration failed or did not verify; prior pair recovery requested; no DB restore/prune.' >&2
-  exit 1
-fi
-touch "$STATE/MIGRATION_COMPLETE"
 cmp -s docker-compose.prod.yml "$STATE/compose.before.yml"
 sha256sum -c "$STATE/environment.sha256" >/dev/null
 verify_credentials

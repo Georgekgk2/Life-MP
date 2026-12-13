@@ -257,6 +257,16 @@
     background: var(--color-surface-muted);
   }
 
+  .team-card__note--flag {
+    border-left-color: var(--color-danger);
+  }
+
+  .team-card__note--flag ul {
+    margin: 0;
+    padding-left: var(--space-4);
+    font-size: var(--text-sm);
+  }
+
   .team-card__note-title {
     color: var(--color-ink-muted);
     font-size: var(--text-sm);

@@ -38,6 +38,11 @@ type MockListing = {
   submitted_at: string;
   updated_at: string;
   vendor: { id: string; name: string };
+  automated_flag?: {
+    reasons: string[];
+    risk_level: string | null;
+    created_at: string | null;
+  } | null;
   media: Array<{
     id: string;
     position: number;
@@ -104,6 +109,11 @@ function setupMockTeamBackend(page: Page) {
       submitted_at: new Date(Date.now() - 7200000).toISOString(),
       updated_at: new Date(Date.now() - 7200000).toISOString(),
       vendor: { id: "vnd_01", name: "Медова Майстерня" },
+      automated_flag: {
+        reasons: ["Опис обіцяє лікувальний ефект."],
+        risk_level: "high",
+        created_at: new Date(Date.now() - 7100000).toISOString(),
+      },
       media: [
         {
           id: "med_e2e_01",
@@ -504,6 +514,14 @@ test.describe("Team Moderation Portal E2E", () => {
       page.getByRole("heading", { name: "Липовий мед з лісових пасік" }),
     ).toBeVisible();
     await expect(page.getByText("від 350 ₴", { exact: true })).toBeVisible();
+    const flagNote = page.getByRole("complementary", {
+      name: "Автоматична перевірка",
+    });
+    await expect(flagNote).toHaveCount(1);
+    await expect(flagNote).toContainText(
+      "Автоматична перевірка позначила позицію",
+    );
+    await expect(flagNote).toContainText("Опис обіцяє лікувальний ефект.");
     if (screenshotDir) {
       await page.screenshot({
         path: `${screenshotDir}/04-dashboard-listings-${proj}.png`,

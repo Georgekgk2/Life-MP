@@ -81,6 +81,11 @@ export type VendorCatalogListingArchiveInput = {
   actorId: string;
 };
 
+/** Stored photo objects that no other listing still references. */
+export type VendorCatalogListingArchiveResult = {
+  storageKeys: string[];
+};
+
 export type ArtisanApplicationWithConsentInput = {
   name: string;
   workshopName: string;
@@ -183,7 +188,7 @@ export type MarketplaceServiceType = {
   ) => Promise<Record<string, unknown>>;
   archiveVendorCatalogListing: (
     input: VendorCatalogListingArchiveInput,
-  ) => Promise<void>;
+  ) => Promise<VendorCatalogListingArchiveResult>;
   submitCatalogListing: (input: {
     listingId: string;
     vendorId: string;

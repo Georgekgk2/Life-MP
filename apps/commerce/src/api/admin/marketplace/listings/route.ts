@@ -46,6 +46,8 @@ function toTime(value: unknown): number {
 /**
  * Latest automatic flag raised for the listing's current submission. Flags
  * from earlier submissions are dropped: the artisan has changed the text since.
+ * A listing without `submitted_at` has no live submission (every transition
+ * out of review clears it), so any flag it has is stale and none is shown.
  */
 export function pickAutomatedFlags(
   listings: Record<string, unknown>[],
@@ -59,8 +61,14 @@ export function pickAutomatedFlags(
     const listingId = event["listing_id"];
     const created = toTime(event["created_at"]);
     const since = submittedAt.get(listingId);
-    if (since === undefined || !Number.isFinite(created)) continue;
-    if (Number.isFinite(since) && created < since) continue;
+    if (
+      since === undefined ||
+      !Number.isFinite(since) ||
+      !Number.isFinite(created) ||
+      created < since
+    ) {
+      continue;
+    }
     const current = flags.get(listingId);
     if (current && toTime(current.created_at) >= created) continue;
     const payload = (event["payload"] ?? {}) as Record<string, unknown>;
@@ -81,6 +89,48 @@ export function pickAutomatedFlags(
     });
   }
   return flags;
+}
+
+const FLAG_LOOKUP_CONCURRENCY = 10;
+
+/**
+ * Newest flag per listing, read as one bounded query per listing (take 1,
+ * created at or after the current submission). A shared `take` across the
+ * page could let one noisy listing crowd out the others' flags. The page size
+ * is capped at 100 by `adminPaginationFields`, so this is at most 100 small
+ * indexed reads, run a few at a time.
+ */
+export async function loadAutomatedFlags(
+  service: Pick<ListingService, "listAuditEvents">,
+  listings: Record<string, unknown>[],
+): Promise<Map<unknown, AutomatedFlag>> {
+  const submitted = listings.filter((listing) =>
+    Number.isFinite(toTime(listing["submitted_at"])),
+  );
+  const events: Record<string, unknown>[] = [];
+  for (let i = 0; i < submitted.length; i += FLAG_LOOKUP_CONCURRENCY) {
+    const batch = submitted.slice(i, i + FLAG_LOOKUP_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map((listing) =>
+        service.listAuditEvents(
+          {
+            listing_id: listing["id"],
+            action: "auto_moderation_flagged",
+            created_at: {
+              $gte: new Date(toTime(listing["submitted_at"])),
+            },
+          },
+          {
+            select: ["listing_id", "payload", "created_at"],
+            order: { created_at: "DESC" },
+            take: 1,
+          },
+        ),
+      ),
+    );
+    for (const rows of results) events.push(...rows);
+  }
+  return pickAutomatedFlags(submitted, events);
 }
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -115,20 +165,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     vendors.map(({ id, name }) => [id as unknown, { id, name }]),
   );
 
-  const flagEvents = listings.length
-    ? await marketplaceService.listAuditEvents(
-        {
-          listing_id: listings.map((listing) => listing["id"]),
-          action: "auto_moderation_flagged",
-        },
-        {
-          select: ["listing_id", "payload", "created_at"],
-          order: { created_at: "DESC" },
-          take: 500,
-        },
-      )
-    : [];
-  const flagByListing = pickAutomatedFlags(listings, flagEvents);
+  const flagByListing = await loadAutomatedFlags(marketplaceService, listings);
 
   const presented = await presentListings(listings, marketplaceService, {
     includeDecisionHistory: true,

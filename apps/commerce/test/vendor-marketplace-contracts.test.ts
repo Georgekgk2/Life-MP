@@ -1033,12 +1033,14 @@ describe("vendor listing route tenant and publish-state guards", () => {
       const archiveVendorCatalogListing = vi
         .fn()
         .mockResolvedValue({ storageKeys: [] });
+      const createAuditEvents = vi.fn().mockResolvedValue({});
       const service = {
         listVendorMembers: vi
           .fn()
           .mockResolvedValue([{ vendor_id: "vendor_1" }]),
         retrieveCatalogListing: vi.fn().mockResolvedValue(listing),
         archiveVendorCatalogListing,
+        createAuditEvents,
       };
       const res = response();
       await deleteVendorListing(
@@ -1056,9 +1058,55 @@ describe("vendor listing route tenant and publish-state guards", () => {
         expectedUpdatedAt: "2026-12-12T12:00:00.123Z",
         actorId: "auth_1",
       });
+      // The test scope has no link query, so the product lookup fails and
+      // the cleanup audit must say so.
+      expect(createAuditEvents).toHaveBeenCalledWith({
+        actor_id: "auth_1",
+        actor_type: "vendor_member",
+        action: "listing_archive_cleanup",
+        tenant_id: "vendor_1",
+        listing_id: listing.id,
+        payload: {
+          removed_objects: 0,
+          failed_objects: 0,
+          archived_products: 0,
+          failed_products: 0,
+          failed_product_lookup: true,
+        },
+      });
       expect(res.status()).toBe(200);
       expect(res.body()).toEqual({ deleted: true, id: listing.id });
     }
+  });
+
+  it("still answers 200 when the cleanup audit cannot be written", async () => {
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
+      retrieveCatalogListing: vi.fn().mockResolvedValue({
+        id: "listing_1",
+        vendor_id: "vendor_1",
+        state: "draft",
+        updated_at: new Date("2026-12-12T12:00:00.123Z"),
+      }),
+      archiveVendorCatalogListing: vi
+        .fn()
+        .mockResolvedValue({ storageKeys: [] }),
+      createAuditEvents: vi.fn().mockRejectedValue(new Error("audit down")),
+      warn: vi.fn(),
+    };
+    const res = response();
+    await deleteVendorListing(
+      {
+        auth_context: { auth_identity_id: "auth_1" },
+        params: { listing_id: "listing_1" },
+        body: { expected_updated_at: "2026-12-12T12:00:00.123Z" },
+        scope: { resolve: () => service },
+      } as never,
+      res.res as never,
+    );
+    expect(service.createAuditEvents).toHaveBeenCalledOnce();
+    expect(res.status()).toBe(200);
+    expect(res.body()).toEqual({ deleted: true, id: "listing_1" });
   });
 
   it("requires a client revision token when archiving a listing", async () => {

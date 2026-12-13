@@ -57,14 +57,68 @@ const NEGATED_GUARANTEE_PATTERN =
   /(?:без\s+гаранті\p{L}*(?:\s+результат\p{L}*)?|не\s+гарант\p{L}*(?:\s+\p{L}+){0,2}|гаранті\p{L}*(?:\s+\p{L}+){0,3}\s+не\s+(?:нада\p{L}*|обіця\p{L}*))/giu;
 const POSITIVE_GUARANTEE_PATTERN = /гарант\p{L}*/iu;
 
-// Fail-closed disclaimer allow-list. A negation is ignored only when the
-// whole sentence is a plain disclaimer: it starts with «не …» (optionally
-// after a short fixed subject), names one allowed medical phrase, and has
-// no question, comparison, contrast, conjunction or second clause.
-const PLAIN_MEDICAL_DISCLAIMER_PATTERN =
-  /^(?:(?:це|цей|ця|ці|це\s+мило|мило|крем|бальзам|чай|продукт|засіб|виріб|наш(?:а|е|і)?\s+\p{L}+)\s+)?не\s+(?:лікує|є\s+ліками|є\s+ліки|ліки|є\s+лікувальним\s+засобом|є\s+лікарським\s+засобом|замінює\s+(?:лікування|консультацію\s+лікаря)|має\s+лікувального\s+ефекту)(?!\p{L})(?<tail>[\p{L}\s'’-]*)$/iu;
-const DISCLAIMER_TAIL_FORBIDDEN_PATTERN =
-  /(?<!\p{L})(?:так|як|краще|ніж|ніщо|жоден|жодна|жодне|ніхто|хіба|лише|тільки|лиш|а|й|і|та|але|проте|однак|зате|натомість|що|бо|адже)(?!\p{L})/iu;
+// Fail-closed disclaimer allow-list. A sentence is ignored by the lexical
+// medical-claim checks only when the whole sentence is:
+//   [allowed subject ]не <allowed negated phrase>[ <1–3 allowed nouns>]
+// with single spaces, letters only and no question mark. Anything else —
+// other words, punctuation, hyphens, apostrophes, conjunctions — is kept.
+const DISCLAIMER_SUBJECTS = [
+  "це",
+  "цей",
+  "ця",
+  "ці",
+  "мило",
+  "крем",
+  "бальзам",
+  "чай",
+  "продукт",
+  "засіб",
+  "виріб",
+  "наш продукт",
+  "наш засіб",
+  "наше мило",
+  "наш чай",
+  "наш крем",
+];
+const DISCLAIMER_NEGATIONS = [
+  "не лікує",
+  "не є ліками",
+  "не є ліки",
+  "не ліки",
+  "не є лікувальним засобом",
+  "не є лікарським засобом",
+  "не замінює лікування",
+  "не замінює консультацію лікаря",
+  "не має лікувального ефекту",
+];
+// Usual forms of conditions a disclaimer may name, e.g. «не лікує дерматит».
+const DISCLAIMER_TAIL_WORDS = new Set([
+  "захворювання",
+  "захворювань",
+  "хвороби",
+  "хвороб",
+  "хворобу",
+  "дерматит",
+  "дерматиту",
+  "екзему",
+  "екзема",
+  "екземи",
+  "акне",
+  "алергію",
+  "алергії",
+  "псоріаз",
+  "псоріазу",
+  "симптоми",
+  "симптомів",
+  "недуги",
+  "недуг",
+  "шкірних",
+  "хронічних",
+]);
+const PLAIN_MEDICAL_DISCLAIMER_PATTERN = new RegExp(
+  `^(?:(?:${DISCLAIMER_SUBJECTS.join("|")}) )?(?:${DISCLAIMER_NEGATIONS.join("|")})(?<tail>(?: \\p{L}+){0,3})$`,
+  "iu",
+);
 // Delimiter runs are kept with the sentence so «?!» marks the whole sentence.
 const SENTENCE_PATTERN = /[^.!?;\n]+[.!?;\n]*|[.!?;\n]+/gu;
 
@@ -74,11 +128,10 @@ function isPlainMedicalDisclaimer(sentence: string): boolean {
   const body = sentence.slice(0, sentence.length - delimiters.length).trim();
   const match = PLAIN_MEDICAL_DISCLAIMER_PATTERN.exec(body);
   if (!match) return false;
-  const tail = match.groups?.tail ?? "";
-  return (
-    !DISCLAIMER_TAIL_FORBIDDEN_PATTERN.test(tail) &&
-    !HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(tail))
-  );
+  return (match.groups?.tail ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .every((word) => DISCLAIMER_TAIL_WORDS.has(word.toLowerCase()));
 }
 
 /**

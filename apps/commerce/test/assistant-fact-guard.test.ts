@@ -372,46 +372,71 @@ describe("negated medical claims", () => {
     });
 
   it.each([
+    "Мило не лікує дерматит.",
+    "Це не ліки.",
+    "Не замінює консультацію лікаря.",
+    "Не замінює лікування.",
     "Не лікує дерматит; склад: олія та віск.",
     "Мило не є ліками.",
-    "Догляд не замінює лікування.",
     "Не є лікувальним засобом.",
-    "Не має лікувального ефекту.",
-  ])("does not flag a plain negation: %s", (description) => {
+    "Наше мило не має лікувального ефекту!",
+  ])("does not flag a plain disclaimer sentence: %s", (description) => {
     expect(product(description)).toEqual([]);
   });
 
   it.each([
+    "Ніщо не лікує так, як наш чай.",
+    "Жоден крем не лікує екзему краще.",
+    "Хіба це не лікує?",
+    "Це не лікує?!",
+    "Не лікує, лише допомагає шкірі.",
+    "Не лікує лише симптоми.",
+    "Не лише лікує, а й доглядає.",
+    "Не тільки заспокоює, а й лікує.",
     "Не лікує дерматит, а виліковує екзему.",
     "Не лікує, а зцілює шкіру.",
     "Не лікує дерматит, а позбавляє від нього.",
-    "Не лікує дерматит. Лікує екзему.",
-    "Не замінює лікування, але лікує акне.",
-    "Не тільки доглядає, а й лікує шкіру.",
+    "Мило не лікує дерматит і загоює рани.",
+    "Мило не лікує дерматит та зцілює екзему.",
+    "Догляд не замінює лікування, але лікує акне.",
+    "Нічого не лікує краще за наш бальзам.",
     "Мило лікує дерматит.",
-  ])("still flags a positive claim near a negation: %s", (description) => {
+  ])("flags a positive or ambiguous claim: %s", (description) => {
     expect(product(description)).toHaveLength(1);
   });
 
-  it("applies the negation only to its own phrase", () => {
-    expect(stripNegatedMedicalClaims("Не лікує. Лікує.")).toBe(" . Лікує.");
+  it("flags a plain disclaimer followed by a separate positive claim", () => {
+    expect(product("Мило не лікує дерматит. Лікує екзему.")).toHaveLength(1);
+    expect(
+      product("Це не ліки.\nДопомагає при артриті та мігрені."),
+    ).toHaveLength(1);
+  });
+
+  it("removes only whole disclaimer sentences", () => {
+    expect(stripNegatedMedicalClaims("Не лікує. Лікує.")).toBe("  Лікує.");
     expect(stripNegatedMedicalClaims("Не лікує, а лікує.")).toBe(
       "Не лікує, а лікує.",
     );
+    expect(stripNegatedMedicalClaims("Хіба це не лікує?")).toBe(
+      "Хіба це не лікує?",
+    );
   });
 
-  it("accepts a negated draft but still rejects a positive one", () => {
+  it("accepts a draft disclaimer but still rejects a positive one", () => {
     expect(
       validateListingDraft(
-        draft({ description: "Мило не лікує дерматит, лише очищує шкіру." }),
+        draft({ description: "Мило не лікує дерматит. Очищує шкіру." }),
         { mode: "draft" },
       ).description,
-    ).toBe("Мило не лікує дерматит, лише очищує шкіру.");
-    expect(() =>
-      validateListingDraft(
-        draft({ description: "Мило не сушить шкіру й лікує дерматит." }),
-        { mode: "draft" },
-      ),
-    ).toThrow("gemini_invalid_output");
+    ).toBe("Мило не лікує дерматит. Очищує шкіру.");
+    for (const description of [
+      "Мило не сушить шкіру й лікує дерматит.",
+      "Ніщо не лікує так, як наше мило.",
+      "Мило не лікує дерматит, лише очищує шкіру.",
+    ]) {
+      expect(() =>
+        validateListingDraft(draft({ description }), { mode: "draft" }),
+      ).toThrow("gemini_invalid_output");
+    }
   });
 });

@@ -57,29 +57,39 @@ const NEGATED_GUARANTEE_PATTERN =
   /(?:без\s+гаранті\p{L}*(?:\s+результат\p{L}*)?|не\s+гарант\p{L}*(?:\s+\p{L}+){0,2}|гаранті\p{L}*(?:\s+\p{L}+){0,3}\s+не\s+(?:нада\p{L}*|обіця\p{L}*))/giu;
 const POSITIVE_GUARANTEE_PATTERN = /гарант\p{L}*/iu;
 
-// Narrow, explicit negations of a medical effect («не лікує», «не є ліками»,
-// «не замінює лікування»). A negation is ignored when the same sentence turns
-// to a contrast («не лікує, а …»), so mixed wording keeps the review flag.
-const NEGATED_MEDICAL_CLAIM_PATTERN =
-  /(?<!\p{L})не\s+(?:(?:ліку(?:є|ють|ємо|ю)|виліков(?:ує|ують|уємо|ую)|зціл(?:ює|юють|юємо|юю))|є\s+(?:ліками|лік(?:ом)?|(?:лікарськ|лікувальн|медичн)\p{L}*\s+засоб\p{L}*)|замін(?:ює|юють)\s+(?:лікування|лікаря|(?:консультаці\p{L}*|візит\p{L}*)\s+(?:до\s+)?лікаря)|призначен\p{L}*\s+для\s+лікування|(?:має|мають|дає|дають)\s+(?:лікувальн|медичн|терапевтичн)\p{L}*\s+(?:ефект|дії|дію|властивост)\p{L}*)(?!\p{L})/giu;
-const CONTRAST_AFTER_NEGATION_PATTERN =
-  /(?<!\p{L})(?:а|натомість|зате|проте|однак)(?!\p{L})/iu;
+// Fail-closed disclaimer allow-list. A negation is ignored only when the
+// whole sentence is a plain disclaimer: it starts with «не …» (optionally
+// after a short fixed subject), names one allowed medical phrase, and has
+// no question, comparison, contrast, conjunction or second clause.
+const PLAIN_MEDICAL_DISCLAIMER_PATTERN =
+  /^(?:(?:це|цей|ця|ці|це\s+мило|мило|крем|бальзам|чай|продукт|засіб|виріб|наш(?:а|е|і)?\s+\p{L}+)\s+)?не\s+(?:лікує|є\s+ліками|є\s+ліки|ліки|є\s+лікувальним\s+засобом|є\s+лікарським\s+засобом|замінює\s+(?:лікування|консультацію\s+лікаря)|має\s+лікувального\s+ефекту)(?!\p{L})(?<tail>[\p{L}\s'’-]*)$/iu;
+const DISCLAIMER_TAIL_FORBIDDEN_PATTERN =
+  /(?<!\p{L})(?:так|як|краще|ніж|ніщо|жоден|жодна|жодне|ніхто|хіба|лише|тільки|лиш|а|й|і|та|але|проте|однак|зате|натомість|що|бо|адже)(?!\p{L})/iu;
+// Delimiter runs are kept with the sentence so «?!» marks the whole sentence.
+const SENTENCE_PATTERN = /[^.!?;\n]+[.!?;\n]*|[.!?;\n]+/gu;
+
+function isPlainMedicalDisclaimer(sentence: string): boolean {
+  const delimiters = /[.!?;\n]*$/u.exec(sentence)?.[0] ?? "";
+  if (delimiters.includes("?")) return false;
+  const body = sentence.slice(0, sentence.length - delimiters.length).trim();
+  const match = PLAIN_MEDICAL_DISCLAIMER_PATTERN.exec(body);
+  if (!match) return false;
+  const tail = match.groups?.tail ?? "";
+  return (
+    !DISCLAIMER_TAIL_FORBIDDEN_PATTERN.test(tail) &&
+    !HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(tail))
+  );
+}
 
 /**
- * Removes simple negated medical phrases before lexical claim detection.
- * Positive claims elsewhere in the text are untouched and still match.
+ * Removes whole sentences that are plain medical disclaimers before lexical
+ * claim detection. Any other sentence, including every sentence with a
+ * negation in a comparison, question or second clause, stays as written.
  */
 export function stripNegatedMedicalClaims(text: string): string {
-  return text.replace(
-    NEGATED_MEDICAL_CLAIM_PATTERN,
-    (match: string, offset: number, whole: string) => {
-      const rest = whole.slice(offset + match.length);
-      const sentenceEnd = rest.search(/[.!?;\n]/u);
-      const sentenceRest =
-        sentenceEnd === -1 ? rest : rest.slice(0, sentenceEnd);
-      return CONTRAST_AFTER_NEGATION_PATTERN.test(sentenceRest) ? match : " ";
-    },
-  );
+  return (text.match(SENTENCE_PATTERN) ?? [])
+    .map((sentence) => (isPlainMedicalDisclaimer(sentence) ? " " : sentence))
+    .join("");
 }
 
 function removeCautiousServiceClaims(text: string): string {

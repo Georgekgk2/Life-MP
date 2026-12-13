@@ -677,3 +677,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
 - **Стан:** PR об’єднано й CI пройшов; promotion і live-перевірка очікуються.
 - **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.
+
+
+### DEMO-UPDATE-c8dfb0d — нові правила модерації та ШІ-асистента
+
+- **Кандидат збірки:** main `c8dfb0d04bad835412170ed28376c3049b7ee546`; PR #204; GitHub Release Container Images workflow run 49098884182.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:a948ce3c94708f7aeb8d207cc4510390724ec05af43811a91b808124a4507ece`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:57b1aab18520be318ecf80c7099388aaf42876e68a54acef204b3661ec961252`.
+- **Схема та секрети:** міграцій немає; ключі й налаштування провайдерів не змінюються.
+- **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
+- **Стан:** PR об’єднано й CI пройшов; promotion і live-перевірка очікуються.
+- **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.

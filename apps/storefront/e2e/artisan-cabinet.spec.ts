@@ -433,6 +433,51 @@ async function loginToArtisanCabinet(page: Page, email: string) {
 }
 
 test.describe("Real Artisan Cabinet E2E", () => {
+  test("artisan can hide AI assistance per browser and restore it without changing moderation", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+    await loginToArtisanCabinet(page, "ai-visibility@example.invalid");
+    await expect(
+      page.getByRole("heading", { name: "Огляд майстерні" }),
+    ).toBeVisible();
+
+    const settings = page.getByText("Налаштування ШІ-помічника");
+    await settings.click();
+    const visibleToggle = page.getByRole("checkbox", {
+      name: /Показувати ШІ-підказки й генерацію/,
+    });
+    await expect(visibleToggle).toBeChecked();
+    await expect(
+      page.getByText(/Автоматична модерація подань працює окремо/),
+    ).toBeVisible();
+
+    await visibleToggle.uncheck();
+    await expect(page.getByRole("status")).toContainText("збережено");
+    await page.getByRole("button", { name: "Редагувати профіль" }).click();
+    await expect(page.locator("#artisan-ai-assistant-profile")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Перейти до AI-помічника" }),
+    ).toHaveCount(0);
+
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Огляд майстерні" }),
+    ).toBeVisible();
+    await page.getByText("Налаштування ШІ-помічника").click();
+    await expect(visibleToggle).not.toBeChecked();
+
+    await visibleToggle.check();
+    await expect(page.getByRole("status")).toContainText("збережено");
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+    await expect(
+      page.getByRole("button", { name: "Перейти до AI-помічника" }),
+    ).toBeVisible();
+    await expect(page.locator("#artisan-ai-assistant-listing")).toHaveCount(1);
+    expect(backend.getAssistantRequests()).toEqual([]);
+  });
+
   test("full registration, cabinet management, moderation submit, logout, and login flow", async ({
     page,
   }) => {
@@ -678,7 +723,9 @@ test.describe("Real Artisan Cabinet E2E", () => {
       ],
     });
     await expect(
-      page.getByText("Кераміка та посуд", { exact: true }),
+      page
+        .getByRole("list", { name: "Позиції майстерні" })
+        .getByText("Кераміка та посуд", { exact: true }),
     ).toBeVisible();
     const createdVariants = page.getByRole("list", {
       name: "Варіанти та ціни",

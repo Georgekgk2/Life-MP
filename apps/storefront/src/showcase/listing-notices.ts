@@ -1,0 +1,78 @@
+import type { ShowcaseListing } from "./server";
+
+export type ListingNotice = {
+  kind: "massage" | "psychological-service" | "health-related-product";
+  text: string;
+  emergencyNumber?: "112";
+};
+
+function searchableListingSegments(listing: ShowcaseListing): string[] {
+  return [
+    listing.title,
+    listing.description,
+    ...(listing.price_variants ?? []).flatMap((variant) => [
+      variant.label,
+      variant.description ?? "",
+    ]),
+  ].map((segment) => segment.normalize("NFKC").toLocaleLowerCase("uk-UA"));
+}
+
+function withoutExplicitNegations(text: string): string {
+  return text
+    .replace(
+      /(?<![\p{L}\p{N}_])без\s+(?:[\p{L}-]+\s+){0,2}(?:масаж[\p{L}]*|массаж[\p{L}]*|пресотерап[\p{L}]*)(?![\p{L}\p{N}_])/gu,
+      " ",
+    )
+    .replace(
+      /(?<![\p{L}\p{N}_])не\s+(?:є\s+)?(?:проводимо|виконуємо|пропонуємо|робимо|містить|надаємо)?\s*(?:масаж[\p{L}]*|массаж[\p{L}]*|пресотерап[\p{L}]*)(?![\p{L}\p{N}_])/gu,
+      " ",
+    )
+    .replace(
+      /(?<![\p{L}\p{N}_])не\s+(?:є\s+)?(?:проводимо|виконуємо|пропонуємо|надаємо)?\s*(?:психолог[\p{L}]*|психотерап[\p{L}]*|метафоричн[\p{L}]*\s+асоціативн[\p{L}]*\s+карт[\p{L}]*|мак(?:[-–— ]+)?карт[\p{L}]*)(?![\p{L}\p{N}_])/gu,
+      " ",
+    );
+}
+
+/** Keep safety copy relevant to the individual service, not its broad category. */
+export function getListingNotice(
+  listing: ShowcaseListing,
+): ListingNotice | null {
+  const segments = searchableListingSegments(listing);
+  const has = (pattern: RegExp) =>
+    segments.some((segment) => pattern.test(withoutExplicitNegations(segment)));
+
+  if (
+    listing.listing_type === "product" &&
+    has(
+      /(?:лікувальн[\p{L}]*\s+(?:мазь|бальзам)|(?:для|від)\s+(?:лікуванн[\p{L}]*|запаленн[\p{L}]*|болю)|препарат\s+для\s+лікуванн)/u,
+    )
+  ) {
+    return {
+      kind: "health-related-product",
+      text: "Опис товару не є медичною рекомендацією та не замінює консультацію лікаря щодо діагностики чи лікування.",
+    };
+  }
+
+  if (listing.listing_type !== "service") return null;
+
+  if (
+    has(
+      /психолог|психотерап|психічн(?:е|ого|им) здоров|метафоричн[\p{L}]*\s+асоціативн[\p{L}]*\s+карт|мак(?:[-–— ]+)?карт/u,
+    )
+  ) {
+    return {
+      kind: "psychological-service",
+      text: "Психологічна послуга не є невідкладною допомогою. Якщо ви або хтось поруч у безпосередній небезпеці, телефонуйте 112.",
+      emergencyNumber: "112",
+    };
+  }
+
+  if (has(/масаж|массаж|пресотерап/u)) {
+    return {
+      kind: "massage",
+      text: "Масаж не замінює консультацію лікаря. Якщо маєте сумніви щодо процедури з огляду на стан здоров’я, порадьтеся з лікарем.",
+    };
+  }
+
+  return null;
+}

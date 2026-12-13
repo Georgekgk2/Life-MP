@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 
 import { ArtisanListingCard, canEdit } from "@/components/artisan-listing-card";
 import cabinetStyles from "@/components/artisan-cabinet-v3.module.css";
+import { ArtisanListingFilters } from "@/components/artisan-listing-filters";
 import {
   ContactEditor,
   WorkshopContacts,
@@ -28,6 +29,10 @@ import {
   ARTISAN_AI_DRAFT_PRIVACY,
 } from "@/components/artisan-ai-disclosure";
 import { formatHryvnia } from "@/formatters";
+import {
+  loadArtisanAiHidden,
+  saveArtisanAiHidden,
+} from "@/lib/artisan-ai-visibility";
 import {
   ArtisanApiError,
   createArtisanListing,
@@ -78,6 +83,11 @@ import {
   type ArtisanMediaUpload,
 } from "@/schema/artisan-cabinet";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
+import {
+  DEFAULT_LISTING_FILTERS,
+  filterArtisanListings,
+  type ListingFilters,
+} from "@/lib/artisan-listing-filters";
 
 type CabinetFilter =
   "all" | "draft" | "review" | "changes_requested" | "approved";
@@ -263,11 +273,15 @@ export function ArtisanCabinetDashboard() {
   );
   const [listings, setListings] = useState<VendorListing[]>([]);
   const [filter, setFilter] = useState<CabinetFilter>("all");
+  const [listingFilters, setListingFilters] = useState<ListingFilters>(
+    DEFAULT_LISTING_FILTERS,
+  );
   const [mediaUpload, setMediaUpload] = useState<ArtisanMediaUpload>(() =>
     artisanMediaUploadSchema.parse({}),
   );
   const [aiDraftEnabled, setAiDraftEnabled] = useState(false);
   const [aiAssistantEnabled, setAiAssistantEnabled] = useState(false);
+  const [aiAssistanceHidden, setAiAssistanceHidden] = useState(false);
   const [openPhotosId, setOpenPhotosId] = useState<string | null>(null);
   const [uploadingIds, setUploadingIds] = useState<string[]>([]);
 
@@ -384,6 +398,7 @@ export function ArtisanCabinetDashboard() {
         setMediaUpload(cabinet.mediaUpload);
         setAiDraftEnabled(cabinet.ai_draft?.enabled ?? false);
         setAiAssistantEnabled(cabinet.ai_draft?.assistant_enabled ?? false);
+        setAiAssistanceHidden(loadArtisanAiHidden(profile.vendor.id));
         setProfileForm({
           displayName: profile.profile.display_name,
           location: profile.profile.location ?? "",
@@ -463,8 +478,13 @@ export function ArtisanCabinetDashboard() {
     };
   }, []);
 
-  const visibleListings = listings.filter((listing) =>
+  const facetFilteredListings = filterArtisanListings(listings, listingFilters);
+  const statusFilteredListings = listings.filter((listing) =>
     matchesFilter(listing, filter),
+  );
+  const visibleListings = filterArtisanListings(
+    statusFilteredListings,
+    listingFilters,
   );
 
   function openProfileEditor() {
@@ -771,6 +791,7 @@ export function ArtisanCabinetDashboard() {
 
   async function handleGenerateAi(mode: AiMode) {
     if (
+      aiAssistanceHidden ||
       !aiDraftEnabled ||
       !aiDataConsent ||
       !editor ||
@@ -1347,6 +1368,45 @@ export function ArtisanCabinetDashboard() {
           </div>
         </header>
 
+        {aiDraftEnabled || aiAssistantEnabled ? (
+          <details className={cabinetStyles["aiPreference"]}>
+            <summary>Налаштування ШІ-помічника</summary>
+            <div className={cabinetStyles["aiPreferenceContent"]}>
+              <label className="artisan-cabinet__hint">
+                <input
+                  type="checkbox"
+                  checked={!aiAssistanceHidden}
+                  onChange={(event) => {
+                    const hidden = !event.currentTarget.checked;
+                    setAiAssistanceHidden(hidden);
+                    const persisted = vendorId
+                      ? saveArtisanAiHidden(vendorId, hidden)
+                      : false;
+                    setStatusMessage(
+                      persisted
+                        ? "Налаштування ШІ-помічника збережено в цьому браузері."
+                        : "Налаштування діє до закриття вкладки, але браузер не дозволив його зберегти.",
+                    );
+                    if (hidden) {
+                      aiRequestRef.current = null;
+                      setGeneratingAiMode(null);
+                      setAiError(null);
+                      setAiWarnings([]);
+                      setAiDataConsent(false);
+                      setAssistantFocus(undefined);
+                    }
+                  }}
+                />{" "}
+                Показувати ШІ-підказки й генерацію в цьому кабінеті
+              </label>
+              <p className="artisan-cabinet__hint">
+                Налаштування зберігається лише у цьому браузері для вашої
+                майстерні. Автоматична модерація подань працює окремо.
+              </p>
+            </div>
+          </details>
+        ) : null}
+
         {statusMessage ? (
           <p
             className="artisan-cabinet__status-banner"
@@ -1490,21 +1550,23 @@ export function ArtisanCabinetDashboard() {
               noValidate
               onSubmit={handleProfileSubmit}
             >
-              <ArtisanAiAssistant
-                key="artisan-profile-assistant"
-                enabled={aiAssistantEnabled}
-                scope="profile"
-                focus={assistantFocus}
-                fields={{
-                  ...EMPTY_LISTING_FORM,
-                  description: profileForm.summary,
-                }}
-                onAccept={(field, value) => {
-                  if (field === "description" && value.length <= 1000) {
-                    updateProfileField("summary", value);
-                  }
-                }}
-              />
+              {!aiAssistanceHidden && aiAssistantEnabled ? (
+                <ArtisanAiAssistant
+                  key="artisan-profile-assistant"
+                  enabled={aiAssistantEnabled}
+                  scope="profile"
+                  focus={assistantFocus}
+                  fields={{
+                    ...EMPTY_LISTING_FORM,
+                    description: profileForm.summary,
+                  }}
+                  onAccept={(field, value) => {
+                    if (field === "description" && value.length <= 1000) {
+                      updateProfileField("summary", value);
+                    }
+                  }}
+                />
+              ) : null}
               <div className="artisan-cabinet__fields">
                 <div className="form-group">
                   <label
@@ -1608,7 +1670,7 @@ export function ArtisanCabinetDashboard() {
                       {profileErrors.summary}
                     </p>
                   ) : null}
-                  {aiAssistantEnabled ? (
+                  {aiAssistantEnabled && !aiAssistanceHidden ? (
                     <button
                       type="button"
                       className="button button--secondary button--sm artisan-cabinet__assistant-jump"
@@ -1678,13 +1740,26 @@ export function ArtisanCabinetDashboard() {
             </button>
           </div>
 
+          <ArtisanListingFilters
+            listings={listings}
+            statusFilteredListings={statusFilteredListings}
+            filters={listingFilters}
+            onChange={setListingFilters}
+            hasStatusFilter={filter !== "all"}
+            resultCount={visibleListings.length}
+            onClearAll={() => {
+              setListingFilters(DEFAULT_LISTING_FILTERS);
+              setFilter("all");
+            }}
+          />
+
           <div
             className="artisan-cabinet__filters"
             role="group"
             aria-label="Фільтр позицій за статусом"
           >
             {FILTERS.map((option) => {
-              const count = listings.filter((listing) =>
+              const count = facetFilteredListings.filter((listing) =>
                 matchesFilter(listing, option.value),
               ).length;
 
@@ -1730,7 +1805,9 @@ export function ArtisanCabinetDashboard() {
             </div>
           ) : visibleListings.length === 0 ? (
             <p className="artisan-cabinet__empty-filter">
-              У цьому статусі поки немає позицій.
+              {listings.some((listing) => matchesFilter(listing, filter))
+                ? "За цими фільтрами позицій немає. Змініть пошук або очистьте фільтри."
+                : "У цьому статусі поки немає позицій."}
             </p>
           ) : (
             <ul
@@ -1809,7 +1886,7 @@ export function ArtisanCabinetDashboard() {
                   : ""}
               </p>
             </div>
-            {aiAssistantEnabled ? (
+            {aiAssistantEnabled && !aiAssistanceHidden ? (
               <button
                 type="button"
                 className="button button--secondary button--sm artisan-cabinet__assistant-jump"
@@ -1830,57 +1907,59 @@ export function ArtisanCabinetDashboard() {
               </div>
             ) : null}
 
-            <ArtisanAiAssistant
-              key={
-                editor.kind === "edit"
-                  ? editor.listingId
-                  : (editor.savedDraft?.listingId ?? "new-listing")
-              }
-              enabled={aiAssistantEnabled}
-              scope="listing"
-              focus={assistantFocus}
-              fields={listingForm}
-              onAccept={(field, value) => {
-                const [root, indexText, key] = field.split(".");
-                if (root === "priceVariants" && indexText && key) {
-                  const index = Number(indexText);
-                  if (
-                    !Number.isInteger(index) ||
-                    !listingForm.priceVariants[index]
-                  )
-                    return;
-                  setAssistantFocus(field);
-                  updateListingField(
-                    "priceVariants",
-                    listingForm.priceVariants.map((variant, currentIndex) =>
-                      currentIndex === index
-                        ? {
-                            ...variant,
-                            [key]: value,
-                            ...(key === "priceUah" ? { free: false } : {}),
-                          }
-                        : variant,
-                    ),
-                  );
-                  return;
+            {!aiAssistanceHidden && aiAssistantEnabled ? (
+              <ArtisanAiAssistant
+                key={
+                  editor.kind === "edit"
+                    ? editor.listingId
+                    : (editor.savedDraft?.listingId ?? "new-listing")
                 }
-                if (field === "title") updateListingField("title", value);
-                else if (field === "description")
-                  updateListingField("description", value);
-                else if (
-                  field === "categorySlug" &&
-                  (value === "" || isArtisanCategorySlug(value))
-                ) {
-                  updateListingField(
-                    "categorySlug",
-                    value as ListingFormState["categorySlug"],
-                  );
-                } else if (field === "duration")
-                  updateListingField("duration", value);
-                else if (field === "priceUah")
-                  updateListingField("priceUah", value);
-              }}
-            />
+                enabled={aiAssistantEnabled}
+                scope="listing"
+                focus={assistantFocus}
+                fields={listingForm}
+                onAccept={(field, value) => {
+                  const [root, indexText, key] = field.split(".");
+                  if (root === "priceVariants" && indexText && key) {
+                    const index = Number(indexText);
+                    if (
+                      !Number.isInteger(index) ||
+                      !listingForm.priceVariants[index]
+                    )
+                      return;
+                    setAssistantFocus(field);
+                    updateListingField(
+                      "priceVariants",
+                      listingForm.priceVariants.map((variant, currentIndex) =>
+                        currentIndex === index
+                          ? {
+                              ...variant,
+                              [key]: value,
+                              ...(key === "priceUah" ? { free: false } : {}),
+                            }
+                          : variant,
+                      ),
+                    );
+                    return;
+                  }
+                  if (field === "title") updateListingField("title", value);
+                  else if (field === "description")
+                    updateListingField("description", value);
+                  else if (
+                    field === "categorySlug" &&
+                    (value === "" || isArtisanCategorySlug(value))
+                  ) {
+                    updateListingField(
+                      "categorySlug",
+                      value as ListingFormState["categorySlug"],
+                    );
+                  } else if (field === "duration")
+                    updateListingField("duration", value);
+                  else if (field === "priceUah")
+                    updateListingField("priceUah", value);
+                }}
+              />
+            ) : null}
 
             <form
               className="artisan-cabinet__form"
@@ -2314,7 +2393,9 @@ export function ArtisanCabinetDashboard() {
                 <div className="form-group artisan-cabinet__field-full">
                   <div
                     className={
-                      aiDraftEnabled ? "artisan-cabinet__label-row" : undefined
+                      aiDraftEnabled && !aiAssistanceHidden
+                        ? "artisan-cabinet__label-row"
+                        : undefined
                     }
                   >
                     <label
@@ -2326,7 +2407,7 @@ export function ArtisanCabinetDashboard() {
                         : "Опис виробу"}{" "}
                       <span className="artisan-cabinet__required">*</span>
                     </label>
-                    {aiDraftEnabled ? (
+                    {aiDraftEnabled && !aiAssistanceHidden ? (
                       <div className="artisan-cabinet__label-row">
                         <button
                           type="button"
@@ -2825,7 +2906,9 @@ export function ArtisanCabinetDashboard() {
                     ) : null}
                   </div>
                 ) : null}
-                {editor.kind === "create" && aiDraftEnabled ? (
+                {editor.kind === "create" &&
+                aiDraftEnabled &&
+                !aiAssistanceHidden ? (
                   <div className="form-group artisan-cabinet__field-full artisan-ai-box">
                     <p className="artisan-cabinet__hint">
                       {ARTISAN_AI_DRAFT_PRIVACY}

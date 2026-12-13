@@ -57,6 +57,94 @@ const NEGATED_GUARANTEE_PATTERN =
   /(?:без\s+гаранті\p{L}*(?:\s+результат\p{L}*)?|не\s+гарант\p{L}*(?:\s+\p{L}+){0,2}|гаранті\p{L}*(?:\s+\p{L}+){0,3}\s+не\s+(?:нада\p{L}*|обіця\p{L}*))/giu;
 const POSITIVE_GUARANTEE_PATTERN = /гарант\p{L}*/iu;
 
+// Fail-closed disclaimer allow-list. A sentence is ignored by the lexical
+// medical-claim checks only when the whole sentence is:
+//   [allowed subject ]не <allowed negated phrase>[ <1–3 allowed nouns>]
+// with single spaces, letters only and no question mark. Anything else —
+// other words, punctuation, hyphens, apostrophes, conjunctions — is kept.
+const DISCLAIMER_SUBJECTS = [
+  "це",
+  "цей",
+  "ця",
+  "ці",
+  "мило",
+  "крем",
+  "бальзам",
+  "чай",
+  "продукт",
+  "засіб",
+  "виріб",
+  "наш продукт",
+  "наш засіб",
+  "наше мило",
+  "наш чай",
+  "наш крем",
+];
+const DISCLAIMER_NEGATIONS = [
+  "не лікує",
+  "не є ліками",
+  "не є ліки",
+  "не ліки",
+  "не є лікувальним засобом",
+  "не є лікарським засобом",
+  "не замінює лікування",
+  "не замінює консультацію лікаря",
+  "не має лікувального ефекту",
+];
+// Usual forms of conditions a disclaimer may name, e.g. «не лікує дерматит».
+const DISCLAIMER_TAIL_WORDS = new Set([
+  "захворювання",
+  "захворювань",
+  "хвороби",
+  "хвороб",
+  "хворобу",
+  "дерматит",
+  "дерматиту",
+  "екзему",
+  "екзема",
+  "екземи",
+  "акне",
+  "алергію",
+  "алергії",
+  "псоріаз",
+  "псоріазу",
+  "симптоми",
+  "симптомів",
+  "недуги",
+  "недуг",
+  "шкірних",
+  "хронічних",
+]);
+const PLAIN_MEDICAL_DISCLAIMER_PATTERN = new RegExp(
+  `^(?:(?:${DISCLAIMER_SUBJECTS.join("|")}) )?(?:${DISCLAIMER_NEGATIONS.join("|")})(?<tail>(?: \\p{L}+){0,3})$`,
+  "iu",
+);
+// Delimiter runs are kept with the sentence so «?!» marks the whole sentence.
+const SENTENCE_PATTERN = /[^.!?;\n]+[.!?;\n]*|[.!?;\n]+/gu;
+
+function isPlainMedicalDisclaimer(sentence: string): boolean {
+  const delimiters = /[.!?;\n]*$/u.exec(sentence)?.[0] ?? "";
+  if (delimiters.includes("?")) return false;
+  const body = sentence.slice(0, sentence.length - delimiters.length).trim();
+  const match = PLAIN_MEDICAL_DISCLAIMER_PATTERN.exec(body);
+  if (!match) return false;
+  return (match.groups?.tail ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .every((word) => DISCLAIMER_TAIL_WORDS.has(word.toLowerCase()));
+}
+
+/**
+ * Removes whole sentences that are plain medical disclaimers before lexical
+ * claim detection. Any other sentence, including every sentence with a
+ * negation in a comparison, question or second clause, stays as written.
+ */
+export function stripNegatedMedicalClaims(text: string): string {
+  return (text.match(SENTENCE_PATTERN) ?? [])
+    .map((sentence) => (isPlainMedicalDisclaimer(sentence) ? " " : sentence))
+    .join("");
+}
+
 function removeCautiousServiceClaims(text: string): string {
   return text.replace(CAUTIOUS_SERVICE_CLAIM_PATTERN, " ");
 }
@@ -87,9 +175,10 @@ export function findHighRiskComplianceReasons(input: {
     input.listing_type === "service" &&
     !hasPositiveGuaranteeContext([...listingFields, ...variantFields.flat()]);
   const hasHighRisk = (fields: string[]) => {
+    const affirmativeFields = fields.map(stripNegatedMedicalClaims);
     const reviewText = allowCautiousServiceWording
-      ? fields.map(removeCautiousServiceClaims).join("\n")
-      : fields.join("\n");
+      ? affirmativeFields.map(removeCautiousServiceClaims).join("\n")
+      : affirmativeFields.join("\n");
     return HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(reviewText));
   };
 

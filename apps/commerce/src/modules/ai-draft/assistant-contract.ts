@@ -5,6 +5,16 @@ import {
   serviceParticipationOptions,
   servicePriceUnits,
 } from "../marketplace/constants.js";
+import {
+  appendNotices,
+  detectRegulatedListingKind,
+  findUnsupportedClaims,
+  mandatoryFactsNotice,
+  missingMandatoryFacts,
+  multiplePricesNotice,
+  stripClaimSentences,
+  unsupportedClaimsNotice,
+} from "./listing-fact-guard.js";
 
 const variant = z
   .object({
@@ -263,7 +273,88 @@ export function validateAssistantResponse(
       return !containsContact(value) && !containsContact(reason);
     },
   );
-  return { reply: redactContacts(parsed.data.reply), suggestions };
+  const reply = redactContacts(parsed.data.reply);
+  if (request.scope !== "listing") return { reply, suggestions };
+  return applyListingFactGuards(reply, suggestions, request);
+}
+
+type AssistantSuggestion = z.output<
+  typeof artisanAssistantResponseSchema
+>["suggestions"][number];
+type ListingAssistantInput = Extract<
+  ArtisanAssistantInput,
+  { scope: "listing" }
+>;
+
+/**
+ * Deterministic repairs on top of the model output: drop unconfirmed
+ * high-risk claims, keep every stated price, and ask for mandatory food and
+ * cosmetics facts the artisan has not provided yet.
+ */
+function applyListingFactGuards(
+  reply: string,
+  suggestions: AssistantSuggestion[],
+  request: ListingAssistantInput,
+) {
+  const { fields } = request;
+  const userMessages = request.messages
+    .filter(({ role }) => role === "user")
+    .map(({ text }) => text);
+  const sourceText = [
+    ...userMessages,
+    fields.title,
+    fields.description,
+    ...fields.priceVariants.flatMap(({ label, description }) => [
+      label,
+      description,
+    ]),
+  ].join("\n");
+  const notices: string[] = [];
+
+  const removedClaims = new Set<string>();
+  let guarded = suggestions.flatMap((suggestion) => {
+    const claims = findUnsupportedClaims(suggestion.value, sourceText);
+    if (!claims.length) return [suggestion];
+    claims.forEach(({ label }) => removedClaims.add(label));
+    const multiline =
+      suggestion.field === "description" ||
+      suggestion.field.endsWith(".description");
+    if (!multiline) return [];
+    const value = stripClaimSentences(suggestion.value, claims);
+    return value ? [{ ...suggestion, value }] : [];
+  });
+
+  const statedAmounts = explicitPriceAmounts(userMessages.at(-1) ?? "");
+  if (statedAmounts.length >= 2) {
+    const variantAmounts = new Set([
+      ...fields.priceVariants.map(({ priceUah }) => priceUah),
+      ...guarded
+        .filter(({ field }) => field.endsWith(".priceUah"))
+        .map(({ value }) => value),
+    ]);
+    if (!statedAmounts.every((amount) => variantAmounts.has(amount))) {
+      // A single base price would silently drop the other stated amounts.
+      guarded = guarded.filter(({ field }) => field !== "priceUah");
+      notices.push(multiplePricesNotice(statedAmounts));
+    }
+  }
+
+  const kind = detectRegulatedListingKind({
+    type: fields.type,
+    categorySlug: fields.categorySlug,
+    texts: [fields.title, fields.description, ...userMessages],
+  });
+  if (kind) {
+    const missing = missingMandatoryFacts(kind, sourceText, reply);
+    if (missing.length) notices.unshift(mandatoryFactsNotice(kind, missing));
+  }
+  if (removedClaims.size) {
+    notices.push(unsupportedClaimsNotice([...removedClaims]));
+  }
+  return {
+    reply: appendNotices(reply, notices, 1500),
+    suggestions: guarded,
+  };
 }
 
 function readAssistantField(

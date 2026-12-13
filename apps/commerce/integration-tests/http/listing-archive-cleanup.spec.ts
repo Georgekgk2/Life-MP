@@ -3,7 +3,9 @@ import { Modules } from "@medusajs/framework/utils";
 import {
   cleanupArchivedListing,
   findLinkedProductIds,
+  recordArchiveCleanupOutcome,
 } from "../../src/modules/marketplace/listing-archive-cleanup.js";
+import { loadAutomatedFlags } from "../../src/api/admin/marketplace/listings/route.js";
 import { MARKETPLACE_MODULE } from "../../src/modules/marketplace/constants.js";
 import type { MarketplaceServiceType } from "../../src/types/service-types.js";
 
@@ -22,6 +24,10 @@ type ArchiveService = MarketplaceServiceType & {
     config?: Record<string, unknown>,
   ): Promise<Record<string, unknown>[]>;
   retrieveCatalogListing(id: string): Promise<Record<string, unknown> | null>;
+  listAuditEvents(
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>[]>;
 };
 
 medusaIntegrationTestRunner({
@@ -167,11 +173,12 @@ medusaIntegrationTestRunner({
         access: "private",
       });
 
-      const productIds = await findLinkedProductIds(
+      const { productIds, lookupFailed } = await findLinkedProductIds(
         container as never,
         listingId,
       );
       expect(productIds).toEqual([product.id]);
+      expect(lookupFailed).toBe(false);
 
       const result = await cleanupArchivedListing(container as never, {
         listingId,
@@ -182,8 +189,97 @@ medusaIntegrationTestRunner({
         removedObjects: 1,
         failedObjects: 0,
         archivedProducts: 1,
+        failedProducts: 0,
       });
       expect(await products.listProducts({ id: product.id })).toEqual([]);
+
+      await recordArchiveCleanupOutcome(container as never, {
+        listingId,
+        vendorId: String(vendor["id"]),
+        actorId: "test-artisan",
+        result,
+        productLookupFailed: lookupFailed,
+      });
+      const [audit] = await service.listAuditEvents({
+        listing_id: listingId,
+        action: "listing_archive_cleanup",
+      });
+      expect(audit).toMatchObject({
+        tenant_id: String(vendor["id"]),
+        actor_type: "vendor_member",
+        payload: {
+          removed_objects: 1,
+          failed_objects: 0,
+          archived_products: 1,
+          failed_products: 0,
+          failed_product_lookup: false,
+        },
+      });
+    });
+
+    it("shows only the newest automatic flag of each current submission", async () => {
+      const service = getContainer().resolve(
+        MARKETPLACE_MODULE,
+      ) as ArchiveService;
+      const vendor = await service.createVendors({
+        handle: "flags-" + Date.now(),
+        name: "Позначки",
+        status: "active",
+      });
+      // Distinct timestamps keep "newest" unambiguous.
+      const flag = async (listingId: string, reason: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return service.createAuditEvents({
+          actor_id: "system:auto-approve",
+          actor_type: "staff_user",
+          action: "auto_moderation_flagged",
+          tenant_id: String(vendor["id"]),
+          listing_id: listingId,
+          payload: { reasons: [reason], risk_level: "low" },
+        });
+      };
+      const listing = (title: string, submittedAt: Date | null) =>
+        service.createCatalogListings({
+          vendor_id: String(vendor["id"]),
+          title,
+          description: "Опис",
+          listing_type: "product",
+          category_slug: "podarunky",
+          state: submittedAt ? "submitted" : "rejected",
+          submitted_at: submittedAt,
+        });
+
+      const noisy = await listing(
+        "Багато позначок",
+        new Date(Date.now() - 60_000),
+      );
+      for (let i = 0; i < 3; i += 1)
+        await flag(String(noisy["id"]), `шум ${i}`);
+      await flag(String(noisy["id"]), "остання");
+      const quiet = await listing(
+        "Одна позначка",
+        new Date(Date.now() - 60_000),
+      );
+      await flag(String(quiet["id"]), "єдина");
+      const future = await listing(
+        "Нове подання",
+        new Date(Date.now() + 60_000),
+      );
+      await flag(String(future["id"]), "до нового подання");
+      const decided = await listing("Без подання", null);
+      await flag(String(decided["id"]), "застаріла");
+
+      const flags = await loadAutomatedFlags(service as never, [
+        noisy,
+        quiet,
+        future,
+        decided,
+      ]);
+
+      expect(flags.get(noisy["id"])?.reasons).toEqual(["остання"]);
+      expect(flags.get(quiet["id"])?.reasons).toEqual(["єдина"]);
+      expect(flags.has(future["id"])).toBe(false);
+      expect(flags.has(decided["id"])).toBe(false);
     });
   },
 });

@@ -9,6 +9,7 @@ import {
 import {
   cleanupArchivedListing,
   findLinkedProductIds,
+  recordArchiveCleanupOutcome,
 } from "../../../../../modules/marketplace/listing-archive-cleanup";
 import { getMediaUploadInfo } from "../../../../../modules/marketplace/listing-media";
 import { presentListings } from "../../../../../modules/marketplace/listing-presenter";
@@ -151,20 +152,31 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
       "Не вдалося перевірити версію позиції. Оновіть сторінку.",
     );
   }
-  const productIds = await findLinkedProductIds(req.scope, listing.id);
+  const actorId =
+    reqWithAuth.auth_context?.actor_id ||
+    reqWithAuth.auth_context?.auth_identity_id ||
+    "";
+  const { productIds, lookupFailed } = await findLinkedProductIds(
+    req.scope,
+    listing.id,
+  );
   const { storageKeys } = await marketplaceService.archiveVendorCatalogListing({
     listingId: listing.id,
     vendorId: membership.vendor_id,
     expectedUpdatedAt: parsed.data.expected_updated_at,
-    actorId:
-      reqWithAuth.auth_context?.actor_id ||
-      reqWithAuth.auth_context?.auth_identity_id ||
-      "",
+    actorId,
   });
-  await cleanupArchivedListing(req.scope, {
+  const cleanup = await cleanupArchivedListing(req.scope, {
     listingId: listing.id,
     storageKeys,
     productIds,
+  });
+  await recordArchiveCleanupOutcome(req.scope, {
+    listingId: listing.id,
+    vendorId: membership.vendor_id,
+    actorId,
+    result: cleanup,
+    productLookupFailed: lookupFailed,
   });
 
   res.status(200).json({ deleted: true, id: listing.id });

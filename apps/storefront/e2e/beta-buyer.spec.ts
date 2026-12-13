@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectHeaderGeometry } from "./helpers/header-geometry";
 
 test.use({ baseURL: "http://127.0.0.1:3101" });
 
@@ -45,7 +46,7 @@ test.describe("beta buyer mobile feedback", () => {
       }),
     );
 
-    for (const width of [320, 360, 375, 390, 728, 1366]) {
+    for (const width of [320, 360, 375, 390, 728, 768, 799, 1366]) {
       for (const height of [667, 800]) {
         for (const status of [202, 500]) {
           responseStatus = status;
@@ -132,6 +133,15 @@ test.describe("beta buyer mobile feedback", () => {
       await expectFeedbackInView(page, feedback);
     });
   }
+});
+
+test.describe("sticky header geometry", () => {
+  test("showcase header stays one row and matches --header-height", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await expectHeaderGeometry(page, "showcase");
+  });
 });
 
 test.describe("beta buyer catalog", () => {

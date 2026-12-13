@@ -1,6 +1,7 @@
 import type { MedusaRequest } from "@medusajs/framework/http";
 import type { IFileModuleService, Logger } from "@medusajs/framework/types";
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils";
+import { MARKETPLACE_MODULE } from "./constants.js";
 
 type Scope = MedusaRequest["scope"];
 
@@ -20,6 +21,17 @@ export type ArchivedListingCleanupResult = {
   removedObjects: number;
   failedObjects: number;
   archivedProducts: number;
+  failedProducts: number;
+};
+
+export type LinkedProductLookup = {
+  productIds: string[];
+  /** True when the link lookup failed, so a linked product may survive. */
+  lookupFailed: boolean;
+};
+
+type AuditEventWriter = {
+  createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
 };
 
 /** Best-effort warning: cleanup must never fail because logging failed. */
@@ -46,7 +58,7 @@ function errorName(error: unknown): string {
 export async function findLinkedProductIds(
   scope: Scope,
   listingId: string,
-): Promise<string[]> {
+): Promise<LinkedProductLookup> {
   try {
     // Loaded lazily: defining the link needs the running module graph.
     const { default: CatalogListingProductLink } =
@@ -59,19 +71,20 @@ export async function findLinkedProductIds(
       fields: ["product_id"],
       filters: { catalog_listing_id: listingId },
     });
-    return [
+    const productIds = [
       ...new Set(
         data
           .map((row) => row["product_id"])
           .filter((id): id is string => typeof id === "string" && id !== ""),
       ),
     ];
+    return { productIds, lookupFailed: false };
   } catch (error) {
     warn(
       scope,
       `product lookup failed for listing ${listingId} (${errorName(error)})`,
     );
-    return [];
+    return { productIds: [], lookupFailed: true };
   }
 }
 
@@ -88,6 +101,7 @@ export async function cleanupArchivedListing(
     removedObjects: 0,
     failedObjects: 0,
     archivedProducts: 0,
+    failedProducts: 0,
   };
 
   if (input.storageKeys.length) {
@@ -114,6 +128,7 @@ export async function cleanupArchivedListing(
       await products.softDeleteProducts(input.productIds);
       result.archivedProducts = input.productIds.length;
     } catch (error) {
+      result.failedProducts = input.productIds.length;
       warn(
         scope,
         `product soft delete failed for listing ${input.listingId} (${errorName(error)})`,
@@ -122,4 +137,43 @@ export async function cleanupArchivedListing(
   }
 
   return result;
+}
+
+/**
+ * Durable record of what the post-commit cleanup actually did, so support can
+ * find leftovers without server logs. Counts only: no storage keys, product
+ * ids or error text. Best-effort: the archive itself has already succeeded.
+ */
+export async function recordArchiveCleanupOutcome(
+  scope: Scope,
+  input: {
+    listingId: string;
+    vendorId: string;
+    actorId: string;
+    result: ArchivedListingCleanupResult;
+    productLookupFailed: boolean;
+  },
+): Promise<void> {
+  try {
+    const marketplace = scope.resolve(MARKETPLACE_MODULE) as AuditEventWriter;
+    await marketplace.createAuditEvents({
+      actor_id: input.actorId,
+      actor_type: "vendor_member",
+      action: "listing_archive_cleanup",
+      tenant_id: input.vendorId,
+      listing_id: input.listingId,
+      payload: {
+        removed_objects: input.result.removedObjects,
+        failed_objects: input.result.failedObjects,
+        archived_products: input.result.archivedProducts,
+        failed_products: input.result.failedProducts,
+        failed_product_lookup: input.productLookupFailed,
+      },
+    });
+  } catch (error) {
+    warn(
+      scope,
+      `cleanup audit failed for listing ${input.listingId} (${errorName(error)})`,
+    );
+  }
 }

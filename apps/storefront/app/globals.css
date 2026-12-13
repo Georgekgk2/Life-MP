@@ -183,6 +183,7 @@
     --content-max: 80rem;
     --content-reading: 43rem;
     --content-gutter: 1.25rem;
+    /* Full sticky header height, bottom border included. */
     --header-height: 4.25rem;
     --card-media-ratio: 16 / 10;
     --grid-card-min: 16rem;
@@ -1287,7 +1288,8 @@
 
   .site-header__inner {
     position: relative;
-    min-height: var(--header-height);
+    /* The header's 1px bottom border completes --header-height. */
+    min-height: calc(var(--header-height) - 1px);
     width: min(calc(100% - (var(--content-gutter) * 2)), var(--content-max));
   }
 
@@ -1322,6 +1324,7 @@
     color: var(--color-ink-subtle);
     font-size: 0.875rem;
     font-weight: 650;
+    white-space: nowrap;
   }
 
   .site-navigation__link:hover,
@@ -1859,13 +1862,54 @@
     }
   }
 
+  /* Tablet: the header must stay on one row, or it outgrows --header-height
+     and sticky-header scroll offsets stop covering it. */
+  @media (min-width: 48rem) and (max-width: 63.99rem) {
+    .site-header__inner {
+      gap: var(--space-3);
+    }
+
+    .site-navigation__list {
+      gap: 0;
+    }
+
+    .site-navigation__link {
+      padding-inline: 0.5rem;
+    }
+
+    .site-header__actions {
+      gap: 0.25rem;
+    }
+  }
+
+  @media (min-width: 48rem) {
+    .site-navigation__list {
+      flex-wrap: nowrap;
+    }
+  }
+
+  /* The demo header carries more actions; keep their names for assistive
+     technology but show icons only until there is room for every label. */
+  @media (min-width: 48rem) and (max-width: 79.99rem) {
+    .site-header__search-btn .site-header__action-label,
+    .site-header__cart-btn .site-header__action-label,
+    .site-header__profile-link .site-header__action-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+  }
+
   @media (max-width: 47.99rem) {
     :root {
       --content-gutter: 1rem;
+      --header-height: 4rem;
     }
 
     .site-header__inner {
-      min-height: 4rem;
       gap: 0.5rem;
     }
 

@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-bd21cfd`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-4634787`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -750,3 +750,12 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Схема та секрети:** міграцій немає; ключі й налаштування провайдерів не змінюються.
 - **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
 - **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.
+
+### DEMO-UPDATE-4634787 — журнал прибирання, шапка планшета, асистент майстра
+
+- **Кандидат збірки:** main `4634787333cb2d784394f7b4991f5f3b1d07da51`; PR #220, #221, #222; GitHub Release Container Images workflow run 49160989810.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:f8791fcb06c84c66041a9e70e773655735d355b6122da79fc0cff500b84ed01e`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:3d1fbde67748feb2e48dc9282d4cce20de11d9f39d409c2395f8aa8d649d2363`.
+- **Схема БД:** одна адитивна міграція `Migration20261213200000` (sha256 `4836bd96d15af0ee8518ea463c4aca75a03f322ab562a331093251789330b36a`): частковий індекс `IDX_audit_event_listing_id_action` на `audit_event (listing_id, action) WHERE deleted_at IS NULL`. Виконується одноразовим контейнером candidate commerce після перевіреної резервної копії та digest і до cutover; застосунки зупинені; без портів, залежних служб, links і migration scripts. Повний ланцюжок міграцій перевірено на чистій локальній базі; staging відсутній.
+- **Відкат:** лише застосунків до попередніх образів; індекс лишається, відновлення БД і `down()` не виконуються. Повторна міграція чи cutover під цим ID заборонені.
+- **Стан:** образи зібрано й підписано; production promotion і live-перевірка очікуються.
+- **Обмеження:** ключі, налаштування провайдерів, routing, runner і глобальні deployment gates не змінюються.

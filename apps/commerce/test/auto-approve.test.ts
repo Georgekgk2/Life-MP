@@ -536,6 +536,46 @@ describe("vendor listing submit auto-approve", () => {
   );
 
   it.each([
+    "Сприяє зменшенню набряків",
+    "Може сприяти зменшенню набряків",
+    "Можуть сприяти зменшенню набряків",
+    "Сприяють зменшенню набряків",
+    "У жінок сприяє полегшенню менструального болю",
+    "Може сприяти полегшенню менструального болю",
+  ])(
+    "sends cautious service wording to ordinary compliance review: %s",
+    async (claim) => {
+      setEnv({
+        ARTISAN_CABINET_MODE: "closed-beta",
+        AUTO_APPROVE_LISTINGS: "true",
+        GEMINI_API_KEY: "test-key",
+      });
+      const ctx = makeSubmitContext();
+      (ctx.listing as Record<string, unknown>).listing_type = "service";
+      (ctx.listing as Record<string, unknown>).description = claim;
+      setupSubmitMocks(ctx.listing);
+      mocks.checkCompliance.mockResolvedValue({
+        verdict: "ok",
+        risk_level: "none",
+        reasons: [],
+      });
+
+      await submitListing(ctx.req, ctx.res);
+
+      expect(mocks.checkCompliance).toHaveBeenCalledWith(
+        expect.objectContaining({
+          listing_type: "service",
+          description: claim,
+        }),
+        { timeoutMs: 110_000 },
+      );
+      expect(mocks.decideRun).toHaveBeenCalledTimes(1);
+      expect(mocks.notifyStaffModerationWarning).not.toHaveBeenCalled();
+      expect(ctx.service.createAuditEvents).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     ["title", "Зменшення набряків під час процедури"],
     ["description", "Масаж для полегшення менструального болю."],
   ])(
@@ -775,6 +815,95 @@ describe("listing compliance guard", () => {
   });
 
   it.each([
+    "Сприяє зменшенню набряків",
+    "Може сприяти зменшенню набряків",
+    "Можуть сприяти зменшенню набряків",
+    "Сприяють зменшенню набряків",
+    "У жінок сприяє полегшенню менструального болю",
+    "Може сприяти полегшенню менструального болю",
+  ])("does not deterministically flag cautious service wording: %s", (text) => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Послуга",
+        description: text,
+        price_variants: [],
+        listing_type: "service",
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "Сприяє зменшенню набряків і лікує мігрень",
+    "Може сприяти полегшенню менструального болю. Лікує безсоння.",
+    "Гарантовано сприяє зменшенню набряків",
+    "100% може сприяти полегшенню менструального болю",
+    "Сприяє зменшенню набряків на 100%",
+    "Сприяє полегшенню менструального болю. Результат гарантовано.",
+    "Гарантую, що процедура сприяє зменшенню набряків",
+  ])(
+    "preserves the high-risk check alongside cautious service wording: %s",
+    (text) => {
+      expect(
+        findHighRiskComplianceReasons({
+          title: "Послуга",
+          description: text,
+          price_variants: [],
+          listing_type: "service",
+        }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("keeps a cautious phrase under review when a guarantee is in another field", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Може сприяти зменшенню набряків",
+        description: "Результат гарантовано.",
+        price_variants: [],
+        listing_type: "service",
+      }),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    "Сприяє зменшенню набряків; без гарантії результату.",
+    "Сприяє зменшенню набряків; гарантія результату не надається.",
+    "Сприяє зменшенню набряків; не гарантую результату.",
+    "Сприяє зменшенню набряків; 100% бавовна у компресі.",
+  ])(
+    "does not treat a neutral context as a positive guarantee: %s",
+    (description) => {
+      expect(
+        findHighRiskComplianceReasons({
+          title: "Послуга",
+          description,
+          price_variants: [],
+          listing_type: "service",
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it("checks a mixed cautious claim and positive guarantee without a false title reason", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Послуга",
+        description: "",
+        price_variants: [
+          {
+            label: "Перший варіант",
+            description: "Сприяє зменшенню набряків.",
+          },
+          { label: "Другий варіант", description: "Результат гарантовано." },
+        ],
+        listing_type: "service",
+      }),
+    ).toEqual([
+      "Варіант №1 містить медичне твердження; потрібна ручна перевірка.",
+    ]);
+  });
+
+  it.each([
     "Знімає біль",
     "Допомагає позбутися безсоння",
     "Гарантовано нормалізує тиск",
@@ -794,6 +923,28 @@ describe("listing compliance guard", () => {
       ).toHaveLength(1);
     },
   );
+
+  it("preserves high-risk matches across title and description", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Може сприяти зменшенню набряків",
+        description: "Лікує мігрень.",
+        price_variants: [],
+        listing_type: "service",
+      }),
+    ).toHaveLength(1);
+  });
+
+  it("keeps cautious wording in products under the existing high-risk rules", () => {
+    expect(
+      findHighRiskComplianceReasons({
+        title: "Продукт",
+        description: "Сприяє зменшенню набряків",
+        price_variants: [],
+        listing_type: "product",
+      }),
+    ).toHaveLength(1);
+  });
 
   it("does not flag ordinary Ukrainian words containing the stem ліку", () => {
     expect(

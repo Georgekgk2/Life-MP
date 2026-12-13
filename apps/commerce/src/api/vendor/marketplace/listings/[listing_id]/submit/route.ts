@@ -114,6 +114,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       title: complianceInput.title,
       description: complianceInput.description,
       price_variants: priceVariants,
+      listing_type: complianceInput.listing_type,
     });
     if (deterministicReasons.length) {
       compliance = {

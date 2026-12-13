@@ -10,6 +10,8 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-bd21cfd`. Нижче збережено історичний запис перевірки V3 після #200.
+
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
 - **Резервна копія:** перед міграцією збережено `/var/backups/life-mp/demo-71be6b4`. SHA-256 перевірки пройшла для `database.dump`, попереднього Compose, runtime image refs та environment hash. Дамп успішно перевірений `pg_restore -l` до міграції.
@@ -743,7 +745,8 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 
 - **Кандидат збірки:** main `bd21cfdfe049dcfe69d4829feb0b9244d17c8841`; PR #216; GitHub Release Container Images workflow run 49144758999.
 - **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:23a8d2f28724abe4561d5420ceca0b666e1c20d53f44d44b3369c74a50866a8a`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:badf2b631f77eaed29a4f74a98aecca69c7ef634fd87fd034cb055383143efa5`.
+- PR #216 об’єднано після дев’яти обов’язкових перевірок. PR #217 (`08b00cc`) зафіксував образи, зібрані з `bd21cfd`.
+- **Перевірка 13.12.2026 на life-mp.pp.ua.** Обидва запущені образи збігаються з digest вище. Майстер і модератор увійшли до окремих сесій. Модератор побачив причину позначки тестового виробу. Після відкликання й видалення майстром позиція отримала стан `archived`, активних фото не залишилося, запит HEAD до R2 змінився з 200 на 404, пов’язаний товар Medusa позначено видаленим. Тестові облікові записи прибрано. Commerce, storefront, PostgreSQL і Redis мають стан `healthy`. Перевірка охопила одне фото без спільного використання.
 - **Схема та секрети:** міграцій немає; ключі й налаштування провайдерів не змінюються.
 - **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
-- **Стан:** PR об’єднано й CI пройшов; promotion і live-перевірка очікуються.
 - **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.

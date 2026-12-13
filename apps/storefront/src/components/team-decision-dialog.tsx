@@ -16,6 +16,7 @@ import {
   type ModerationVariantOption,
   type ModerationVariantTarget,
 } from "@/lib/moderation-variant";
+import type { ListingNotice } from "@/showcase/listing-notices";
 
 type TeamDecisionDialogProps = {
   title: string;
@@ -38,6 +39,7 @@ type TeamDecisionDialogProps = {
   danger: boolean;
   busy: boolean;
   error: string | null;
+  publicNotice?: ListingNotice | null;
   onConfirm: (text: string) => void;
   onCancel: () => void;
 };
@@ -52,6 +54,7 @@ export function TeamDecisionDialog({
   danger,
   busy,
   error,
+  publicNotice,
   onConfirm,
   onCancel,
 }: TeamDecisionDialogProps) {
@@ -114,6 +117,33 @@ export function TeamDecisionDialog({
           {title}
         </h2>
         {children}
+
+        {publicNotice !== undefined ? (
+          <aside className="notice" aria-label="Застереження для покупця">
+            <p>
+              <strong>Застереження для покупця</strong>
+            </p>
+            {publicNotice ? (
+              <p>
+                {publicNotice.text.split("112")[0]}
+                {publicNotice.emergencyNumber ? (
+                  <>
+                    <a
+                      aria-label="Зателефонувати 112"
+                      className="text-link"
+                      href="tel:112"
+                    >
+                      112
+                    </a>
+                    .
+                  </>
+                ) : null}
+              </p>
+            ) : (
+              <p>Додаткове застереження покупцю не показується.</p>
+            )}
+          </aside>
+        ) : null}
 
         {field && variantOptions ? (
           <div className="form-group">

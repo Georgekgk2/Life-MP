@@ -240,54 +240,50 @@ function DemoProductsSection({
   if (products.length === 0) return null;
 
   return (
-    <details
-      className={`${styles["demoSection"]} showcase-stack`}
-      aria-label={title}
-      data-demo-products
-    >
-      <summary className={styles["demoSummary"]}>
-        <p className="section-heading__eyebrow">Демо</p>
-        <h2>{title}</h2>
-        <span className={styles["demoToggle"]}>
-          <span className={styles["demoClosed"]}>Показати приклади</span>
-          <span className={styles["demoOpen"]}>Сховати приклади</span>
-        </span>
-      </summary>
-      <p>{DEMO_NOTICE}</p>
-      <div className="content-grid showcase-grid">
-        {products.map((product) => (
-          <DemoProductCard
-            key={`${product.categorySlug}-${product.slug}`}
-            product={product}
-          />
-        ))}
-      </div>
-    </details>
+    <section aria-labelledby="demo-products-title" data-demo-products>
+      <h2 id="demo-products-title">{title}</h2>
+      <details className={`${styles["demoSection"]} showcase-stack`}>
+        <summary className={styles["demoSummary"]}>
+          <span className="section-heading__eyebrow">Демо</span>
+          <span className={styles["demoToggle"]}>
+            <span className={styles["demoClosed"]}>Показати приклади</span>
+            <span className={styles["demoOpen"]}>Сховати приклади</span>
+          </span>
+        </summary>
+        <p>{DEMO_NOTICE}</p>
+        <div className="content-grid showcase-grid">
+          {products.map((product) => (
+            <DemoProductCard
+              key={`${product.categorySlug}-${product.slug}`}
+              product={product}
+            />
+          ))}
+        </div>
+      </details>
+    </section>
   );
 }
 
 function DemoPeopleSection({ people }: { people: readonly Person[] }) {
   return (
-    <details
-      className={`${styles["demoSection"]} showcase-stack`}
-      aria-label="Демо-майстри"
-      data-demo-people
-    >
-      <summary className={styles["demoSummary"]}>
-        <p className="section-heading__eyebrow">Демо</p>
-        <h2>Демо-майстри</h2>
-        <span className={styles["demoToggle"]}>
-          <span className={styles["demoClosed"]}>Показати приклади</span>
-          <span className={styles["demoOpen"]}>Сховати приклади</span>
-        </span>
-      </summary>
-      <p>{DEMO_NOTICE}</p>
-      <div className="content-grid showcase-grid">
-        {people.map((person) => (
-          <PersonCard key={person.slug} person={person} />
-        ))}
-      </div>
-    </details>
+    <section aria-labelledby="demo-people-title" data-demo-people>
+      <h2 id="demo-people-title">Демо-майстри</h2>
+      <details className={`${styles["demoSection"]} showcase-stack`}>
+        <summary className={styles["demoSummary"]}>
+          <span className="section-heading__eyebrow">Демо</span>
+          <span className={styles["demoToggle"]}>
+            <span className={styles["demoClosed"]}>Показати приклади</span>
+            <span className={styles["demoOpen"]}>Сховати приклади</span>
+          </span>
+        </summary>
+        <p>{DEMO_NOTICE}</p>
+        <div className="content-grid showcase-grid">
+          {people.map((person) => (
+            <PersonCard key={person.slug} person={person} />
+          ))}
+        </div>
+      </details>
+    </section>
   );
 }
 
@@ -336,7 +332,21 @@ function ArtisanCard({
   );
 }
 
-function BetaNotice() {
+function BetaNotice({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <aside
+        className="notice showcase-catalog__beta-notice"
+        aria-label="Як це працює"
+      >
+        <p>
+          Бета: онлайн-оплати немає. Оберіть позицію й напишіть майстру; оплату
+          та доставку узгодьте з ним напряму.
+        </p>
+      </aside>
+    );
+  }
+
   return (
     <aside className="notice" aria-label="Як це працює">
       <h2 className="notice__title">Як замовити</h2>
@@ -416,38 +426,43 @@ export async function ShowcaseCatalog({
     getDemoProducts(),
   ]);
   const normalizedQuery = normalizeCatalogSearchTerm(query);
-  const visibleListings = (listings ?? []).filter((listing) => {
-    if (category && listing.category_slug !== category) return false;
+  const typeListings = (listings ?? []).filter((listing) => {
     if (type && listing.listing_type !== type) return false;
     return matchesCatalogSearch(
       normalizedQuery,
       `${listing.title} ${listing.description} ${listing.artisan.name}`,
     );
   });
+  const visibleListings = typeListings.filter(
+    (listing) => !category || listing.category_slug === category,
+  );
   const categories = vendorCategoryOptions
     .map((option) => ({
       ...option,
-      count: (listings ?? []).filter(
+      count: typeListings.filter(
         ({ category_slug }) => category_slug === option.value,
       ).length,
     }))
     .filter(({ count }) => count > 0);
 
   return (
-    <section className="page-section page-section--spacious">
+    <section className="page-section page-section--spacious showcase-catalog">
       <div className="page-shell showcase-stack">
-        <div className="page-intro">
+        <div className="page-intro showcase-catalog__intro">
           <p className="page-intro__eyebrow">Каталог</p>
           <h1>{label ?? "Вироби та послуги майстрів"}</h1>
         </div>
-        <BetaNotice />
+        <BetaNotice compact />
         <CatalogSearch
           query={query}
           type={type}
           clearHref={catalogCategoryHref(category, "", type)}
         />
         {categories.length > 0 ? (
-          <nav aria-label="Категорії">
+          <nav
+            className="showcase-catalog__category-nav"
+            aria-label="Категорії"
+          >
             <ul className="chip-list">
               <li>
                 <Link
@@ -455,7 +470,7 @@ export async function ShowcaseCatalog({
                   href={catalogCategoryHref(undefined, query, type)}
                   aria-current={category ? undefined : "page"}
                 >
-                  Усі ({listings?.length ?? 0})
+                  Усі ({typeListings.length})
                 </Link>
               </li>
               {categories.map(({ value, label: name, count }) => (
@@ -516,15 +531,14 @@ export async function ShowcaseCatalog({
                   : "За цим запитом позицій не знайдено"
                 : `Позицій у каталозі: ${visibleListings.length}`}
             </p>
-            <SectionHeading
-              eyebrow="Реальні оголошення"
-              title={
-                category
+            <div className="showcase-catalog__results-heading">
+              <p className="section-heading__eyebrow">Реальні оголошення</p>
+              <h2>
+                {category
                   ? "Схвалені позиції в цій категорії"
-                  : "Схвалені позиції майстрів"
-              }
-              description="Ці позиції опублікували реальні майстри. Можна надіслати запит напряму."
-            />
+                  : "Схвалені позиції майстрів"}
+              </h2>
+            </div>
             {visibleListings.length ? (
               <ListingGrid
                 listings={visibleListings}

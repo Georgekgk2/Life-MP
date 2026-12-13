@@ -390,7 +390,7 @@ export function ModerationDashboard() {
           className={`button ${activeTab === "products" ? "button--primary" : "button--secondary"}`}
           style={{ padding: "0.6rem 1.25rem", fontSize: "0.95rem" }}
         >
-          📦 Товари на модерації ({prodMetrics.all})
+          📦 Вироби на модерації ({prodMetrics.all})
         </button>
       </div>
 

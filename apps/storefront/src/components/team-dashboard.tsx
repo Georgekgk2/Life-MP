@@ -160,7 +160,7 @@ export function TeamDashboard() {
       <div className="page-shell team">
         <header className="team__header">
           <div className="team__intro">
-            <p className="artisan-cabinet__eyebrow">Команда Life-MP</p>
+            <p className="artisan-cabinet__eyebrow">Команда ЛАЙФ</p>
             <h1>Модерація</h1>
             <p className="team-card__meta">
               {me.user.email ? `${me.user.email} · ` : ""}

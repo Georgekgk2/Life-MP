@@ -22,26 +22,49 @@ test("beta feedback can be copied manually without a network submission", async 
   await page.goto("/");
 
   const panel = page.getByText("Залишити відгук про бета-версію");
+  const feedbackSection = page.locator("details").filter({ has: panel });
+  const feedbackStatus = feedbackSection.getByRole("status");
   await expect(panel).toBeVisible();
   await expect(page.getByLabel("Ваш відгук")).toBeHidden();
   await panel.click();
   await expect(page.getByLabel("Ваш відгук")).toBeVisible();
   await expect(
-    page.getByText(/не надсилається й не зберігається на сайті/),
+    page.getByText(/не надсилається й не записується на сайт/),
   ).toBeVisible();
   await page.getByLabel("Ваш відгук").fill("Знайшла потрібну послугу.");
   await page.getByRole("button", { name: "Скопіювати відгук" }).click();
-  await expect(page.getByRole("status")).toContainText("Текст скопійовано");
+  await expect(feedbackStatus).toContainText("Текст скопійовано");
   await expect(page.getByLabel("Ваш відгук")).toHaveValue(
     "Знайшла потрібну послугу.",
   );
+  await page
+    .getByRole("navigation", { name: "Навігація у підвалі" })
+    .getByRole("link", { name: "Майстри" })
+    .click();
+  await expect(page).toHaveURL(/\/people$/);
+  await page
+    .getByRole("navigation", { name: "Навігація у підвалі" })
+    .getByRole("link", { name: "Каталог" })
+    .click();
+  await expect(page).toHaveURL(/\/catalog$/);
+  const feedbackDraft = page.getByLabel("Ваш відгук");
+  if (await feedbackDraft.isHidden()) {
+    await page.getByText("Залишити відгук про бета-версію").click();
+  }
+  await expect(feedbackDraft).toHaveValue("Знайшла потрібну послугу.");
+  await expect(feedbackSection.getByRole("status")).toBeEmpty();
   expect(
     await page.evaluate(
       () => (window as Window & { __betaCopied?: string }).__betaCopied,
     ),
   ).toBe("Знайшла потрібну послугу.");
+  await page.reload();
+  if (await feedbackDraft.isHidden()) {
+    await page.getByText("Залишити відгук про бета-версію").click();
+  }
+  await expect(feedbackDraft).toBeEmpty();
   await page.getByLabel("Ваш відгук").fill("Інший текст");
-  await expect(page.getByRole("status")).toBeEmpty();
+  await expect(feedbackStatus).toBeEmpty();
   expect(requests).toEqual([]);
 });
 

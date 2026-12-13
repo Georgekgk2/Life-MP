@@ -10,7 +10,8 @@ describe("beta feedback helper", () => {
     expect(html).toContain("Залишити відгук про бета-версію");
     expect(html).toMatch(/^<details class=/);
     expect(html).not.toContain("<details open");
-    expect(html).toContain("не надсилається й не зберігається");
+    expect(html).toContain("не надсилається й не записується на сайт");
+    expect(html).toContain("пам’яті цієї вкладки");
     expect(html).toContain("Не додавайте контакти");
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain('maxLength="2000"');

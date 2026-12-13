@@ -1117,7 +1117,7 @@ export function ArtisanCabinetDashboard() {
       setStatusMessage(
         updated.state === "approved"
           ? "Позицію схвалено автоматично."
-          : `Позицію «${updated.title}» надіслано на модерацію. Публікація в каталозі відбувається лише після перевірки відповідності стандартам Life-MP.`,
+          : `Позицію «${updated.title}» надіслано на модерацію. Публікація в каталозі відбувається лише після перевірки відповідності стандартам ЛАЙФ.`,
       );
     } catch (error) {
       if (
@@ -1793,7 +1793,7 @@ export function ArtisanCabinetDashboard() {
               <h3>Додайте перший виріб або послугу</h3>
               <p>
                 Створіть чернетку з описом матеріалів і вартості, а коли будете
-                готові — надішліть її на перевірку команді Life-MP.
+                готові — надішліть її на перевірку команді ЛАЙФ.
               </p>
               <button
                 type="button"
@@ -1893,7 +1893,7 @@ export function ArtisanCabinetDashboard() {
                 aria-controls="artisan-ai-assistant-listing"
                 onClick={() => jumpToArtisanAssistant("listing")}
               >
-                Перейти до AI-помічника
+                Перейти до ШІ-помічника
               </button>
             ) : null}
 

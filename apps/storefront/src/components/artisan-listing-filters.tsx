@@ -21,7 +21,7 @@ type Props = {
 
 const TYPES: { value: ListingTypeFilter; label: string }[] = [
   { value: "all", label: "Усі" },
-  { value: "product", label: "Товари" },
+  { value: "product", label: "Вироби" },
   { value: "service", label: "Послуги" },
 ];
 

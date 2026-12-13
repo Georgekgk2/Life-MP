@@ -65,7 +65,7 @@ export function TeamLoginForm({ sessionExpired, resume }: TeamLoginFormProps) {
     <section className="page-section">
       <div className="page-shell artisan-auth artisan-auth--compact">
         <header className="artisan-auth__intro">
-          <p className="artisan-cabinet__eyebrow">Команда Life-MP</p>
+          <p className="artisan-cabinet__eyebrow">Команда ЛАЙФ</p>
           <h1>Вхід для команди</h1>
           <p className="artisan-auth__lead">
             Тут команда перевіряє заявки майстрів, вироби та послуги.

@@ -687,3 +687,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
 - **Стан:** PR об’єднано й CI пройшов; promotion і live-перевірка очікуються.
 - **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.
+
+
+### DEMO-UPDATE-625e443 — стабілізація вітрини та ШІ-асистента
+
+- **Кандидат збірки:** main `625e4433d747d31da46e263d99af55499b526d26`; PR #206; GitHub Release Container Images workflow run 49105025917.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:61c7acf353eb910166948bbf09fa68ccf1ea712dd78c22ead628aee740f48f26`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:aa0c740aa869fffde7c9b41cc629b684916cc008fb3105ba36f560587b8cc266`.
+- **Схема та секрети:** міграцій немає; ключі й налаштування провайдерів не змінюються.
+- **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
+- **Стан:** PR об’єднано й CI пройшов; promotion і live-перевірка очікуються.
+- **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.

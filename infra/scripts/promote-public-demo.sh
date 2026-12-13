@@ -7,11 +7,11 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-c8dfb0d
+STATE=/var/backups/life-mp/demo-625e443
 PREVIOUS_STATE=/var/backups/life-mp/demo-9e484fc
 ROUTING_STATE=/var/backups/life-mp/demo-3d12005
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:a948ce3c94708f7aeb8d207cc4510390724ec05af43811a91b808124a4507ece
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:57b1aab18520be318ecf80c7099388aaf42876e68a54acef204b3661ec961252
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:61c7acf353eb910166948bbf09fa68ccf1ea712dd78c22ead628aee740f48f26
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:aa0c740aa869fffde7c9b41cc629b684916cc008fb3105ba36f560587b8cc266
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING

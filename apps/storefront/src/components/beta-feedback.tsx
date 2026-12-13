@@ -11,14 +11,19 @@ let clientDraft = "";
 export function BetaFeedback() {
   const pathname = usePathname();
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const [status, setStatus] = useState("");
+  const currentPathname = useRef(pathname);
+  const [status, setStatus] = useState({ pathname, message: "" });
 
-  useEffect(() => setStatus(""), [pathname]);
+  useEffect(() => {
+    currentPathname.current = pathname;
+    setStatus({ pathname, message: "" });
+  }, [pathname]);
 
   async function copyFeedback() {
+    const copyPathname = currentPathname.current;
     const text = textRef.current?.value.trim();
     if (!text) {
-      setStatus("Спершу напишіть відгук.");
+      setStatus({ pathname: copyPathname, message: "Спершу напишіть відгук." });
       textRef.current?.focus();
       return;
     }
@@ -27,13 +32,20 @@ export function BetaFeedback() {
       if (!navigator.clipboard?.writeText)
         throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(text);
-      setStatus("Текст скопійовано. Вставте його у відповідь на запрошення.");
+      if (currentPathname.current !== copyPathname) return;
+      setStatus({
+        pathname: copyPathname,
+        message: "Текст скопійовано. Вставте його у відповідь на запрошення.",
+      });
     } catch {
+      if (currentPathname.current !== copyPathname) return;
       textRef.current?.focus();
       textRef.current?.select();
-      setStatus(
-        "Не вдалося скопіювати автоматично. Виділіть текст і скопіюйте його вручну.",
-      );
+      setStatus({
+        pathname: copyPathname,
+        message:
+          "Не вдалося скопіювати автоматично. Виділіть текст і скопіюйте його вручну.",
+      });
     }
   }
 
@@ -63,7 +75,7 @@ export function BetaFeedback() {
         onChange={(event) => {
           if (typeof window !== "undefined")
             clientDraft = event.currentTarget.value;
-          setStatus("");
+          setStatus({ pathname, message: "" });
         }}
       />
       <p id="beta-feedback-hint" className={styles["hint"]}>
@@ -78,7 +90,7 @@ export function BetaFeedback() {
         role="status"
         aria-live="polite"
       >
-        {status}
+        {status.pathname === pathname ? status.message : ""}
       </p>
     </details>
   );

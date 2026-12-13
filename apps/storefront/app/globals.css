@@ -5007,7 +5007,7 @@
   }
 
   .showcase-inquiry__feedback {
-    scroll-margin-block-start: 1rem;
+    scroll-margin-block-start: calc(var(--header-height) + 1rem);
   }
 
   .showcase-inquiry h2 {

@@ -2,9 +2,17 @@
 
 import Link from "next/link";
 
-type CatalogSearchProps = Readonly<{ query?: string; clearHref: string }>;
+type CatalogSearchProps = Readonly<{
+  query?: string;
+  clearHref: string;
+  type?: "product" | "service" | undefined;
+}>;
 
-export function CatalogSearch({ query = "", clearHref }: CatalogSearchProps) {
+export function CatalogSearch({
+  query = "",
+  clearHref,
+  type,
+}: CatalogSearchProps) {
   return (
     <form
       action=""
@@ -12,6 +20,7 @@ export function CatalogSearch({ query = "", clearHref }: CatalogSearchProps) {
       role="search"
       className="catalog-search-wrapper"
     >
+      {type ? <input type="hidden" name="type" value={type} /> : null}
       <label
         htmlFor="showcase-catalog-search"
         className="catalog-control-label"

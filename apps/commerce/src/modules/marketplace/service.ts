@@ -37,6 +37,11 @@ import type {
   SyntheticOrderCreateResult,
 } from "./customer-orders.js";
 import {
+  applyApprovedListingSnapshot,
+  createApprovedListingSnapshot,
+  parseApprovedListingSnapshot,
+} from "./listing-version.js";
+import {
   Vendor,
   VendorMember,
   VendorProfile,
@@ -83,6 +88,131 @@ class MarketplaceModuleService extends MedusaService({
   ProductReview,
   ReviewModerationDecision,
 }) {
+  protected async ensureApprovedSnapshot(
+    listing: Record<string, unknown>,
+    sharedContext?: Context<EntityManager>,
+  ) {
+    const snapshot = parseApprovedListingSnapshot(listing["approved_snapshot"]);
+    if (listing["state"] !== "approved") return snapshot;
+    const media = await this.listListingMedias(
+      { listing_id: listing["id"] },
+      { order: { position: "ASC" } },
+      sharedContext,
+    );
+    const created = createApprovedListingSnapshot(listing, media);
+    await this.updateCatalogListings(
+      {
+        id: String(listing["id"]),
+        approved_snapshot: created as Record<string, unknown>,
+      },
+      sharedContext,
+    );
+    listing["approved_snapshot"] = created;
+    return created;
+  }
+
+  @InjectManager()
+  async listPublicShowcaseCatalogListings(
+    input: { id?: string } = {},
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>[]> {
+    const manager = sharedContext?.manager;
+    if (!manager) throw new Error("Запит каталогу потребує менеджера БД.");
+    return await manager.execute<Record<string, unknown>[]>(
+      `
+      SELECT listing.*,
+        COALESCE(active_media.media, '[]'::jsonb) AS "current_approved_media"
+      FROM "catalog_listing" AS listing
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(to_jsonb(media) ORDER BY media."position") AS media
+        FROM "listing_media" AS media
+        WHERE media."listing_id" = listing."id"
+          AND media."deleted_at" IS NULL
+      ) AS active_media ON TRUE
+      WHERE listing."deleted_at" IS NULL
+        AND listing."state" IN ('approved', 'draft', 'changes_requested', 'submitted', 'under_review')
+        AND listing."state" <> 'archived'
+        AND (listing."state" = 'approved' OR listing."approved_snapshot" IS NOT NULL)
+        ${input.id ? 'AND listing."id" = ?' : ""}
+      ORDER BY listing."created_at" DESC
+      LIMIT 200
+    `,
+      input.id ? [input.id] : [],
+    );
+  }
+
+  @InjectManager()
+  async getVendorListingInquiryCounts(
+    input: { vendorId: string; listingIds: string[] },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ listing_id: string; inquiry_count: number }[]> {
+    if (input.listingIds.length === 0) return [];
+    const manager = sharedContext?.manager;
+    if (!manager) throw new Error("Статистика звернень потребує менеджера БД.");
+    const placeholders = input.listingIds.map(() => "?").join(", ");
+    const rows = await manager.execute<
+      { listing_id: string; inquiry_count: string | number }[]
+    >(
+      `SELECT "listing_id", COUNT(*)::int AS "inquiry_count"
+       FROM "audit_event"
+       WHERE "tenant_id" = ?
+         AND "action" = 'listing_inquiry.sent'
+         AND "listing_id" IN (${placeholders})
+       GROUP BY "listing_id"`,
+      [input.vendorId, ...input.listingIds],
+    );
+    return rows.map((row) => ({
+      listing_id: String(row["listing_id"]),
+      inquiry_count: Number(row["inquiry_count"]),
+    }));
+  }
+
+  @InjectManager()
+  async getPublicListingMedia(
+    input: { listingId: string; mediaId: string },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ storage_key: string; mime_type: string } | null> {
+    const manager = sharedContext?.manager;
+    if (!manager) throw new Error("Публічне фото потребує менеджера БД.");
+    const [media] = await manager.execute<
+      { storage_key: unknown; mime_type: unknown }[]
+    >(
+      `SELECT saved."storage_key", saved."mime_type"
+       FROM (
+         SELECT media."storage_key", media."mime_type"
+         FROM "catalog_listing" AS listing
+         JOIN "listing_media" AS media
+           ON media."listing_id" = listing."id"
+          AND media."id" = ?
+          AND media."deleted_at" IS NULL
+         WHERE listing."id" = ?
+           AND listing."deleted_at" IS NULL
+           AND listing."state" = 'approved'
+         UNION ALL
+         SELECT item->>'storage_key', item->>'mime_type'
+         FROM "catalog_listing" AS listing
+         CROSS JOIN LATERAL jsonb_array_elements(
+           CASE
+             WHEN jsonb_typeof(listing."approved_snapshot"->'media') = 'array'
+               THEN listing."approved_snapshot"->'media'
+             ELSE '[]'::jsonb
+           END
+         ) AS media_item(item)
+         WHERE listing."id" = ?
+           AND listing."deleted_at" IS NULL
+           AND listing."state" IN ('draft', 'changes_requested', 'submitted', 'under_review')
+           AND listing."state" <> 'archived'
+           AND item->>'id' = ?
+       ) AS saved
+       LIMIT 1`,
+      [input.mediaId, input.listingId, input.listingId, input.mediaId],
+    );
+    return typeof media?.storage_key === "string" &&
+      typeof media.mime_type === "string"
+      ? { storage_key: media.storage_key, mime_type: media.mime_type }
+      : null;
+  }
+
   @InjectManager()
   async registerVendorAccount(
     input: VendorAccountRegistrationInput,
@@ -414,9 +544,19 @@ class MarketplaceModuleService extends MedusaService({
       id: input.listingId,
     };
     if (state === "approved") {
+      const snapshot = await this.ensureApprovedSnapshot(
+        listing,
+        sharedContext,
+      );
+      if (!snapshot) {
+        throw new MedusaError(
+          MedusaError.Types.CONFLICT,
+          "Не вдалося зберегти схвалену версію позиції.",
+        );
+      }
       data["state"] = "draft";
+      data["approved_snapshot"] = snapshot;
       data["submitted_at"] = null;
-      data["published_at"] = null;
     }
     const updated = await this.updateCatalogListings(data, sharedContext);
     if (state === "approved") {
@@ -438,6 +578,228 @@ class MarketplaceModuleService extends MedusaService({
       [input.listingId],
     );
     return persisted ?? updated;
+  }
+
+  @InjectManager()
+  async restorePublishedVendorCatalogListing(
+    input: {
+      listingId: string;
+      vendorId: string;
+      actorId: string;
+      expectedUpdatedAt: string;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    listing: Record<string, unknown>;
+    orphanedMediaCount: number;
+  }> {
+    return await this.restorePublishedVendorCatalogListing_(
+      input,
+      sharedContext,
+    );
+  }
+
+  @InjectManager()
+  async withdrawVendorCatalogListing(
+    input: {
+      listingId: string;
+      vendorId: string;
+      actorId: string;
+      expectedUpdatedAt: string;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.withdrawVendorCatalogListing_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async withdrawVendorCatalogListing_(
+    input: {
+      listingId: string;
+      vendorId: string;
+      actorId: string;
+      expectedUpdatedAt: string;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ) {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Відкликання позиції потребує транзакції.");
+    const [listing] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId, input.vendorId],
+    );
+    if (!listing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Позицію не знайдено.",
+      );
+    }
+    const rawUpdatedAt = listing["updated_at"];
+    const actualUpdatedAt =
+      rawUpdatedAt instanceof Date
+        ? rawUpdatedAt.getTime()
+        : new Date(String(rawUpdatedAt)).getTime();
+    const expectedUpdatedAt = new Date(input.expectedUpdatedAt).getTime();
+    if (
+      !Number.isFinite(expectedUpdatedAt) ||
+      actualUpdatedAt !== expectedUpdatedAt
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Позицію змінено паралельно. Оновіть сторінку та повторіть дію.",
+      );
+    }
+    const previousState = String(listing["state"]);
+    if (!["submitted", "under_review"].includes(previousState)) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Відкликати можна лише позицію, що очікує перевірки.",
+      );
+    }
+    const updated = await this.updateCatalogListings(
+      {
+        id: input.listingId,
+        state: "draft",
+        submitted_at: null,
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "vendor_listing_withdrawn",
+        tenant_id: input.vendorId,
+        listing_id: input.listingId,
+        payload: { from_state: previousState, to_state: "draft" },
+      },
+      sharedContext,
+    );
+    await manager.flush();
+    const [persisted] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "deleted_at" IS NULL',
+      [input.listingId],
+    );
+    return persisted ?? updated;
+  }
+
+  @InjectTransactionManager()
+  protected async restorePublishedVendorCatalogListing_(
+    input: {
+      listingId: string;
+      vendorId: string;
+      actorId: string;
+      expectedUpdatedAt: string;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ) {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Відновлення потребує транзакції.");
+    const [listing] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.listingId, input.vendorId],
+    );
+    if (!listing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Позицію не знайдено.",
+      );
+    }
+    const rawUpdatedAt = listing["updated_at"];
+    const actualUpdatedAt =
+      rawUpdatedAt instanceof Date
+        ? rawUpdatedAt.getTime()
+        : new Date(String(rawUpdatedAt)).getTime();
+    const expectedUpdatedAt = new Date(input.expectedUpdatedAt).getTime();
+    if (
+      !Number.isFinite(expectedUpdatedAt) ||
+      actualUpdatedAt !== expectedUpdatedAt
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Позицію змінено паралельно. Оновіть сторінку та повторіть дію.",
+      );
+    }
+    if (!["draft", "changes_requested"].includes(String(listing["state"]))) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Повернути опубліковану версію можна лише з чернетки або після запиту на зміни.",
+      );
+    }
+    const snapshot = parseApprovedListingSnapshot(listing["approved_snapshot"]);
+    if (!snapshot) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Для цієї позиції немає збереженої опублікованої версії.",
+      );
+    }
+    const publishedMediaIds = new Set(
+      snapshot.media.map((media) => String(media["id"])),
+    );
+    const activeMedia = await this.listListingMedias(
+      { listing_id: input.listingId, vendor_id: input.vendorId },
+      undefined,
+      sharedContext,
+    );
+    const orphanedMediaCount = activeMedia.filter(
+      (media) => !publishedMediaIds.has(String(media["id"])),
+    ).length;
+
+    const staleMediaIds = activeMedia
+      .filter((media) => !publishedMediaIds.has(String(media["id"])))
+      .map((media) => String(media["id"]));
+    if (staleMediaIds.length) {
+      await this.softDeleteListingMedias(
+        staleMediaIds,
+        undefined,
+        sharedContext,
+      );
+      await manager.flush();
+    }
+
+    // The partial unique index reserves each active (listing, position) pair.
+    // Remove draft rows first, then restore each published photo at its saved
+    // position so an upload that reused a deleted photo's position cannot win.
+    for (const media of snapshot.media) {
+      if (typeof media["id"] !== "string") continue;
+      await manager.execute(
+        'UPDATE "listing_media" SET "deleted_at" = NULL, "position" = ?, "updated_at" = NOW() WHERE "id" = ? AND "listing_id" = ? AND "vendor_id" = ?',
+        [media["position"], media["id"], input.listingId, input.vendorId],
+      );
+    }
+
+    const restored = applyApprovedListingSnapshot(snapshot);
+    const updated = await this.updateCatalogListings(
+      {
+        ...restored,
+        id: input.listingId,
+        state: "approved",
+        approved_snapshot: null,
+        submitted_at: null,
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "vendor_listing_published_version_restored",
+        tenant_id: input.vendorId,
+        listing_id: input.listingId,
+        payload: {
+          from_state: listing["state"],
+          to_state: "approved",
+          orphaned_media_count: orphanedMediaCount,
+        },
+      },
+      sharedContext,
+    );
+    await manager.flush();
+    const [persisted] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "deleted_at" IS NULL',
+      [input.listingId],
+    );
+    return { listing: persisted ?? updated, orphanedMediaCount };
   }
 
   @InjectManager()
@@ -495,9 +857,24 @@ class MarketplaceModuleService extends MedusaService({
         "Неможливо видалити позицію в цьому статусі.",
       );
     }
+    const approvedSnapshot = parseApprovedListingSnapshot(
+      listing["approved_snapshot"],
+    );
+    const activeMedia = await this.listListingMedias(
+      { listing_id: input.listingId, vendor_id: input.vendorId },
+      undefined,
+      sharedContext,
+    );
+    const activeMediaIds = new Set(
+      activeMedia.map((media) => String(media["id"])),
+    );
+    const orphanedMediaCount =
+      approvedSnapshot?.media.filter(
+        (media) => !activeMediaIds.has(String(media["id"])),
+      ).length ?? 0;
 
     await this.updateCatalogListings(
-      { id: input.listingId, state: "archived" },
+      { id: input.listingId, state: "archived", approved_snapshot: null },
       sharedContext,
     );
     await manager.flush();
@@ -513,7 +890,11 @@ class MarketplaceModuleService extends MedusaService({
         action: "vendor_listing_archived",
         tenant_id: input.vendorId,
         listing_id: input.listingId,
-        payload: { from_state: previousState, to_state: "archived" },
+        payload: {
+          from_state: previousState,
+          to_state: "archived",
+          orphaned_media_count: orphanedMediaCount,
+        },
       },
       sharedContext,
     );
@@ -663,6 +1044,44 @@ class MarketplaceModuleService extends MedusaService({
       id: input.listingId,
       state: input.targetState,
     };
+    let orphanedMediaCount = 0;
+    if (input.targetState === "approved") {
+      const media = await this.listListingMedias(
+        { listing_id: input.listingId },
+        { order: { position: "ASC" } },
+        sharedContext,
+      );
+      const nextSnapshot = createApprovedListingSnapshot(listing, media);
+      const previousSnapshot = parseApprovedListingSnapshot(
+        listing["approved_snapshot"],
+      );
+      const nextMediaIds = new Set(
+        nextSnapshot.media.map((entry) => String(entry["id"])),
+      );
+      const activeMediaIds = new Set(media.map((entry) => String(entry["id"])));
+      orphanedMediaCount =
+        previousSnapshot?.media.filter(
+          (entry) =>
+            !nextMediaIds.has(String(entry["id"])) &&
+            !activeMediaIds.has(String(entry["id"])),
+        ).length ?? 0;
+      updateData["approved_snapshot"] = nextSnapshot;
+    } else if (input.targetState === "rejected") {
+      const previousSnapshot = parseApprovedListingSnapshot(
+        listing["approved_snapshot"],
+      );
+      const media = await this.listListingMedias(
+        { listing_id: input.listingId },
+        undefined,
+        sharedContext,
+      );
+      const activeMediaIds = new Set(media.map((entry) => String(entry["id"])));
+      orphanedMediaCount =
+        previousSnapshot?.media.filter(
+          (entry) => !activeMediaIds.has(String(entry["id"])),
+        ).length ?? 0;
+      updateData["approved_snapshot"] = null;
+    }
     if (input.targetState === "published") {
       updateData["published_at"] = new Date();
       updateData["visibility"] = "local_demo";
@@ -699,6 +1118,7 @@ class MarketplaceModuleService extends MedusaService({
           from_state: currentState,
           to_state: input.targetState,
           rationale,
+          orphaned_media_count: orphanedMediaCount,
         },
       },
       sharedContext,
@@ -789,7 +1209,8 @@ class MarketplaceModuleService extends MedusaService({
     input: ListingMediaAttachInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
   ): Promise<Record<string, unknown>> {
-    const prevState = await this.lockEditableListing(input, sharedContext);
+    const lockedListing = await this.lockEditableListing(input, sharedContext);
+    const prevState = String(lockedListing["state"]);
 
     const existing = await this.listListingMedias(
       { listing_id: input.listingId },
@@ -830,7 +1251,10 @@ class MarketplaceModuleService extends MedusaService({
           id: input.listingId,
           state: "draft",
           submitted_at: null,
-          published_at: null,
+          approved_snapshot: lockedListing["approved_snapshot"] as Record<
+            string,
+            unknown
+          >,
         },
         sharedContext,
       );
@@ -858,7 +1282,7 @@ class MarketplaceModuleService extends MedusaService({
   async detachListingMedia(
     input: ListingMediaDetachInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
-  ): Promise<{ storageKey: string }> {
+  ): Promise<{ storageKey: string | null }> {
     return await this.detachListingMedia_(input, sharedContext);
   }
 
@@ -866,8 +1290,9 @@ class MarketplaceModuleService extends MedusaService({
   protected async detachListingMedia_(
     input: ListingMediaDetachInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
-  ): Promise<{ storageKey: string }> {
-    const prevState = await this.lockEditableListing(input, sharedContext);
+  ): Promise<{ storageKey: string | null }> {
+    const lockedListing = await this.lockEditableListing(input, sharedContext);
+    const prevState = String(lockedListing["state"]);
 
     const [media] = await this.listListingMedias(
       {
@@ -879,6 +1304,13 @@ class MarketplaceModuleService extends MedusaService({
       sharedContext,
     );
     if (!media) throw listingMediaErrors.mediaNotFound();
+
+    const savedVersion = parseApprovedListingSnapshot(
+      lockedListing["approved_snapshot"],
+    );
+    const retainedByPublishedVersion = Boolean(
+      savedVersion?.media.some((entry) => entry["id"] === media.id),
+    );
 
     await this.softDeleteListingMedias([media.id], undefined, sharedContext);
     await this.createAuditEvents(
@@ -898,7 +1330,10 @@ class MarketplaceModuleService extends MedusaService({
           id: input.listingId,
           state: "draft",
           submitted_at: null,
-          published_at: null,
+          approved_snapshot: lockedListing["approved_snapshot"] as Record<
+            string,
+            unknown
+          >,
         },
         sharedContext,
       );
@@ -919,7 +1354,9 @@ class MarketplaceModuleService extends MedusaService({
         sharedContext,
       );
     }
-    return { storageKey: media.storage_key };
+    return {
+      storageKey: retainedByPublishedVersion ? null : media.storage_key,
+    };
   }
 
   /**
@@ -929,19 +1366,25 @@ class MarketplaceModuleService extends MedusaService({
   protected async lockEditableListing(
     input: { listingId: string; vendorId: string },
     sharedContext?: Context<EntityManager>,
-  ): Promise<string> {
+  ): Promise<Record<string, unknown>> {
     const transactionManager = sharedContext?.transactionManager;
     if (!transactionManager) {
       throw new Error("Зміна фото виробу потребує транзакційного менеджера.");
     }
 
-    const [listing] = await transactionManager.execute<{ state: string }[]>(
-      'SELECT "state" FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+    const [listing] = await transactionManager.execute<
+      Record<string, unknown>[]
+    >(
+      'SELECT * FROM "catalog_listing" WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE',
       [input.listingId, input.vendorId],
     );
     if (!listing) throw listingMediaErrors.listingNotFound();
-    assertListingMediaEditable(listing.state);
-    return listing.state;
+    assertListingMediaEditable(String(listing["state"]));
+    if (listing["state"] === "approved") {
+      await this.ensureApprovedSnapshot(listing, sharedContext);
+      listing["state"] = "approved";
+    }
+    return listing;
   }
 }
 

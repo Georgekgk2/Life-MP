@@ -9,6 +9,14 @@ import {
   type ReactNode,
 } from "react";
 
+import {
+  checkModerationRationale,
+  moderationVariantHeader,
+  moderationVariantPrefixLength,
+  type ModerationVariantOption,
+  type ModerationVariantTarget,
+} from "@/lib/moderation-variant";
+
 type TeamDecisionDialogProps = {
   title: string;
   children: ReactNode;
@@ -21,6 +29,11 @@ type TeamDecisionDialogProps = {
         initialValue: string;
       }
     | undefined;
+  /**
+   * Optional "which variant?" choice. The default is a general note. A chosen
+   * variant becomes the first line of the text passed to `onConfirm`.
+   */
+  variants?: readonly ModerationVariantOption[] | undefined;
   confirmLabel: string;
   danger: boolean;
   busy: boolean;
@@ -34,6 +47,7 @@ export function TeamDecisionDialog({
   title,
   children,
   field,
+  variants,
   confirmLabel,
   danger,
   busy,
@@ -46,6 +60,16 @@ export function TeamDecisionDialog({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [text, setText] = useState(field?.initialValue ?? "");
   const [textError, setTextError] = useState<string | null>(null);
+  const [variantIndex, setVariantIndex] = useState<number | null>(null);
+
+  const variantOptions = field && variants?.length ? variants : null;
+  const target: ModerationVariantTarget | null =
+    variantOptions && variantIndex !== null && variantOptions[variantIndex]
+      ? { index: variantIndex, label: variantOptions[variantIndex].label }
+      : null;
+  const textMaxLength = field
+    ? Math.max(0, field.maxLength - moderationVariantPrefixLength(target))
+    : 0;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -55,13 +79,23 @@ export function TeamDecisionDialog({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const value = text.trim();
-    if (field?.required && value === "") {
-      setTextError("Напишіть пояснення для майстра.");
+    if (!field) {
+      onConfirm("");
+      return;
+    }
+    const checked = checkModerationRationale({
+      text,
+      required: field.required,
+      target,
+      maxLength: field.maxLength,
+    });
+    if (!checked.ok) {
+      // Keep the text and the variant choice; nothing is sent.
+      setTextError(checked.message);
       textareaRef.current?.focus();
       return;
     }
-    onConfirm(value);
+    onConfirm(checked.rationale);
   }
 
   return (
@@ -81,6 +115,36 @@ export function TeamDecisionDialog({
         </h2>
         {children}
 
+        {field && variantOptions ? (
+          <div className="form-group">
+            <label htmlFor={`${id}-variant`}>До якого варіанта?</label>
+            <select
+              id={`${id}-variant`}
+              className="artisan-cabinet__control"
+              value={variantIndex === null ? "" : String(variantIndex)}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value;
+                setVariantIndex(next === "" ? null : Number(next));
+                setTextError(null);
+              }}
+              aria-describedby={`${id}-variant-hint`}
+            >
+              <option value="">Загальна примітка до позиції</option>
+              {variantOptions.map((variant, index) => (
+                <option key={index} value={String(index)}>
+                  {`${index + 1}. ${variant.label.trim() || "Без назви"}`}
+                </option>
+              ))}
+            </select>
+            <p id={`${id}-variant-hint`} className="team-dialog__hint">
+              {target
+                ? `Першим рядком майстер побачить «${moderationVariantHeader(target)}».`
+                : "Необов’язково. Без вибору примітка стосується всієї позиції."}
+            </p>
+          </div>
+        ) : null}
+
         {field ? (
           <div className="form-group">
             <label htmlFor={`${id}-text`}>{field.label}</label>
@@ -88,7 +152,7 @@ export function TeamDecisionDialog({
               ref={textareaRef}
               id={`${id}-text`}
               rows={4}
-              maxLength={field.maxLength}
+              maxLength={textMaxLength}
               required={field.required}
               className="artisan-cabinet__control artisan-cabinet__textarea"
               value={text}

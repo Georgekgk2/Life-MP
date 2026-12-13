@@ -22,6 +22,7 @@ type MockListing = {
   category_slug: string | null;
   listing_type: "product" | "service";
   price_uah: number | null;
+  price_variants?: Array<{ label: string; price_uah: number }>;
   service_format: "offline_studio" | "online" | "on_site" | null;
   duration: string | null;
   state:
@@ -89,6 +90,10 @@ function setupMockTeamBackend(page: Page) {
       category_slug: "dim",
       listing_type: "product",
       price_uah: 350,
+      price_variants: [
+        { label: "250 г", price_uah: 350 },
+        { label: "500 г", price_uah: 620 },
+      ],
       service_format: null,
       duration: null,
       state: "submitted",
@@ -470,7 +475,7 @@ test.describe("Team Moderation Portal E2E", () => {
     await expect(
       page.getByRole("heading", { name: "Липовий мед з лісових пасік" }),
     ).toBeVisible();
-    await expect(page.getByText("350 ₴")).toBeVisible();
+    await expect(page.getByText("від 350 ₴", { exact: true })).toBeVisible();
     if (screenshotDir) {
       await page.screenshot({
         path: `${screenshotDir}/04-dashboard-listings-${proj}.png`,
@@ -511,7 +516,14 @@ test.describe("Team Moderation Portal E2E", () => {
     const confirmReturnBtn = dialog.getByRole("button", {
       name: "Повернути майстру",
     });
+    const variant = dialog.getByRole("combobox", {
+      name: "До якого варіанта?",
+    });
+    await variant.selectOption("1");
+    await dialog.getByRole("textbox").fill("   ");
     await confirmReturnBtn.click();
+    await expect(variant).toHaveValue("1");
+    await expect(dialog.getByRole("textbox")).toBeFocused();
     await expect(
       dialog.getByText("Напишіть пояснення для майстра."),
     ).toBeVisible();
@@ -520,7 +532,11 @@ test.describe("Team Moderation Portal E2E", () => {
     await dialog
       .getByRole("textbox")
       .fill("Будь ласка, приберіть твердження про лікувальні властивості.");
+    const submitted = page.waitForRequest("**/team/api/listings/*/moderation");
     await confirmReturnBtn.click();
+    expect((await submitted).postDataJSON().rationale).toBe(
+      "Варіант №2 — 500 г\nБудь ласка, приберіть твердження про лікувальні властивості.",
+    );
     await expect(dialog).not.toBeVisible();
     await expect(
       page.getByText("Лист майстру поставлено в чергу на надсилання"),

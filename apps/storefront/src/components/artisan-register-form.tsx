@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import cabinetStyles from "@/components/artisan-cabinet-v3.module.css";
 
 import { ArtisanApiError, registerArtisan } from "@/lib/artisan-api";
 import {
@@ -160,7 +161,9 @@ export function ArtisanRegisterForm() {
 
   return (
     <section className="page-section page-section--spacious">
-      <div className="page-shell artisan-auth">
+      <div
+        className={`page-shell artisan-auth ${cabinetStyles["registration"]}`}
+      >
         <header className="artisan-auth__intro">
           <p className="artisan-cabinet__eyebrow">Кабінет майстра</p>
           <h1>Реєстрація кабінету майстра</h1>

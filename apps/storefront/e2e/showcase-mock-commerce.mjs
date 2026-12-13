@@ -50,11 +50,14 @@ const listings = [
   },
   { id: "broken", title: 42 },
 ];
-
 createServer((req, res) => {
   if (req.url === "/public/showcase/listings") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ listings }));
+    res.end(
+      JSON.stringify({
+        listings,
+      }),
+    );
   } else if (req.url?.endsWith("/media/med_1/content")) {
     res.writeHead(200, { "Content-Type": "image/png" });
     res.end(PIXEL);
@@ -63,11 +66,50 @@ createServer((req, res) => {
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       const inquiry = JSON.parse(body);
+      const listingId =
+        req.url.match(/\/listings\/([^/]+)\/inquiries$/u)?.[1] ?? "lst_cup";
+      const sourceListing =
+        listings.find((listing) => listing.id === listingId) ?? listings[0];
       const valid =
         inquiry.name && inquiry.email && inquiry.accepted_privacy === true;
-      const status = !valid ? 400 : inquiry.name === "Ліміт" ? 429 : 202;
+      const variant =
+        sourceListing.price_variants?.[inquiry.quote?.variant_index];
+      const confirmedReorderedQuote =
+        inquiry.quote?.variant_index === 1 &&
+        ["250 мл", "400 мл"].includes(inquiry.quote.label) &&
+        inquiry.quote.price_uah === 500;
+      const currentQuoteValid = variant
+        ? inquiry.quote?.label === variant.label &&
+          inquiry.quote.price_uah === variant.price_uah
+        : inquiry.quote?.variant_index === null &&
+          inquiry.quote.label === null &&
+          inquiry.quote.price_uah === sourceListing.price_uah;
+      const quoteValid = Boolean(confirmedReorderedQuote || currentQuoteValid);
+      const quoteChanged =
+        (inquiry.name === "Зміна" || inquiry.name === "Перестановка") &&
+        inquiry.quote?.price_uah !== 500;
+      const status =
+        !valid || !quoteValid
+          ? 400
+          : quoteChanged
+            ? 409
+            : inquiry.name === "Ліміт"
+              ? 429
+              : inquiry.name === "Зміна" || inquiry.name === "Перестановка"
+                ? 503
+                : 202;
       res.writeHead(status, { "Content-Type": "application/json" });
-      res.end("{}");
+      res.end(
+        status === 409
+          ? JSON.stringify({
+              current_quote: {
+                variant_index: 1,
+                label: inquiry.name === "Перестановка" ? "250 мл" : "400 мл",
+                price_uah: 500,
+              },
+            })
+          : "{}",
+      );
     });
   } else {
     res.writeHead(404).end();

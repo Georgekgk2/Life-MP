@@ -8,6 +8,9 @@ type SaveButtonProps = Readonly<{
   product: StorefrontCatalogProduct | SavedProductItem;
   size?: "sm" | "md" | "lg";
   showLabel?: boolean;
+  priceOnRequest?: boolean;
+  priceLabel?: string;
+  isShowcase?: boolean;
   className?: string;
 }>;
 
@@ -15,6 +18,9 @@ export function SaveButton({
   product,
   size = "md",
   showLabel = false,
+  priceOnRequest,
+  priceLabel,
+  isShowcase,
   className = "",
 }: SaveButtonProps) {
   const { isSaved, toggleSaved, isHydrated } = useSaved();
@@ -39,6 +45,13 @@ export function SaveButton({
       categorySlug: product.categorySlug,
       name: product.name,
       priceUah: product.priceUah,
+      priceOnRequest:
+        priceOnRequest ??
+        ("priceOnRequest" in product ? product.priceOnRequest : undefined),
+      priceLabel,
+      isShowcase:
+        isShowcase ??
+        ("isShowcase" in product ? product.isShowcase : undefined),
       providerName,
       isSynthetic: product.isSynthetic,
       verifiedVendorBadge: product.verifiedVendorBadge,
@@ -47,7 +60,11 @@ export function SaveButton({
     });
   };
 
-  const label = saved ? "Видалити зі збережених" : "Зберегти товар";
+  const label = saved
+    ? "Видалити зі збережених"
+    : isShowcase
+      ? "Зберегти позицію"
+      : "Зберегти товар";
 
   return (
     <button

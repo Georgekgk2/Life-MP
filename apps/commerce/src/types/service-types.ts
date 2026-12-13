@@ -123,6 +123,20 @@ export type ListingMediaDetachInput = {
   mediaId: string;
 };
 
+export type RestorePublishedVendorCatalogListingInput = {
+  listingId: string;
+  vendorId: string;
+  actorId: string;
+  expectedUpdatedAt: string;
+};
+
+export type WithdrawVendorCatalogListingInput = {
+  listingId: string;
+  vendorId: string;
+  actorId: string;
+  expectedUpdatedAt: string;
+};
+
 export type MarketplaceServiceType = {
   attachListingMedia: (
     input: ListingMediaAttachInput,
@@ -131,7 +145,27 @@ export type MarketplaceServiceType = {
   detachListingMedia: (
     input: ListingMediaDetachInput,
     sharedContext?: unknown,
-  ) => Promise<{ storageKey: string }>;
+  ) => Promise<{ storageKey: string | null }>;
+  listPublicShowcaseCatalogListings: (input?: {
+    id?: string;
+  }) => Promise<Record<string, unknown>[]>;
+  getVendorListingInquiryCounts: (input: {
+    vendorId: string;
+    listingIds: string[];
+  }) => Promise<{ listing_id: string; inquiry_count: number }[]>;
+  getPublicListingMedia: (input: {
+    listingId: string;
+    mediaId: string;
+  }) => Promise<{ storage_key: string; mime_type: string } | null>;
+  restorePublishedVendorCatalogListing: (
+    input: RestorePublishedVendorCatalogListingInput,
+  ) => Promise<{
+    listing: Record<string, unknown>;
+    orphanedMediaCount: number;
+  }>;
+  withdrawVendorCatalogListing: (
+    input: WithdrawVendorCatalogListingInput,
+  ) => Promise<Record<string, unknown>>;
   listListingMedias: (
     query: Record<string, unknown>,
     config?: Record<string, unknown>,

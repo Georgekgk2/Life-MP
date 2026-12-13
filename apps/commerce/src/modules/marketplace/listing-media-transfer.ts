@@ -201,7 +201,7 @@ export async function deleteListingMedia(
     vendorId: membership.vendor_id,
     actorId,
   });
-  await removeStoredObject(req.scope, listingId, storageKey);
+  if (storageKey) await removeStoredObject(req.scope, listingId, storageKey);
   return mediaId;
 }
 
@@ -212,14 +212,20 @@ export async function deleteListingMedia(
 export async function sendListingMediaContent(
   req: MedusaRequest,
   res: MedusaResponse,
-  scope: { vendorId?: string } = {},
+  scope: {
+    vendorId?: string;
+    media?: { storage_key: string; mime_type: string };
+  } = {},
 ): Promise<void> {
   const listingId = req.params["listing_id"] as string;
-  const [media] = await resolveMarketplaceService(req.scope).listListingMedias({
-    id: req.params["media_id"],
-    listing_id: listingId,
-    ...(scope.vendorId ? { vendor_id: scope.vendorId } : {}),
-  });
+  const [foundMedia] = scope.media
+    ? []
+    : await resolveMarketplaceService(req.scope).listListingMedias({
+        id: req.params["media_id"],
+        listing_id: listingId,
+        ...(scope.vendorId ? { vendor_id: scope.vendorId } : {}),
+      });
+  const media = scope.media ?? foundMedia;
   if (!media) throw listingMediaErrors.mediaNotFound();
   assertMediaStorageAvailable();
 

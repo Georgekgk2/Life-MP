@@ -111,9 +111,24 @@ export type InquiryEmailInput = {
   name: string;
   email: string;
   message: string;
+  /** Server-confirmed variant and price; both may be null. */
+  quote: { label: string | null; price_uah: number | null };
 };
 
 export type InquiryAudience = "artisan" | "staff" | "staff-undelivered";
+
+function formatInquiryPrice(price: number | null): string {
+  return price === null
+    ? "не вказана, уточніть у відповіді"
+    : `${new Intl.NumberFormat("uk-UA").format(price)} грн`;
+}
+
+function inquiryQuoteLines(quote: InquiryEmailInput["quote"]): string[] {
+  return [
+    ...(quote.label === null ? [] : [`Варіант: ${quote.label}`]),
+    `Ціна на момент запиту: ${formatInquiryPrice(quote.price_uah)}`,
+  ];
+}
 
 /**
  * Buyer inquiry from the public showcase. Like the reset email, it bypasses
@@ -124,6 +139,7 @@ export function renderInquiryEmail(
   input: InquiryEmailInput,
 ): EmailContent {
   const buyer = `${input.name} (${input.email})`;
+  const quoteLines = inquiryQuoteLines(input.quote);
   return renderLayout({
     subject:
       audience === "artisan"
@@ -136,6 +152,7 @@ export function renderInquiryEmail(
         ? [
             "Вітаємо!",
             `Вам написали про позицію «${input.listingTitle}».`,
+            ...quoteLines,
             `Від кого: ${buyer}`,
             "Щоб відповісти, просто дайте відповідь на цей лист. Людина побачить вашу адресу пошти.",
           ]
@@ -143,6 +160,7 @@ export function renderInquiryEmail(
             audience === "staff"
               ? `Майстерня «${input.workshopName}» отримала запит про позицію «${input.listingTitle}».`
               : `Лист майстерні «${input.workshopName}» не надіслано. Передайте їй запит про позицію «${input.listingTitle}».`,
+            ...quoteLines,
             `Від кого: ${buyer}`,
           ],
     highlight: { label: "Повідомлення:", value: input.message },

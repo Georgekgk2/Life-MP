@@ -5,6 +5,7 @@ import {
   slugifyWorkshopName,
 } from "../src/modules/marketplace/vendor-account";
 import {
+  GET as getVendorListings,
   POST as createVendorListing,
   VendorListingCreateInput,
 } from "../src/api/vendor/marketplace/listings/route";
@@ -299,6 +300,8 @@ describe("vendor listing product and service contract", () => {
     { price_unit: "hour" },
     { service_participation: ["online"] },
     { price_variants: [{ label: "", price_uah: 150 }] },
+    { price_variants: [{ label: "Без позначки", price_uah: 0 }] },
+    { price_variants: [{ label: "Суперечність", price_uah: 500, free: true }] },
     {
       price_variants: [
         { label: "Велика", price_uah: 150, description: "а".repeat(501) },
@@ -353,6 +356,41 @@ describe("vendor listing product and service contract", () => {
       success: true,
       data: { price_uah: 900, price_variants: null },
     });
+  });
+
+  it("accepts an explicitly free variant and derives a zero listing price", () => {
+    expect(
+      VendorListingCreateInput.parse({
+        ...service,
+        service_format: "online",
+        price_uah: 0,
+        price_variants: [
+          { label: "Безкоштовна консультація", price_uah: 0, free: true },
+          { label: "Повна сесія", price_uah: 900, free: false },
+        ],
+      }),
+    ).toMatchObject({
+      price_uah: 0,
+      price_variants: [
+        { label: "Безкоштовна консультація", price_uah: 0, free: true },
+        { label: "Повна сесія", price_uah: 900, free: false },
+      ],
+    });
+    expect(
+      VendorListingCreateInput.safeParse({
+        ...service,
+        service_format: "online",
+        price_uah: 0,
+        price_variants: [{ label: "Платна", price_uah: 500 }],
+      }).success,
+    ).toBe(true);
+    expect(
+      VendorListingCreateInput.safeParse({
+        ...service,
+        price_uah: 0,
+        price_variants: null,
+      }).success,
+    ).toBe(false);
   });
 
   it("validates a patched participant bound against the stored other bound", () => {
@@ -713,6 +751,55 @@ describe("vendor listing route tenant and publish-state guards", () => {
     };
   }
 
+  it("adds only the vendor-scoped inquiry aggregate to listing rows", async () => {
+    const listing = { id: "listing_1", vendor_id: "vendor_1", title: "Чашка" };
+    const getVendorListingInquiryCounts = vi.fn(async () => [
+      { listing_id: "listing_1", inquiry_count: 3 },
+    ]);
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([
+        {
+          id: "member_1",
+          vendor_id: "vendor_1",
+          auth_identity_id: "auth_1",
+          role: "owner",
+          active: true,
+        },
+      ]),
+      listCatalogListings: vi.fn().mockResolvedValue([listing]),
+      getVendorListingInquiryCounts,
+      listListingMedias: vi.fn().mockResolvedValue([]),
+      listModerationDecisions: vi.fn().mockResolvedValue([]),
+    };
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+
+    await getVendorListings(
+      {
+        auth_context: { auth_identity_id: "auth_1" },
+        scope: { resolve: () => service },
+      } as never,
+      res as never,
+    );
+
+    expect(getVendorListingInquiryCounts).toHaveBeenCalledWith({
+      vendorId: "vendor_1",
+      listingIds: ["listing_1"],
+    });
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        listings: [
+          expect.objectContaining({ id: "listing_1", inquiry_count: 3 }),
+        ],
+      }),
+    );
+    expect(JSON.stringify(res.json.mock.calls)).not.toMatch(
+      /email|phone|contact/i,
+    );
+  });
+
   it("creates a service listing as a private draft under the resolved vendor", async () => {
     const membership = {
       id: "member_1",
@@ -822,6 +909,7 @@ describe("vendor listing route tenant and publish-state guards", () => {
           price_uah: 500,
           price_variants: price_variants.map((variant) => ({
             ...variant,
+            free: false,
             description: null,
           })),
         }),
@@ -955,6 +1043,7 @@ describe("vendor listing route tenant and publish-state guards", () => {
         {
           auth_context: { auth_identity_id: "auth_1" },
           params: { listing_id: listing.id },
+          body: { expected_updated_at: "2026-12-12T12:00:00.123Z" },
           scope: { resolve: () => service },
         } as never,
         res.res as never,
@@ -968,6 +1057,30 @@ describe("vendor listing route tenant and publish-state guards", () => {
       expect(res.status()).toBe(200);
       expect(res.body()).toEqual({ deleted: true, id: listing.id });
     }
+  });
+
+  it("requires a client revision token when archiving a listing", async () => {
+    const service = {
+      listVendorMembers: vi.fn().mockResolvedValue([{ vendor_id: "vendor_1" }]),
+      retrieveCatalogListing: vi.fn().mockResolvedValue({
+        id: "listing_1",
+        vendor_id: "vendor_1",
+        state: "draft",
+        updated_at: new Date("2026-12-12T12:00:00.123Z"),
+      }),
+      archiveVendorCatalogListing: vi.fn(),
+    };
+    await expect(
+      deleteVendorListing(
+        {
+          auth_context: { auth_identity_id: "auth_1" },
+          params: { listing_id: "listing_1" },
+          scope: { resolve: () => service },
+        } as never,
+        response().res as never,
+      ),
+    ).rejects.toThrow();
+    expect(service.archiveVendorCatalogListing).not.toHaveBeenCalled();
   });
 
   it("rejects deleting another vendor's listing with not_found", async () => {
@@ -1014,6 +1127,7 @@ describe("vendor listing route tenant and publish-state guards", () => {
         {
           auth_context: { auth_identity_id: "auth_1" },
           params: { listing_id: "listing_archived" },
+          body: { expected_updated_at: "2026-12-12T12:00:00.123Z" },
           scope: { resolve: () => service },
         } as never,
         response().res as never,

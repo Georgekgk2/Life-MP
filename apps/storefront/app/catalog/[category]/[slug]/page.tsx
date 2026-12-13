@@ -61,9 +61,15 @@ export async function generateMetadata({
       (product) =>
         product.slug === productSlug && product.categorySlug === categorySlug,
     );
+    if (demoProduct) {
+      return {
+        title: `${demoProduct.name} — демо-приклад`,
+        description: demoProduct.description,
+      };
+    }
     return {
-      title: demoProduct?.name ?? "Позицію не знайдено",
-      description: demoProduct?.description.slice(0, 160),
+      title: "Позицію не знайдено",
+      description: "Запитувана позиція відсутня у вітрині.",
     };
   }
   const catalogResult = await getCatalogSnapshot();
@@ -112,7 +118,16 @@ export default async function ProductDetailPage({
         />
       );
     }
-    return <ShowcaseDemoListingView category={categorySlug} id={productSlug} />;
+    const demoProduct = (await getDemoProducts()).find(
+      (product) =>
+        product.slug === productSlug && product.categorySlug === categorySlug,
+    );
+    if (demoProduct) {
+      return (
+        <ShowcaseDemoListingView category={categorySlug} id={productSlug} />
+      );
+    }
+    notFound();
   }
 
   const catalogResult = await getCatalogSnapshot();

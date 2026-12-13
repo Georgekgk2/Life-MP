@@ -91,9 +91,29 @@ export type VendorListing = {
   synthetic?: boolean;
   submitted_at?: string | null;
   published_at?: string | null;
+  updated_at?: string;
+  inquiry_count?: number;
+  published_version?: PublishedListingVersion | null;
   media: ArtisanListingMedia[];
   latest_decision: ArtisanListingDecision | null;
 } & ArtisanListingDetails;
+
+export type PublishedListingVersion = {
+  title: string;
+  description: string;
+  listing_type: ArtisanListingType;
+  category_slug: string | null;
+  price_uah: number | null;
+  duration: string | null;
+  service_format?: ArtisanListingDetails["service_format"];
+  service_formats?: ArtisanListingDetails["service_formats"];
+  service_participation?: ArtisanListingDetails["service_participation"];
+  min_participants?: number | null;
+  max_participants?: number | null;
+  price_unit?: ArtisanListingDetails["price_unit"];
+  price_variants?: ArtisanListingDetails["price_variants"];
+  media: ArtisanListingMedia[];
+};
 
 type OptionalListingFields =
   "media" | "latest_decision" | keyof ArtisanListingDetails;
@@ -524,9 +544,31 @@ function normalizeListing(
         ? previous?.price_unit
         : listing.price_unit,
   });
+  const rawPublishedVersion =
+    listing.published_version === undefined
+      ? (previous?.published_version ?? null)
+      : listing.published_version;
+  const publishedVersion = rawPublishedVersion
+    ? {
+        ...rawPublishedVersion,
+        ...normalizeArtisanListingDetails(rawPublishedVersion),
+        media: artisanListingExtrasSchema
+          .parse({
+            media: rawPublishedVersion.media,
+            latest_decision: null,
+          })
+          .media.sort((a, b) => a.position - b.position),
+      }
+    : null;
   return {
     ...listing,
+    inquiry_count:
+      Number.isSafeInteger(listing.inquiry_count) &&
+      (listing.inquiry_count ?? -1) >= 0
+        ? (listing.inquiry_count ?? 0)
+        : (previous?.inquiry_count ?? 0),
     ...details,
+    published_version: publishedVersion,
     media: [...extras.media].sort((a, b) => a.position - b.position),
     latest_decision: extras.latest_decision,
   };
@@ -703,9 +745,10 @@ function buildListingPayload(
     category_slug: input.categorySlug,
     price_uah: input.priceUah,
     price_variants: input.priceVariants?.length
-      ? input.priceVariants.map(({ label, priceUah, description }) => ({
+      ? input.priceVariants.map(({ label, priceUah, free, description }) => ({
           label,
           price_uah: priceUah,
+          free,
           description: description?.trim() ? description.trim() : null,
         }))
       : null,
@@ -810,12 +853,91 @@ export async function submitArtisanListing(
   return data.listing;
 }
 
-export async function deleteArtisanListing(id: string): Promise<void> {
+export async function restorePublishedArtisanListing(
+  listing: Pick<VendorListing, "id" | "updated_at">,
+): Promise<VendorListingResponse> {
+  if (!listing.updated_at) {
+    throw new ArtisanApiError(
+      409,
+      "conflict",
+      "Не вдалося звірити версію позиції. Оновіть кабінет і спробуйте ще раз.",
+    );
+  }
+
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/listings/${encodeURIComponent(listing.id)}/restore-published`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_updated_at: listing.updated_at }),
+    },
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "cabinet");
+  }
+
+  const data = await safeJson<{ listing?: VendorListingResponse }>(res);
+  if (!data?.listing) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Не вдалося відновити опубліковану версію. Спробуйте ще раз.",
+    );
+  }
+
+  return data.listing;
+}
+
+export async function withdrawArtisanListing(
+  listing: Pick<VendorListing, "id" | "updated_at">,
+): Promise<VendorListingResponse> {
+  if (!listing.updated_at) {
+    throw new ArtisanApiError(
+      409,
+      "conflict",
+      "Не вдалося звірити версію позиції. Оновіть кабінет і спробуйте ще раз.",
+    );
+  }
+
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/listings/${encodeURIComponent(listing.id)}/withdraw`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_updated_at: listing.updated_at }),
+    },
+  );
+
+  if (!res.ok) throw await mapResponseToError(res, "cabinet");
+  const data = await safeJson<{ listing?: VendorListingResponse }>(res);
+  if (!data?.listing) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
+  }
+  return data.listing;
+}
+
+export async function deleteArtisanListing(
+  listing: Pick<VendorListing, "id" | "updated_at">,
+): Promise<void> {
+  if (!listing.updated_at) {
+    throw new ArtisanApiError(
+      409,
+      "conflict",
+      "Не вдалося звірити версію позиції. Оновіть кабінет і спробуйте ще раз.",
+    );
+  }
   const apiBase = getArtisanApiBase();
   const res = await fetchWithTimeout(
-    `${apiBase}/listings/${encodeURIComponent(id)}`,
+    `${apiBase}/listings/${encodeURIComponent(listing.id)}`,
     {
       method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_updated_at: listing.updated_at }),
     },
   );
 

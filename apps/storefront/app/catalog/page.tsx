@@ -24,10 +24,13 @@ export function generateMetadata(): Metadata {
 export default async function CatalogPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ q?: string }>;
+  searchParams?: Promise<{ q?: string; type?: string }>;
 }) {
-  const { q = "" } = (await searchParams) ?? {};
-  if (isShowcaseEnabled()) return <ShowcaseCatalog query={q} />;
+  const { q = "", type } = (await searchParams) ?? {};
+  const listingType =
+    type === "product" || type === "service" ? type : undefined;
+  if (isShowcaseEnabled())
+    return <ShowcaseCatalog query={q} type={listingType} />;
 
   const catalogResult = await getCatalogSnapshot();
 

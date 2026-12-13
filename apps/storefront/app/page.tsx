@@ -32,32 +32,42 @@ export function generateMetadata(): Metadata {
   };
 }
 
-function HomeHero() {
+function HomeHero({ showcase = false }: { showcase?: boolean }) {
   return (
-    <section className="hero-section" aria-labelledby="hero-title">
+    <section
+      className={`hero-section${showcase ? " hero-section--showcase" : ""}`}
+      aria-labelledby="hero-title"
+    >
       <div className="page-shell hero-section__layout">
         <div className="hero-section__copy page-intro">
-          <p className="page-intro__eyebrow">Life-MP · локальне поруч</p>
+          <p className="page-intro__eyebrow">
+            {showcase
+              ? "ЛАЙФ · маркетплейс майстрів"
+              : "Life-MP · локальне поруч"}
+          </p>
           <h1 id="hero-title">
-            Речі з історією. Люди, яких хочеться підтримати.
+            {showcase
+              ? "Речі з історією. Майстри поруч."
+              : "Речі з історією. Люди, яких хочеться підтримати."}
           </h1>
           <p className="page-intro__lead">
-            Знаходьте українські вироби, знайомтеся з майстрами та долучайтеся
-            до спільноти, що створює тепло навколо.
+            {showcase
+              ? "Знаходьте вироби й послуги українських майстрів, обирайте зручний варіант і домовляйтеся напряму."
+              : "Знаходьте українські вироби, знайомтеся з майстрами та долучайтеся до спільноти, що створює тепло навколо."}
           </p>
           <div className="hero-section__actions">
             <Link href="/catalog" className="button button--primary button--lg">
-              Переглянути вироби
+              {showcase ? "Переглянути каталог" : "Переглянути вироби"}
             </Link>
             <Link
               href="/people"
-              className="button button--secondary button--lg"
+              className={`button button--secondary ${showcase ? "button--sm" : "button--lg"}`}
             >
-              Познайомитися з майстрами
+              {showcase ? "Знайти майстра" : "Познайомитися з майстрами"}
             </Link>
             <Link
               href="/artisan/register"
-              className="button button--secondary button--lg"
+              className={`button button--secondary ${showcase ? "button--sm" : "button--lg"}`}
             >
               Зареєструвати кабінет майстра
             </Link>
@@ -81,7 +91,7 @@ export default async function HomePage() {
   if (isShowcaseEnabled()) {
     return (
       <>
-        <HomeHero />
+        <HomeHero showcase />
         <ShowcaseHome />
       </>
     );

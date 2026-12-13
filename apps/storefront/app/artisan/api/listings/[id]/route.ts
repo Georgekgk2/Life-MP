@@ -31,6 +31,7 @@ export async function DELETE(
     `/vendor/marketplace/listings/${encodeURIComponent(id)}`,
     {
       method: "DELETE",
+      forwardBody: true,
     },
   );
 }

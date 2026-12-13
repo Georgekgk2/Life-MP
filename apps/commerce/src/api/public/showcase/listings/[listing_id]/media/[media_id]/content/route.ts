@@ -19,6 +19,11 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       req.params["listing_id"] as string,
     );
     if (!found) throw listingMediaErrors.mediaNotFound();
-    await sendListingMediaContent(req, res, { vendorId: found.vendorId });
+    const media = await service.getPublicListingMedia({
+      listingId: req.params["listing_id"] as string,
+      mediaId: req.params["media_id"] as string,
+    });
+    if (!media) throw listingMediaErrors.mediaNotFound();
+    await sendListingMediaContent(req, res, { media });
   });
 }

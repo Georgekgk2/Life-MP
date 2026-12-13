@@ -24,7 +24,11 @@ export type ArtisanServiceParticipation = z.infer<
 export type ArtisanServicePriceUnit = z.infer<
   typeof artisanServicePriceUnitSchema
 >;
-export type ArtisanPriceVariant = { label: string; priceUah: number };
+export type ArtisanPriceVariant = {
+  label: string;
+  priceUah: number;
+  free?: boolean;
+};
 export type ArtisanListingState =
   | "draft"
   | "submitted"
@@ -261,16 +265,38 @@ const variantDescriptionSchema = z
   .trim()
   .max(500, "Опис варіанта занадто довгий (максимум 500 символів)");
 
+const priceVariantSchema = z
+  .object({
+    label: variantLabelSchema,
+    priceUah: z
+      .number({ error: "Вкажіть коректну ціну у гривнях" })
+      .int("Ціна повинна бути цілим числом")
+      .min(0, "Ціна не може бути від’ємною")
+      .max(100_000, "Максимальна ціна — 100 000 ₴"),
+    free: z.boolean().default(false),
+    description: variantDescriptionSchema.optional(),
+  })
+  .superRefine((variant, ctx) => {
+    if (!variant.free && variant.priceUah < 1) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Ціна має бути не менше 1 ₴ або позначте варіант безкоштовним",
+        path: ["priceUah"],
+      });
+    }
+    if (variant.free && variant.priceUah !== 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Для безкоштовного варіанта ціна має дорівнювати 0 ₴",
+        path: ["priceUah"],
+      });
+    }
+  });
+
 const listingPricingFields = {
   priceUah: z.unknown().optional(),
   priceVariants: z
-    .array(
-      z.object({
-        label: variantLabelSchema,
-        priceUah: listingPriceSchema,
-        description: variantDescriptionSchema.optional(),
-      }),
-    )
+    .array(priceVariantSchema)
     .max(MAX_ARTISAN_PRICE_VARIANTS, "Можна додати до 10 варіантів")
     .optional(),
 };
@@ -353,11 +379,28 @@ export type ArtisanListingInput = z.infer<typeof artisanListingSchema>;
 export const artisanListingDetailsSchema = z.object({
   price_variants: z
     .array(
-      z.object({
-        label: variantLabelSchema,
-        price_uah: listingPriceSchema,
-        description: variantDescriptionSchema.nullable().optional().catch(null),
-      }),
+      z
+        .object({
+          label: variantLabelSchema,
+          price_uah: z.number().int().min(0).max(100_000),
+          free: z.boolean().optional().default(false),
+          description: variantDescriptionSchema
+            .nullable()
+            .optional()
+            .catch(null),
+        })
+        .superRefine((variant, ctx) => {
+          if (
+            (variant.free && variant.price_uah !== 0) ||
+            (!variant.free && variant.price_uah === 0)
+          ) {
+            ctx.addIssue({
+              code: "custom",
+              message: "Ціна безкоштовного варіанта має дорівнювати нулю",
+              path: ["price_uah"],
+            });
+          }
+        }),
     )
     .max(MAX_ARTISAN_PRICE_VARIANTS)
     .nullable()

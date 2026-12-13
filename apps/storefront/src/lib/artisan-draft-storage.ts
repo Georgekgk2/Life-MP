@@ -46,6 +46,7 @@ const draftSchema = storedPrefsSchema
         z.object({
           label: z.string().max(60),
           priceUah: z.string(),
+          free: z.boolean().optional(),
           description: z.string().max(500).default(""),
         }),
       )

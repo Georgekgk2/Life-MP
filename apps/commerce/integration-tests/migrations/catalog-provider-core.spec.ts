@@ -37,6 +37,7 @@ const EXPECTED_CONSTRAINTS = [
 ] as const;
 
 const LISTING_DETAIL_COLUMNS = {
+  approved_snapshot: "jsonb",
   price_variants: "jsonb",
   service_formats: "jsonb",
   service_participation: "jsonb",

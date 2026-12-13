@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DELETE as listingDeleteRoute } from "../app/artisan/api/listings/[id]/route";
 import { POST as listingSubmitRoute } from "../app/artisan/api/listings/[id]/submit/route";
+import { POST as listingWithdrawRoute } from "../app/artisan/api/listings/[id]/withdraw/route";
+import { POST as listingRestoreRoute } from "../app/artisan/api/listings/[id]/restore-published/route";
 import { POST as loginRoute } from "../app/artisan/api/login/route";
 import { POST as logoutRoute } from "../app/artisan/api/logout/route";
 import { GET as profileGetRoute } from "../app/artisan/api/profile/route";
@@ -11,7 +13,9 @@ import {
   canDelete,
   canEdit,
   canEditOrSubmit,
+  canRestorePublished,
   canSubmit,
+  getModerationVariantMessage,
 } from "../src/components/artisan-listing-card";
 import {
   ArtisanApiError,
@@ -21,9 +25,11 @@ import {
   loginArtisan,
   logoutArtisan,
   registerArtisan,
+  restorePublishedArtisanListing,
   submitArtisanListing,
   updateArtisanListing,
   updateArtisanProfile,
+  withdrawArtisanListing,
 } from "../src/lib/artisan-api";
 import {
   ARTISAN_REG_COOKIE,
@@ -35,6 +41,7 @@ import {
   formatListingVariantItems,
   formatListingPrice,
   formatListingVariants,
+  getSavedListingPrice,
 } from "../src/lib/artisan-listing-display";
 import {
   artisanListingSchema,
@@ -42,6 +49,7 @@ import {
   artisanLoginSchema,
   artisanProfileUpdateSchema,
   artisanRegisterSchema,
+  normalizeArtisanListingDetails,
 } from "../src/schema/artisan-cabinet";
 import {
   vendorCategoryOptions,
@@ -68,6 +76,22 @@ describe("artisan cabinet schemas", () => {
     acceptedTerms: true as const,
     acceptedPrivacy: true as const,
   };
+
+  it("uses the commerce variant-label normalization and rejects malformed lists whole", () => {
+    expect(
+      normalizeArtisanListingDetails({
+        price_variants: [{ label: " 30 мл ", price_uah: 500 }],
+      }).price_variants?.[0]?.label,
+    ).toBe("30 мл");
+    expect(
+      normalizeArtisanListingDetails({
+        price_variants: [
+          { label: "30 мл", price_uah: 500 },
+          { label: "bad", price_uah: 1.5 },
+        ],
+      }).price_variants,
+    ).toBeNull();
+  });
 
   it("validates a complete registration payload and normalizes email/handle/inviteCode", () => {
     const result = artisanRegisterSchema.safeParse(validRegister);
@@ -265,7 +289,19 @@ describe("artisan cabinet schemas", () => {
         ...listing,
         priceVariants: [{ ...first, description: "а".repeat(500) }],
       }).priceVariants,
-    ).toEqual([{ ...first, description: "а".repeat(500) }]);
+    ).toEqual([{ ...first, free: false, description: "а".repeat(500) }]);
+    expect(
+      artisanListingSchema.parse({
+        ...listing,
+        priceVariants: [{ label: "Пробне заняття", priceUah: 0, free: true }],
+      }),
+    ).toMatchObject({ priceUah: 0, priceVariants: [{ free: true }] });
+    expect(
+      artisanListingSchema.safeParse({
+        ...listing,
+        priceVariants: [{ label: "Пробне заняття", priceUah: 0, free: false }],
+      }).success,
+    ).toBe(false);
   });
 
   it("requires a service price, formats and duration, with optional group settings", () => {
@@ -666,8 +702,8 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
     });
     const saved = await createArtisanListing(product);
     const variants = [
-      { label: "30 мл", price_uah: 500, description: null },
-      { label: "10 мл", price_uah: 250, description: null },
+      { label: "30 мл", price_uah: 500, free: false, description: null },
+      { label: "10 мл", price_uah: 250, free: false, description: null },
     ];
     expect(
       JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)),
@@ -677,6 +713,52 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       price_variants: variants,
     });
     expect(saved.price_variants).toEqual(variants);
+  });
+
+  it("sends a free price variant as explicit zero and displays it as free", async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) =>
+        jsonResponse({
+          listing: { id: "lst_free", ...JSON.parse(String(init?.body)) },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const input = artisanListingSchema.parse({
+      title: "Перше знайомство",
+      categorySlug: "maisteria",
+      description: "Коротке вступне заняття для знайомства з форматом роботи.",
+      priceVariants: [
+        { label: "Знайомство", priceUah: 0, free: true },
+        { label: "Повне заняття", priceUah: 800, free: false },
+      ],
+    });
+    const saved = await createArtisanListing(input);
+    expect(
+      JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      price_uah: 0,
+      price_variants: [
+        { label: "Знайомство", price_uah: 0, free: true },
+        { label: "Повне заняття", price_uah: 800, free: false },
+      ],
+    });
+    expect(formatListingPrice(saved)).toBe("від 0 ₴");
+    expect(getSavedListingPrice(saved)).toEqual({
+      priceUah: 0,
+      priceOnRequest: false,
+      priceLabel: "від 0 ₴",
+    });
+    expect(
+      formatListingPrice({
+        ...saved,
+        price_variants: [{ label: "Знайомство", price_uah: 0, free: true }],
+      }),
+    ).toBe("Безкоштовно");
+    expect(formatListingVariantItems(saved)).toEqual([
+      "Знайомство — Безкоштовно",
+      `Повне заняття — ${formatHryvnia(800)}`,
+    ]);
   });
 
   it("sends and displays service price variants", async () => {
@@ -961,9 +1043,29 @@ describe("artisan BFF route handlers", () => {
     expect(canDelete("rejected")).toBe(true);
     expect(canDelete("archived")).toBe(false);
 
+    expect(canRestorePublished("draft", true)).toBe(true);
+    expect(canRestorePublished("changes_requested", true)).toBe(true);
+    expect(canRestorePublished("rejected", true)).toBe(false);
+    expect(canRestorePublished("approved", true)).toBe(false);
+    expect(canRestorePublished("draft", false)).toBe(false);
+
     expect(canEditOrSubmit("draft")).toBe(true);
     expect(canEditOrSubmit("approved")).toBe(true);
     expect(canEditOrSubmit("submitted")).toBe(false);
+  });
+
+  it("explains when a moderation note refers to a variant that was changed or removed", () => {
+    const rationale = "Варіант №2 — Великий\nДодайте розміри.";
+    expect(
+      getModerationVariantMessage(rationale, [
+        { label: "Великий" },
+        { label: "Малий" },
+      ]),
+    ).toBe("Стосується варіанта: Великий");
+    expect(getModerationVariantMessage(rationale, [{ label: "Малий" }])).toBe(
+      "Варіант, до якого є зауваження, змінено або видалено.",
+    );
+    expect(getModerationVariantMessage("Загальне зауваження", [])).toBeNull();
   });
 
   it("calls deleteArtisanListing with DELETE method and handles errors", async () => {
@@ -978,15 +1080,32 @@ describe("artisan BFF route handlers", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await deleteArtisanListing("lst_del_1");
+    await deleteArtisanListing({
+      id: "lst_del_1",
+      updated_at: "2026-12-13T10:00:00.000Z",
+    });
     expect(calledMethod).toBe("DELETE");
     expect(calledUrl).toBe("/artisan/api/listings/lst_del_1");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      expected_updated_at: "2026-12-13T10:00:00.000Z",
+    });
+
+    await expect(
+      deleteArtisanListing({ id: "lst_missing_version" }),
+    ).rejects.toMatchObject({
+      status: 409,
+    });
 
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonResponse({ message: "Not found" }, 404)),
     );
-    await expect(deleteArtisanListing("missing")).rejects.toThrow();
+    await expect(
+      deleteArtisanListing({
+        id: "missing",
+        updated_at: "2026-12-13T10:00:00.000Z",
+      }),
+    ).rejects.toThrow();
   });
 
   it("gives submission enough time for the bounded moderation deadline", async () => {
@@ -1018,6 +1137,98 @@ describe("artisan BFF route handlers", () => {
     }
   });
 
+  it("sends revision-guarded restore and withdrawal requests through the BFF", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), ...(init ? { init } : {}) });
+        return jsonResponse({ listing: { id: "lst_1", state: "draft" } });
+      }),
+    );
+    const listing = { id: "lst_1", updated_at: "2026-12-13T10:00:00.000Z" };
+    await withdrawArtisanListing(listing);
+    await restorePublishedArtisanListing(listing);
+    expect(calls.map(({ url, init }) => [url, init?.method])).toEqual([
+      ["/artisan/api/listings/lst_1/withdraw", "POST"],
+      ["/artisan/api/listings/lst_1/restore-published", "POST"],
+    ]);
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      expected_updated_at: listing.updated_at,
+    });
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
+      expected_updated_at: listing.updated_at,
+    });
+  });
+
+  it("authorizes restore and withdrawal BFF routes and forwards the revision token", async () => {
+    const previousBackend = process.env["MEDUSA_BACKEND_URL"];
+    process.env["MEDUSA_BACKEND_URL"] = "http://mock-commerce:9000";
+    try {
+      const calls: { url: string; body: string; authorization: string }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          calls.push({
+            url: String(input),
+            body: String(init?.body),
+            authorization:
+              (init?.headers as Record<string, string>)?.["Authorization"] ??
+              "",
+          });
+          return jsonResponse({ listing: { id: "lst_1", state: "draft" } });
+        }),
+      );
+      const body = JSON.stringify({
+        expected_updated_at: "2026-12-13T10:00:00.000Z",
+      });
+      const routes = [
+        {
+          route: listingWithdrawRoute,
+          path: "withdraw",
+        },
+        {
+          route: listingRestoreRoute,
+          path: "restore-published",
+        },
+      ];
+      for (const { route, path } of routes) {
+        const request = new NextRequest(
+          `http://localhost:3100/artisan/api/listings/lst_1/${path}`,
+          {
+            method: "POST",
+            headers: {
+              cookie: `${ARTISAN_SESSION_COOKIE}=token-xyz`,
+              origin: "http://localhost:3100",
+              "content-type": "application/json",
+            },
+            body,
+          },
+        );
+        const response = await route(request, {
+          params: Promise.resolve({ id: "lst_1" }),
+        });
+        expect(response.status).toBe(200);
+      }
+      expect(calls).toEqual([
+        {
+          url: "http://mock-commerce:9000/vendor/marketplace/listings/lst_1/withdraw",
+          body,
+          authorization: "Bearer token-xyz",
+        },
+        {
+          url: "http://mock-commerce:9000/vendor/marketplace/listings/lst_1/restore-published",
+          body,
+          authorization: "Bearer token-xyz",
+        },
+      ]);
+    } finally {
+      if (previousBackend === undefined)
+        delete process.env["MEDUSA_BACKEND_URL"];
+      else process.env["MEDUSA_BACKEND_URL"] = previousBackend;
+    }
+  });
+
   it("proxies DELETE listing requests through BFF route with authentication", async () => {
     const unauthReq = new NextRequest(
       "http://localhost:3100/artisan/api/listings/lst_1",
@@ -1034,11 +1245,13 @@ describe("artisan BFF route handlers", () => {
       let forwardedUrl = "";
       let forwardedMethod = "";
       let authHeader = "";
+      let forwardedBody = "";
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           forwardedUrl = String(input);
           forwardedMethod = init?.method ?? "";
+          forwardedBody = String(init?.body ?? "");
           authHeader =
             (init?.headers as Record<string, string>)?.["Authorization"] ?? "";
           return jsonResponse({ deleted: true, id: "lst_1" });
@@ -1052,7 +1265,11 @@ describe("artisan BFF route handlers", () => {
           headers: {
             cookie: `${ARTISAN_SESSION_COOKIE}=token-xyz`,
             origin: "http://localhost:3100",
+            "content-type": "application/json",
           },
+          body: JSON.stringify({
+            expected_updated_at: "2026-12-13T10:00:00.000Z",
+          }),
         },
       );
       const authRes = await listingDeleteRoute(authReq, {
@@ -1063,6 +1280,9 @@ describe("artisan BFF route handlers", () => {
       expect(forwardedUrl).toBe(
         "http://mock-commerce:9000/vendor/marketplace/listings/lst_1",
       );
+      expect(JSON.parse(forwardedBody)).toEqual({
+        expected_updated_at: "2026-12-13T10:00:00.000Z",
+      });
       expect(authHeader).toBe("Bearer token-xyz");
     } finally {
       process.env["MEDUSA_BACKEND_URL"] = prevCommerce;

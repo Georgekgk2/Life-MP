@@ -13,22 +13,47 @@ type ListingMetadata = ArtisanListingDetails & {
 };
 
 export function formatListingPrice(listing: ListingMetadata): string | null {
-  const startingPrice = listing.price_variants?.length
-    ? Math.min(...listing.price_variants.map(({ price_uah }) => price_uah))
-    : null;
+  const prices =
+    listing.price_variants?.map(({ price_uah }) => price_uah) ?? [];
+  const startingPrice = prices.length ? Math.min(...prices) : null;
   const amount = startingPrice ?? listing.price_uah;
   if (amount === null) return null;
 
-  const price = `${startingPrice === null ? "" : "від "}${formatHryvnia(amount)}`;
+  const hasFreeAndPaidVariants =
+    prices.includes(0) && prices.some((price) => price > 0);
+  const amountLabel =
+    amount === 0 && !hasFreeAndPaidVariants
+      ? "Безкоштовно"
+      : formatHryvnia(amount);
+  const price = `${startingPrice === null || (amount === 0 && !hasFreeAndPaidVariants) ? "" : "від "}${amountLabel}`;
   return listing.listing_type === "service" && listing.price_unit
     ? `${price} / ${artisanServicePriceUnitLabels[listing.price_unit].toLocaleLowerCase("uk-UA")}`
     : price;
 }
 
+export function getSavedListingPrice(listing: ListingMetadata): {
+  priceUah: number;
+  priceOnRequest: boolean;
+  priceLabel: string;
+} {
+  const variantPrices = listing.price_variants?.map(
+    ({ price_uah }) => price_uah,
+  );
+  const amount = variantPrices?.length
+    ? Math.min(...variantPrices)
+    : listing.price_uah;
+  return {
+    priceUah: amount ?? 0,
+    priceOnRequest: amount === null,
+    priceLabel: formatListingPrice(listing) ?? "Ціна за запитом",
+  };
+}
+
 export function formatListingVariantItems(listing: ListingMetadata): string[] {
   return (
     listing.price_variants?.map(
-      ({ label, price_uah }) => `${label} — ${formatHryvnia(price_uah)}`,
+      ({ label, price_uah }) =>
+        `${label} — ${price_uah === 0 ? "Безкоштовно" : formatHryvnia(price_uah)}`,
     ) ?? []
   );
 }
@@ -43,7 +68,7 @@ export function formatListingVariantDetails(
   return (
     listing.price_variants?.map(({ label, price_uah, description }) => ({
       label,
-      priceText: `${label} — ${formatHryvnia(price_uah)}`,
+      priceText: `${label} — ${price_uah === 0 ? "Безкоштовно" : formatHryvnia(price_uah)}`,
       description: description?.trim() ? description.trim() : null,
     })) ?? []
   );

@@ -7,24 +7,28 @@ import { WorkshopContacts } from "@/components/workshop-contacts";
 import { EmptyState } from "@/components/empty-state";
 import { PersonCard } from "@/components/person-card";
 import { SectionHeading } from "@/components/section-heading";
+import { SaveButton } from "@/components/save-button";
 import { getCatalogSnapshot } from "@/catalog/server";
-import { people as fixturePeople } from "@/fixtures";
 import {
   formatListingParticipation,
   formatListingPrice,
   formatListingServiceFormats,
+  getSavedListingPrice,
 } from "@/lib/artisan-listing-display";
 import { formatHryvnia } from "@/formatters";
 import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
+import { people as fixturePeople } from "@/fixtures";
 import { CatalogSearch } from "./catalog-search";
 import {
   catalogCategoryHref,
   catalogReturnHref,
+  matchesCatalogSearch,
   normalizeCatalogSearchTerm,
 } from "./catalog-navigation";
 
 import { InquiryForm } from "./inquiry-form";
+import { ListingGallery } from "./listing-gallery";
 import {
   getCategoryLabel,
   getShowcaseArtisans,
@@ -71,6 +75,7 @@ function ListingCard({
   const href = listingHref(listing);
   const cover = listing.media[0];
   const formats = formatListingServiceFormats(listing);
+  const savedPrice = getSavedListingPrice(listing);
 
   return (
     <article className="card product-card">
@@ -118,6 +123,27 @@ function ListingCard({
             {listing.artisan.name}
           </Link>
         </div>
+        <SaveButton
+          size="sm"
+          showLabel
+          priceOnRequest={savedPrice.priceOnRequest}
+          priceLabel={savedPrice.priceLabel}
+          isShowcase
+          product={{
+            id: listing.id,
+            slug: listing.id,
+            categorySlug: listing.category_slug,
+            name: listing.title,
+            description: listing.description,
+            priceUah: savedPrice.priceUah,
+            provider: {
+              handle: listing.artisan.handle,
+              name: listing.artisan.name,
+              region: listing.artisan.location ?? undefined,
+            },
+            isSynthetic: false,
+          }}
+        />
       </div>
     </article>
   );
@@ -357,18 +383,12 @@ export async function ShowcaseHome() {
           </div>
         </section>
       ) : null}
-      {demoProducts.length > 0 ? (
-        <div className="page-section page-section--muted">
-          <div className="page-shell">
-            <DemoProductsSection products={demoProducts.slice(0, 4)} />
-          </div>
-        </div>
-      ) : null}
-      <div className="page-section">
+      <section className="page-section page-section--muted">
         <div className="page-shell">
+          <DemoProductsSection products={demoProducts.slice(0, 3)} />
           <DemoPeopleSection people={fixturePeople.slice(0, 3)} />
         </div>
-      </div>
+      </section>
     </>
   );
 }
@@ -376,9 +396,11 @@ export async function ShowcaseHome() {
 export async function ShowcaseCatalog({
   category,
   query = "",
+  type,
 }: {
   category?: string;
   query?: string;
+  type?: "product" | "service" | undefined;
 }) {
   const label = category ? getCategoryLabel(category) : null;
   if (category && !label) notFound();
@@ -390,14 +412,12 @@ export async function ShowcaseCatalog({
   const normalizedQuery = normalizeCatalogSearchTerm(query);
   const visibleListings = (listings ?? []).filter((listing) => {
     if (category && listing.category_slug !== category) return false;
-    if (!normalizedQuery) return true;
-    return normalizeCatalogSearchTerm(
+    if (type && listing.listing_type !== type) return false;
+    return matchesCatalogSearch(
+      normalizedQuery,
       `${listing.title} ${listing.description} ${listing.artisan.name}`,
-    ).includes(normalizedQuery);
+    );
   });
-  const visibleDemoProducts = category
-    ? demoProducts.filter(({ categorySlug }) => categorySlug === category)
-    : demoProducts;
   const categories = vendorCategoryOptions
     .map((option) => ({
       ...option,
@@ -417,7 +437,8 @@ export async function ShowcaseCatalog({
         <BetaNotice />
         <CatalogSearch
           query={query}
-          clearHref={category ? `/catalog/${category}` : "/catalog"}
+          type={type}
+          clearHref={catalogCategoryHref(category, "", type)}
         />
         {categories.length > 0 ? (
           <nav aria-label="Категорії">
@@ -425,7 +446,7 @@ export async function ShowcaseCatalog({
               <li>
                 <Link
                   className="chip"
-                  href={catalogCategoryHref(undefined, query)}
+                  href={catalogCategoryHref(undefined, query, type)}
                   aria-current={category ? undefined : "page"}
                 >
                   Усі ({listings?.length ?? 0})
@@ -435,7 +456,7 @@ export async function ShowcaseCatalog({
                 <li key={value}>
                   <Link
                     className="chip"
-                    href={catalogCategoryHref(value, query)}
+                    href={catalogCategoryHref(value, query, type)}
                     aria-current={category === value ? "page" : undefined}
                   >
                     {name} ({count})
@@ -445,8 +466,50 @@ export async function ShowcaseCatalog({
             </ul>
           </nav>
         ) : null}
+        <nav aria-label="Тип пропозиції">
+          <ul className="chip-list">
+            <li>
+              <Link
+                className="chip"
+                href={catalogCategoryHref(category, query)}
+                aria-current={!type ? "page" : undefined}
+              >
+                Усі типи
+              </Link>
+            </li>
+            <li>
+              <Link
+                className="chip"
+                href={catalogCategoryHref(category, query, "product")}
+                aria-current={type === "product" ? "page" : undefined}
+              >
+                Вироби
+              </Link>
+            </li>
+            <li>
+              <Link
+                className="chip"
+                href={catalogCategoryHref(category, query, "service")}
+                aria-current={type === "service" ? "page" : undefined}
+              >
+                Послуги
+              </Link>
+            </li>
+          </ul>
+        </nav>
         {listings ? (
           <>
+            <p
+              className="showcase-result-count"
+              role="status"
+              aria-live="polite"
+            >
+              {normalizedQuery
+                ? visibleListings.length
+                  ? `Знайдено позицій: ${visibleListings.length}`
+                  : "За цим запитом позицій не знайдено"
+                : `Позицій у каталозі: ${visibleListings.length}`}
+            </p>
             <SectionHeading
               eyebrow="Реальні оголошення"
               title={
@@ -456,18 +519,33 @@ export async function ShowcaseCatalog({
               }
               description="Ці позиції опублікували реальні майстри. Можна надіслати запит напряму."
             />
-            <ListingGrid
-              listings={visibleListings}
-              query={query}
-              returnTo={catalogCategoryHref(category, query)}
-            />
+            {visibleListings.length ? (
+              <ListingGrid
+                listings={visibleListings}
+                query={query}
+                returnTo={catalogCategoryHref(category, query, type)}
+              />
+            ) : (
+              <EmptyState
+                title={
+                  normalizedQuery
+                    ? "За цим запитом позицій не знайдено"
+                    : "Поки немає відповідних позицій"
+                }
+                description={
+                  normalizedQuery
+                    ? "Змініть слова пошуку або оберіть іншу категорію."
+                    : "Оберіть інший тип пропозиції або категорію."
+                }
+              />
+            )}
           </>
         ) : (
           <Unavailable />
         )}
-        {normalizedQuery ? null : (
-          <DemoProductsSection products={visibleDemoProducts} />
-        )}
+        {!normalizedQuery && !category ? (
+          <DemoProductsSection products={demoProducts} />
+        ) : null}
       </div>
     </section>
   );
@@ -498,6 +576,7 @@ export async function ShowcaseListingView({
   if (!listing) notFound();
 
   const { artisan } = listing;
+  const savedPrice = getSavedListingPrice(listing);
   const details = [
     ["Формат", formatListingServiceFormats(listing)],
     ["Тривалість", listing.listing_type === "service" ? listing.duration : ""],
@@ -520,22 +599,13 @@ export async function ShowcaseListingView({
           </Link>
         </p>
         <div className="product-detail-layout">
-          <div className="product-detail-media showcase-photos">
-            {listing.media.length > 0 ? (
-              listing.media.map((photo, index) => (
-                <img
-                  key={photo.id}
-                  src={photoSrc(listing, photo.id)}
-                  alt={`${listing.title}, фото ${index + 1}`}
-                  width={photo.width ?? undefined}
-                  height={photo.height ?? undefined}
-                  loading={index === 0 ? "eager" : "lazy"}
-                />
-              ))
-            ) : (
-              <div className="card__image-fallback">Фото ще немає</div>
-            )}
-          </div>
+          <ListingGallery
+            listing={{
+              id: listing.id,
+              title: listing.title,
+              media: listing.media,
+            }}
+          />
 
           <div className="product-detail-info showcase-stack">
             <div>
@@ -552,28 +622,26 @@ export async function ShowcaseListingView({
             <p className="showcase-price">
               {formatListingPrice(listing) ?? "Ціна за запитом"}
             </p>
-            {listing.price_variants?.length ? (
-              <dl
-                className="data-list showcase-variants"
-                aria-label="Варіанти та ціни"
-              >
-                {listing.price_variants.map(
-                  ({ label, price_uah, description }, index) => (
-                    <div className="data-list__item" key={index}>
-                      <dt className="data-list__label">{label}</dt>
-                      <dd className="data-list__value">
-                        {formatHryvnia(price_uah)}
-                        {description?.trim() ? (
-                          <span className="artisan-cabinet__variant-description">
-                            {description.trim()}
-                          </span>
-                        ) : null}
-                      </dd>
-                    </div>
-                  ),
-                )}
-              </dl>
-            ) : null}
+            <SaveButton
+              showLabel
+              priceOnRequest={savedPrice.priceOnRequest}
+              priceLabel={savedPrice.priceLabel}
+              isShowcase
+              product={{
+                id: listing.id,
+                slug: listing.id,
+                categorySlug: listing.category_slug,
+                name: listing.title,
+                description: listing.description,
+                priceUah: savedPrice.priceUah,
+                provider: {
+                  handle: listing.artisan.handle,
+                  name: listing.artisan.name,
+                  region: listing.artisan.location ?? undefined,
+                },
+                isSynthetic: false,
+              }}
+            />
             {details.length > 0 ? (
               <dl className="data-list">
                 {details.map(([term, value]) => (
@@ -594,7 +662,11 @@ export async function ShowcaseListingView({
               </aside>
             ) : null}
             <WorkshopContacts contacts={listing.artisan.public_contacts} />
-            <InquiryForm listingId={listing.id} />
+            <InquiryForm
+              listingId={listing.id}
+              priceUah={listing.price_uah}
+              variants={listing.price_variants ?? []}
+            />
           </div>
         </div>
       </div>

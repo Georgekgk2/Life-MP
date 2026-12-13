@@ -16,6 +16,9 @@ export type SavedProductItem = Readonly<{
   categorySlug: string;
   name: string;
   priceUah: number;
+  priceOnRequest?: boolean | undefined;
+  priceLabel?: string | undefined;
+  isShowcase?: boolean | undefined;
   providerName?: string | undefined;
   isSynthetic?: boolean | undefined;
   verifiedVendorBadge?: string | undefined;
@@ -71,7 +74,12 @@ function readFromLocalStorage(): readonly SavedProductItem[] {
         typeof item === "object" &&
         typeof item.id === "string" &&
         typeof item.name === "string" &&
-        typeof item.priceUah === "number",
+        typeof item.priceUah === "number" &&
+        (item.priceOnRequest === undefined ||
+          typeof item.priceOnRequest === "boolean") &&
+        (item.priceLabel === undefined ||
+          typeof item.priceLabel === "string") &&
+        (item.isShowcase === undefined || typeof item.isShowcase === "boolean"),
     );
   } catch {
     return [];

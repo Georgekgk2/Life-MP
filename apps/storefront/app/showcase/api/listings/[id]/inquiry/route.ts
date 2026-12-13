@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
 
 import {
   backendUnavailableResponse,
@@ -16,6 +17,16 @@ import { isShowcaseEnabled } from "@/showcase/server";
 const MAX_BODY_BYTES = 32 * 1024;
 /** Commerce sends two rounds of email, up to 10 s each. */
 const INQUIRY_TIMEOUT_MS = 25_000;
+const currentQuoteSchema = z
+  .object({
+    variant_index: z.number().int().nonnegative().nullable(),
+    label: z.string().max(120).nullable(),
+    price_uah: z.number().finite().nonnegative().nullable(),
+  })
+  .strict()
+  .refine(
+    ({ variant_index, label }) => (variant_index === null) === (label === null),
+  );
 
 export async function POST(
   request: NextRequest,
@@ -48,7 +59,19 @@ export async function POST(
     INQUIRY_TIMEOUT_MS,
   );
   if (!response) return backendUnavailableResponse();
-  return response.ok
-    ? NextResponse.json({ status: "sent" }, { status: 202 })
-    : sanitizeUpstreamErrorResponse(response.status);
+  if (response.ok)
+    return NextResponse.json({ status: "sent" }, { status: 202 });
+  if (response.status === 409) {
+    const body = await safeParseJson<unknown>(response);
+    const parsed = z
+      .object({ current_quote: currentQuoteSchema.nullable() })
+      .safeParse(body);
+    if (parsed.success) {
+      return NextResponse.json(
+        { type: "quote_changed", current_quote: parsed.data.current_quote },
+        { status: 409 },
+      );
+    }
+  }
+  return sanitizeUpstreamErrorResponse(response.status);
 }

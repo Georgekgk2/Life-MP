@@ -139,6 +139,26 @@ const baseFields = new Set([
   "priceUah",
 ]);
 
+const PRICE_AMOUNT = String.raw`(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{1,6})`;
+const EXPLICIT_PRICE_PATTERN = new RegExp(
+  String.raw`(?<![\p{L}\d.,+\-−])(?<!\d[ \u00a0\u202f])(${PRICE_AMOUNT})(?![\d.,])\s*(?:₴|грн\.?|uah|грив(?:ня|ні|ень|ню|нею|нях|нями))(?![\p{L}\d])`,
+  "giu",
+);
+
+function explicitPriceAmounts(text: string): string[] {
+  const amounts = new Set<string>();
+  for (const match of text.matchAll(EXPLICIT_PRICE_PATTERN)) {
+    const amount = match[1];
+    if (!amount) continue;
+    const preceding = text.slice(0, match.index ?? 0);
+    if (/[+\-−][\s\u00a0\u202f]*$/u.test(preceding)) continue;
+    if (/\d[.,][\s\u00a0\u202f]*$/u.test(preceding)) continue;
+    if (/\d[\s\u00a0\u202f]+$/u.test(preceding)) continue;
+    amounts.add(amount.replace(/[ \u00a0\u202f]/g, ""));
+  }
+  return [...amounts];
+}
+
 export function isAllowedAssistantField(field: string, variantCount: number) {
   if (baseFields.has(field)) return true;
   const match = /^priceVariants\.(\d+)\.(label|description|priceUah)$/.exec(
@@ -232,12 +252,7 @@ export function validateAssistantResponse(
         const userText =
           request.messages.filter(({ role }) => role === "user").at(-1)?.text ??
           "";
-        const explicitAmounts = Array.from(
-          userText.matchAll(
-            /(\d[\d\s]{0,8})\s*(?:₴|грн\.?|грив(?:ень|ні|ня)?)/giu,
-          ),
-          ([, amount]) => amount.replace(/\s/g, ""),
-        );
+        const explicitAmounts = explicitPriceAmounts(userText);
         return (
           value !== "" &&
           !containsContact(value) &&

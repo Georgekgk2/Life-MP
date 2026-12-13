@@ -133,6 +133,93 @@ describe("artisan assistant boundaries", () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ["accepts an explicit whole price", "Ціна процедури 1200 грн", "1200"],
+    ["accepts spaced thousands", "Вартість — 1 200 грн", "1200"],
+    ["accepts narrow no-break grouped hryvnia", "Ціна 1 200 гривень", "1200"],
+    ["accepts the гривні currency form", "Ціна 1200 гривні", "1200"],
+    ["accepts a price after a comma in prose", "Масаж, 500 грн", "500"],
+    [
+      "accepts a price after a period in prose",
+      "Тривалість 60 хв. 500 грн",
+      "500",
+    ],
+  ])("%s", (_name, text, price) => {
+    const parsed = request({ messages: [{ role: "user", text }] });
+    const result = validateAssistantResponse(
+      {
+        reply: "Зрозуміло.",
+        suggestions: [
+          { field: "priceUah", value: price, reason: "Ви назвали ціну." },
+        ],
+      },
+      parsed,
+    );
+    expect(result.suggestions).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "does not treat decimal kopiyky as a whole price",
+      "Ціна 850,50 грн",
+      "50",
+    ],
+    ["does not split a spaced decimal amount", "Ціна 850, 50 грн", "50"],
+    ["rejects negative prices", "Ціна: -500 грн", "500"],
+    ["rejects a sign separated from the amount", "Ціна - 500 грн", "500"],
+    [
+      "does not accept a suffix of an overlong amount",
+      "Ціна 1234567890123 грн",
+      "90123",
+    ],
+    ["does not merge malformed adjacent numbers", "60 1200 грн", "601200"],
+    [
+      "does not merge malformed adjacent numbers with repeated spaces",
+      "60  1200 грн",
+      "1200",
+    ],
+    ["does not accept a partial prefixed-currency amount", "₴1 20", "1"],
+    ["does not infer a currency for a bare price", "Ціна 500", "500"],
+    [
+      "does not infer currency from a bare unrelated amount",
+      "Сеанс коштує 500",
+      "500",
+    ],
+  ])("%s", (_name, text, price) => {
+    const parsed = request({ messages: [{ role: "user", text }] });
+    const result = validateAssistantResponse(
+      {
+        reply: "Зрозуміло.",
+        suggestions: [
+          { field: "priceUah", value: price, reason: "Ви назвали ціну." },
+        ],
+      },
+      parsed,
+    );
+    expect(result.suggestions).toEqual([]);
+  });
+
+  it("finds a grouped price after a separate duration amount", () => {
+    const parsed = request({
+      messages: [
+        {
+          role: "user",
+          text: "Тривалість 60 хвилин, ціна 1 200 грн за сеанс.",
+        },
+      ],
+    });
+    const result = validateAssistantResponse(
+      {
+        reply: "Зрозуміло.",
+        suggestions: [
+          { field: "priceUah", value: "1200", reason: "Ви назвали ціну." },
+        ],
+      },
+      parsed,
+    );
+    expect(result.suggestions).toHaveLength(1);
+  });
+
   it("preserves paragraph breaks in description suggestions", () => {
     const parsed = request();
     expect(

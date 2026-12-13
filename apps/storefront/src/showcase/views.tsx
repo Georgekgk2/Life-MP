@@ -334,10 +334,7 @@ function BetaNotice() {
 }
 
 export async function ShowcaseHome() {
-  const [listings, demoProducts] = await Promise.all([
-    getShowcaseListings(),
-    getDemoProducts(),
-  ]);
+  const listings = await getShowcaseListings();
 
   return (
     <>
@@ -383,12 +380,6 @@ export async function ShowcaseHome() {
           </div>
         </section>
       ) : null}
-      <section className="page-section page-section--muted">
-        <div className="page-shell">
-          <DemoProductsSection products={demoProducts.slice(0, 3)} />
-          <DemoPeopleSection people={fixturePeople.slice(0, 3)} />
-        </div>
-      </section>
     </>
   );
 }
@@ -657,7 +648,16 @@ export async function ShowcaseListingView({
               <aside className="notice">
                 <p>
                   Це не медична послуга чи лікарський засіб. За наявності
-                  захворювань спершу порадьтеся з лікарем.
+                  захворювань спершу порадьтеся з лікарем. Якщо ви або хтось
+                  поруч у безпосередній небезпеці, телефонуйте{" "}
+                  <a
+                    aria-label="Зателефонувати 112"
+                    className="text-link"
+                    href="tel:112"
+                  >
+                    112
+                  </a>
+                  .
                 </p>
               </aside>
             ) : null}
@@ -756,8 +756,11 @@ export async function ShowcaseDemoListingView({
     <article className="page-section page-section--spacious">
       <div className="page-shell">
         <p>
-          <Link className="text-link" href={`/catalog/${category}`}>
-            ← {getCategoryLabel(category) ?? category}
+          <Link
+            className="text-link showcase-back-link"
+            href={`/catalog/${category}`}
+          >
+            Повернутися до каталогу
           </Link>
         </p>
         <div className="product-detail-layout">

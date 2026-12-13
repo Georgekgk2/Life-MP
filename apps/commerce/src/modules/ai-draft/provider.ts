@@ -917,15 +917,22 @@ async function runModerationOpenRouter(
     },
   ];
   let attempt = 0;
+  const hasGeminiFallback = Boolean(
+    process.env["GEMINI_FALLBACK_API_KEY"]?.trim(),
+  );
   for (const { model, schemaSupported, apiKey } of sequence) {
     try {
+      const modelDeadline =
+        model === "meta/muse-ember-1.1:free" && hasGeminiFallback
+          ? Math.min(deadline, Date.now() + 25_000)
+          : deadline;
       const result =
         model === "gemini-flash-lite-latest"
           ? ((await runGeminiModel(
               input,
               model,
               apiKey,
-              deadline,
+              modelDeadline,
               undefined,
               validate,
               ++attempt,
@@ -934,7 +941,7 @@ async function runModerationOpenRouter(
               input,
               model,
               apiKey,
-              deadline,
+              modelDeadline,
               undefined,
               validate,
               schemaSupported,

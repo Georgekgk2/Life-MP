@@ -5,6 +5,8 @@
 
 Цей файл є головною картою документації. Він не замінює рішення або докази, на які посилається.
 
+[План замовлень, оплати, доставки, чату й відгуків](decisions/marketplace-pilot-roadmap.md) описує підготовку пілота. [Контроль якості ШІ](runbooks/ai-monitor.md) містить результати перевірки на синтетичних прикладах.
+
 ## Як читати документацію
 
 1. Почніть із [кореневого README](../README.md), щоб зрозуміти локальний запуск.
@@ -40,18 +42,18 @@
 
 ## Поточні канонічні документи
 
-| Потреба                                       | Документ                                                              |
-| --------------------------------------------- | --------------------------------------------------------------------- |
-| Увімкнені, вимкнені та заблоковані можливості | [Межі запуску](decisions/launch-scope.md)                             |
-| Бізнесові, юридичні та операційні блокери     | [Реєстр відкритих рішень](decisions/open-questions.md)                |
-| Докази public-demo та статус комерційного production gate | [Ворота production readiness](decisions/production-readiness-gate.md) |
-| Public DNS/TLS/HTTP infrastructure evidence    | [Infrastructure cutover evidence](decisions/production-infrastructure-cutover-2026-08-23.md) |
-| Фактична структура системи                    | [Огляд архітектури](architecture/overview.md)                         |
-| Фактична модель даних marketplace             | [ERD v1](architecture/erd-v1.md)                                      |
-| Рішення, які не можна змінювати неявно        | [Каталог ADR](adr/)                                                   |
-| Локальний запуск і перевірки                  | [Посібник локальної розробки](runbooks/local-development.md)          |
-| Реєстр документації та власники               | [Реєстр документації](documentation-register.md)                      |
-| Використання маркетплейсу покупцями й майстрами | [Посібник V3](runbooks/life-v3.md)                                   |
+| Потреба                                                   | Документ                                                                                     |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Увімкнені, вимкнені та заблоковані можливості             | [Межі запуску](decisions/launch-scope.md)                                                    |
+| Бізнесові, юридичні та операційні блокери                 | [Реєстр відкритих рішень](decisions/open-questions.md)                                       |
+| Докази public-demo та статус комерційного production gate | [Ворота production readiness](decisions/production-readiness-gate.md)                        |
+| Public DNS/TLS/HTTP infrastructure evidence               | [Infrastructure cutover evidence](decisions/production-infrastructure-cutover-2026-08-23.md) |
+| Фактична структура системи                                | [Огляд архітектури](architecture/overview.md)                                                |
+| Фактична модель даних marketplace                         | [ERD v1](architecture/erd-v1.md)                                                             |
+| Рішення, які не можна змінювати неявно                    | [Каталог ADR](adr/)                                                                          |
+| Локальний запуск і перевірки                              | [Посібник локальної розробки](runbooks/local-development.md)                                 |
+| Реєстр документації та власники                           | [Реєстр документації](documentation-register.md)                                             |
+| Використання маркетплейсу покупцями й майстрами           | [Посібник V3](runbooks/life-v3.md)                                                           |
 
 ## Архітектура
 

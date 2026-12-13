@@ -62,11 +62,11 @@ const POSITIVE_GUARANTEE_PATTERN = /гарант\p{L}*/iu;
 //   [allowed subject ]не <allowed negated phrase>[ <1–3 allowed nouns>]
 // with single spaces, letters only and no question mark. Anything else —
 // other words, punctuation, hyphens, apostrophes, conjunctions — is kept.
-const DISCLAIMER_SUBJECTS = [
-  "це",
-  "цей",
-  "ця",
-  "ці",
+// An allowed subject is a bare demonstrative, an allowed noun, a demonstrative
+// directly followed by an allowed noun, or a fixed possessive phrase. No other
+// word may stand between the demonstrative and the noun.
+const DISCLAIMER_DEMONSTRATIVES = ["це", "цей", "ця", "ці"];
+const DISCLAIMER_NOUNS = [
   "мило",
   "крем",
   "бальзам",
@@ -74,6 +74,13 @@ const DISCLAIMER_SUBJECTS = [
   "продукт",
   "засіб",
   "виріб",
+];
+const DISCLAIMER_SUBJECTS = [
+  ...DISCLAIMER_DEMONSTRATIVES,
+  ...DISCLAIMER_NOUNS,
+  ...DISCLAIMER_DEMONSTRATIVES.flatMap((demonstrative) =>
+    DISCLAIMER_NOUNS.map((noun) => `${demonstrative} ${noun}`),
+  ),
   "наш продукт",
   "наш засіб",
   "наше мило",

@@ -36,9 +36,7 @@ import {
   type ShowcaseArtisan,
   type ShowcaseListing,
 } from "./server";
-
-/** Categories where a service or product can be mistaken for treatment. */
-const WELLNESS_CATEGORIES = ["tilesni-praktyky", "krasa-i-dohliad"];
+import { getListingNotice } from "./listing-notices";
 
 function listingHref({ category_slug, id }: ShowcaseListing) {
   return `/catalog/${category_slug}/${id}` as const;
@@ -568,6 +566,7 @@ export async function ShowcaseListingView({
 
   const { artisan } = listing;
   const savedPrice = getSavedListingPrice(listing);
+  const notice = getListingNotice(listing);
   const details = [
     ["Формат", formatListingServiceFormats(listing)],
     ["Тривалість", listing.listing_type === "service" ? listing.duration : ""],
@@ -644,20 +643,22 @@ export async function ShowcaseListingView({
               </dl>
             ) : null}
             <p className="showcase-text">{listing.description}</p>
-            {WELLNESS_CATEGORIES.includes(category) ? (
+            {notice ? (
               <aside className="notice">
                 <p>
-                  Це не медична послуга чи лікарський засіб. За наявності
-                  захворювань спершу порадьтеся з лікарем. Якщо ви або хтось
-                  поруч у безпосередній небезпеці, телефонуйте{" "}
-                  <a
-                    aria-label="Зателефонувати 112"
-                    className="text-link"
-                    href="tel:112"
-                  >
-                    112
-                  </a>
-                  .
+                  {notice.text.split("112")[0]}
+                  {notice.emergencyNumber ? (
+                    <>
+                      <a
+                        aria-label="Зателефонувати 112"
+                        className="text-link"
+                        href="tel:112"
+                      >
+                        112
+                      </a>
+                      .
+                    </>
+                  ) : null}
                 </p>
               </aside>
             ) : null}

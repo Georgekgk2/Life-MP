@@ -1,0 +1,120 @@
+import { expect, test } from "@playwright/test";
+
+const profile = {
+  vendor: {
+    id: "vnd_filters",
+    handle: "filters-demo",
+    name: "Майстерня фільтрів",
+    status: "active",
+  },
+  profile: {
+    id: "vprof_filters",
+    display_name: "Олена",
+    location: "Львів",
+    summary: "Майстерня для перевірки фільтрів.",
+    public_contacts: {},
+  },
+  membership: { id: "vmem_filters", role: "owner", active: true },
+};
+
+const listings = [
+  {
+    id: "lst_cup",
+    vendor_id: "vnd_filters",
+    title: "Керамічна чашка",
+    description: "Чашка ручної роботи.",
+    listing_type: "product",
+    category_slug: "keramika-i-posud",
+    price_uah: 500,
+    state: "draft",
+    media: [],
+    latest_decision: null,
+  },
+  {
+    id: "lst_pottery",
+    vendor_id: "vnd_filters",
+    title: "Курс гончарства",
+    description: "Заняття у майстерні.",
+    listing_type: "service",
+    category_slug: "maisteria",
+    price_uah: 900,
+    state: "approved",
+    media: [],
+    latest_decision: null,
+  },
+  {
+    id: "lst_massage",
+    vendor_id: "vnd_filters",
+    title: "Масаж спини",
+    description: "Сеанс масажу.",
+    listing_type: "service",
+    category_slug: "tilesni-praktyky",
+    price_uah: 1200,
+    state: "draft",
+    media: [],
+    latest_decision: null,
+  },
+];
+
+test("artisan can combine type, category, title, and status filters", async ({
+  page,
+}) => {
+  await page.route("**/artisan/api/login", (route) =>
+    route.fulfill({ status: 200, json: profile }),
+  );
+  await page.route("**/artisan/api/profile", (route) =>
+    route.fulfill({ status: 200, json: profile }),
+  );
+  await page.route("**/artisan/api/listings", (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        listings,
+        media_upload: { enabled: false },
+        ai_draft: { enabled: false, assistant_enabled: false },
+      },
+    }),
+  );
+
+  await page.goto("/artisan/login");
+  await page.getByLabel(/Електронна пошта/).fill("filters@example.ua");
+  await page.getByLabel(/Пароль/).fill("StrongPassword123!");
+  await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+
+  await expect(page).toHaveURL("/artisan/cabinet");
+  const list = page.getByRole("list", { name: "Позиції майстерні" });
+  await expect(list.getByText("Керамічна чашка")).toBeVisible();
+  await expect(list.getByText("Курс гончарства")).toBeVisible();
+  await expect(list.getByText("Масаж спини")).toBeVisible();
+
+  await page.getByRole("button", { name: /^Послуги/ }).click();
+  await expect(list.getByText("Керамічна чашка")).toHaveCount(0);
+  await expect(list.getByText("Курс гончарства")).toBeVisible();
+
+  await page.getByLabel("Фільтр за категорією").selectOption("maisteria");
+  const search = page.getByRole("searchbox", { name: "Пошук за назвою" });
+  await search.fill("  ГОНЧАРСТВА ");
+  await expect(list.getByText("Курс гончарства")).toBeVisible();
+  await expect(
+    page.getByText("Позицій за вибраними фільтрами: 1"),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Чернетки" }).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText(/За цими фільтрами позицій немає/)).toBeVisible();
+  await page.getByRole("button", { name: "Очистити фільтри" }).click();
+  await expect(list.getByText("Керамічна чашка")).toBeVisible();
+  await expect(list.getByText("Курс гончарства")).toBeVisible();
+  await expect(list.getByText("Масаж спини")).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+});

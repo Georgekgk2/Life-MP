@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils";
 import { buildFileModules } from "./src/modules/marketplace/media-storage.js";
+import { reactRouterJsonShim } from "./admin-vite.js";
 import { resendNotificationModules } from "./src/modules/resend-notification/config.js";
 
 export const MARKETPLACE_MODULE = "marketplace";
@@ -68,6 +69,10 @@ export default defineConfig({
     disable:
       process.env["MEDUSA_DISABLE_ADMIN"] === "true" ||
       process.env["DISABLE_MEDUSA_ADMIN"] === "true",
+    vite: (config) => ({
+      ...config,
+      plugins: [...(config.plugins ?? []), reactRouterJsonShim()],
+    }),
   },
   modules: [
     {

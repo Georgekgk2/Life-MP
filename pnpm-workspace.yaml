@@ -6,6 +6,10 @@ overrides:
   postcss: 8.5.23
   sharp: 0.35.6
   esbuild: 0.28.2
+  # vite 6 (admin bundler) fails to transform admin chunks with esbuild 0.28
+  # ("Transforming destructuring ... is not supported yet"); keep its own
+  # supported ^0.25 line, which is not in the audited vulnerable range.
+  "vite>esbuild": 0.25.12
   vite: 6.4.6
   react-router: 8.5.3
   react-router-dom: 7.18.7
@@ -54,6 +58,15 @@ overrides:
   # Dependabot #39. Only consumer: @medusajs/deps; Medusa registerOtel calls
   # new PgInstrumentation() with no options.
   "@opentelemetry/instrumentation-pg@<0.73.0": 0.73.0
+# Medusa admin bundler resolves @medusajs/ui (and the dashboard) via
+# require.resolve from its own location to build Tailwind content globs, but
+# declares only the dashboard. Without this, pnpm's strict layout leaves ui
+# unresolvable and `medusa build --admin-only` fails with
+# "Patterns must be a string (non empty)".
+packageExtensions:
+  "@medusajs/admin-bundler":
+    dependencies:
+      "@medusajs/ui": 4.2.0
 allowBuilds:
   "@medusajs/telemetry": false
   "@swc/core": true

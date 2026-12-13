@@ -29,6 +29,7 @@ const MAX_REQUEST_BODY_BYTES = MAX_PHOTO_BYTES * 2 + MAX_REQUEST_JSON_BYTES;
 const IMAGE_TOKEN_RESERVE = 20_000;
 const REQUEST_TIMEOUT_MS = 90_000;
 const ROUTING_TIMEOUT_MS = 110_000;
+const MUSE_MODERATION_TIMEOUT_MS = 15_000;
 const FALLBACK_MODEL = "gpt-6-luna";
 let sharedPool: Pool | null = null;
 
@@ -924,7 +925,7 @@ async function runModerationOpenRouter(
     try {
       const modelDeadline =
         model === "meta/muse-ember-1.1:free" && hasGeminiFallback
-          ? Math.min(deadline, Date.now() + 25_000)
+          ? Math.min(deadline, Date.now() + MUSE_MODERATION_TIMEOUT_MS)
           : deadline;
       const result =
         model === "gemini-flash-lite-latest"

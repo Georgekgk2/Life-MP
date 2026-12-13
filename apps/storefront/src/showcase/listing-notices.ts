@@ -1,7 +1,11 @@
 import type { ShowcaseListing } from "./server";
 
 export type ListingNotice = {
-  kind: "massage" | "psychological-service" | "health-related-product";
+  kind:
+    | "massage"
+    | "psychological-service"
+    | "card-based-practice"
+    | "health-related-product";
   text: string;
   emergencyNumber?: "112";
 };
@@ -30,6 +34,14 @@ function withoutExplicitNegations(text: string): string {
     .replace(
       /(?<![\p{L}\p{N}_])не\s+(?:є\s+)?(?:проводимо|виконуємо|пропонуємо|надаємо)?\s*(?:психолог[\p{L}]*|психотерап[\p{L}]*|метафоричн[\p{L}]*\s+асоціативн[\p{L}]*\s+карт[\p{L}]*|мак(?:[-–— ]+)?карт[\p{L}]*)(?![\p{L}\p{N}_])/gu,
       " ",
+    )
+    .replace(
+      /(?<![\p{L}\p{N}_])не\s+(?:працю[\p{L}]*|робот[\p{L}]*)(?:\s+(?:з|із))?\s+запит[\p{L}]*\s+(?:через|за\s+допомогою|з\s+використанням)\s+метафоричн[\p{L}]*\s+карт[\p{L}]*(?![\p{L}\p{N}_])/gu,
+      " ",
+    )
+    .replace(
+      /(?<![\p{L}\p{N}_])(?:без\s+(?:використання\s+)?|не\s+(?:використовуємо|застосовуємо|працюємо\s+з|використовую|застосовую)\s+)(?:метафоричн[\p{L}]*\s+карт[\p{L}]*|мак(?:[-–— ]+)?карт[\p{L}]*)(?![\p{L}\p{N}_])/gu,
+      " ",
     );
 }
 
@@ -40,6 +52,21 @@ export function getListingNotice(
   const segments = searchableListingSegments(listing);
   const has = (pattern: RegExp) =>
     segments.some((segment) => pattern.test(withoutExplicitNegations(segment)));
+  const hasPsychologicalTerm = has(
+    /психолог|психотерап|психічн(?:е|ого|им) здоров/u,
+  );
+  const hasAssociativeCardTerm = has(
+    /метафоричн[\p{L}]*\s+асоціативн[\p{L}]*\s+карт|мак(?:[-–— ]+)?карт/u,
+  );
+  const hasRequestBasedCardWork = has(
+    /(?:(?:робот[\p{L}]*|працю[\p{L}]*)\s+(?:з|із)\s+запит[\p{L}]*\s+(?:через|за\s+допомогою|з\s+використанням)\s+метафоричн[\p{L}]*\s+карт[\p{L}]*|метафоричн[\p{L}]*\s+карт[\p{L}]*\s+(?:для|у|в)\s+(?:робот[\p{L}]*|прац[\p{L}]*)\s+(?:з|із)\s+запит[\p{L}]*)/u,
+  );
+  const hasCardDeckSalesOnly =
+    has(
+      /(?:колод[\p{L}]*|набір|набор[\p{L}]*|картков[\p{L}]*\s+грат|купити|купівл[\p{L}]*|продаж[\p{L}]*|продаю)\s+(?:метафоричн[\p{L}]*\s+)?(?:мак\s+)?карт[\p{L}]*/u,
+    ) &&
+    !hasRequestBasedCardWork &&
+    !hasPsychologicalTerm;
 
   if (
     listing.listing_type === "product" &&
@@ -55,14 +82,21 @@ export function getListingNotice(
 
   if (listing.listing_type !== "service") return null;
 
-  if (
-    has(
-      /психолог|психотерап|психічн(?:е|ого|им) здоров|метафоричн[\p{L}]*\s+асоціативн[\p{L}]*\s+карт|мак(?:[-–— ]+)?карт/u,
-    )
-  ) {
+  if (!hasCardDeckSalesOnly && hasPsychologicalTerm) {
     return {
       kind: "psychological-service",
       text: "Психологічна послуга не є невідкладною допомогою. Якщо ви або хтось поруч у безпосередній небезпеці, телефонуйте 112.",
+      emergencyNumber: "112",
+    };
+  }
+
+  if (
+    !hasCardDeckSalesOnly &&
+    (hasAssociativeCardTerm || hasRequestBasedCardWork)
+  ) {
+    return {
+      kind: "card-based-practice",
+      text: "У цій практиці використовують метафоричні карти. Якщо ви або хтось поруч у безпосередній небезпеці, телефонуйте 112.",
       emergencyNumber: "112",
     };
   }

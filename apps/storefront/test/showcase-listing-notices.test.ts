@@ -64,9 +64,66 @@ describe("contextual listing notices", () => {
     "МАК-картки",
   ])("recognizes psychological service text %s", (title) => {
     expect(getListingNotice(listing({ title }))).toMatchObject({
-      kind: "psychological-service",
+      kind: "card-based-practice",
       emergencyNumber: "112",
     });
+  });
+
+  it("recognizes request-based work with metaphorical cards without labeling the whole service psychological", () => {
+    expect(
+      getListingNotice(
+        listing({
+          title: "Банна церемонія",
+          description: "Робота з запитом через метафоричні карти.",
+        }),
+      ),
+    ).toMatchObject({
+      kind: "card-based-practice",
+      emergencyNumber: "112",
+      text: expect.stringContaining(
+        "У цій практиці використовують метафоричні карти",
+      ),
+    });
+  });
+
+  it.each([
+    "Метафорична мапа маршруту",
+    "Метафоричні листівки ручної роботи",
+    "Колода метафоричних карт для продажу",
+    "Банна церемонія з набором метафоричних карт для покупки",
+  ])("does not infer psychological card work from %s", (description) => {
+    expect(
+      getListingNotice(listing({ title: "Банна церемонія", description })),
+    ).toBeNull();
+  });
+
+  it.each([
+    "Робота з запитом через метафоричні карти",
+    "Працюємо з запитами через метафоричні карти",
+  ])("matches the request-based card phrasing %s", (description) => {
+    expect(
+      getListingNotice(listing({ title: "Майстерня", description })),
+    ).toMatchObject({ kind: "card-based-practice", emergencyNumber: "112" });
+  });
+
+  it("does not match explicitly excluded request-based card work", () => {
+    expect(
+      getListingNotice(
+        listing({
+          title: "Творча зустріч",
+          description: "Не працюємо з запитом через метафоричні карти.",
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("does not classify generic bath, singing, or subconscious descriptions as card work", () => {
+    for (const [title, description] of [
+      ["Банна церемонія", "Занурення у підсвідомість."],
+      ["Співоче коло", "Терапевтична творча сесія."],
+    ] as const) {
+      expect(getListingNotice(listing({ title, description }))).toBeNull();
+    }
   });
 
   it("prioritizes a psychological service when the listing also mentions massage", () => {

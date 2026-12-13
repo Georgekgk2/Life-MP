@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSaved } from "@/context/saved-context";
 import { useCart } from "@/context/cart-context";
 import { SearchAutocompleteModal } from "./search-autocomplete-modal";
@@ -35,6 +35,7 @@ export function SiteHeader({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showProfileNotice, setShowProfileNotice] = useState(false);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -49,6 +50,19 @@ export function SiteHeader({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [showcase]);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+
+    const handleMenuKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setIsMenuOpen(false);
+      menuToggleRef.current?.focus();
+    };
+
+    window.addEventListener("keydown", handleMenuKeyDown);
+    return () => window.removeEventListener("keydown", handleMenuKeyDown);
+  }, [isMenuOpen]);
 
   const savedCount = mounted && isSavedHydrated ? count : 0;
   const cartCount = mounted && isCartHydrated ? totalItems : 0;
@@ -202,6 +216,7 @@ export function SiteHeader({
               Стати майстром
             </Link>
             <button
+              ref={menuToggleRef}
               type="button"
               className="site-header__menu-toggle"
               aria-expanded={isMenuOpen}

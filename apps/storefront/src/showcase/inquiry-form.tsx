@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
+import { normalizeBuyerContact } from "@life/types";
 import { formatHryvnia } from "@/formatters";
 import {
   findUniqueVariantIndex,
@@ -23,12 +24,83 @@ type Status =
   "idle" | "sending" | "sent" | "invalid" | "limited" | "failed" | "changed";
 
 const errorMessages: Partial<Record<Status, string>> = {
-  invalid:
-    "Перевірте ім’я, електронну пошту, повідомлення та обов’язкові поля.",
+  invalid: "Перевірте ім’я, обраний контакт, повідомлення та обов’язкові поля.",
   limited: "Забагато запитів. Спробуйте ще раз за 15 хвилин.",
   failed:
     "Не вдалося надіслати запит. Перевірте з’єднання та спробуйте ще раз.",
 };
+
+const replyChannels = [
+  {
+    value: "email",
+    label: "Електронна пошта",
+    inputLabel: "Електронна пошта для відповіді",
+    placeholder: "name@example.com",
+    hint: "Вкажіть адресу електронної пошти.",
+    invalid: "Введіть коректну адресу електронної пошти.",
+    type: "email",
+    autoComplete: "email",
+    inputMode: "email",
+  },
+  {
+    value: "phone",
+    label: "Телефон",
+    inputLabel: "Номер телефону для відповіді",
+    placeholder: "+380 50 123 45 67 або 050 123 45 67",
+    hint: "Вкажіть міжнародний номер із +кодом країни або український номер у форматі 0…",
+    invalid:
+      "Введіть міжнародний номер із +кодом країни або український номер у форматі 0…",
+    type: "tel",
+    autoComplete: "tel",
+    inputMode: "tel",
+  },
+  {
+    value: "telegram",
+    label: "Telegram",
+    inputLabel: "Telegram для відповіді",
+    placeholder: "@username або t.me/username",
+    hint: "Вкажіть username, @username або посилання t.me/username.",
+    invalid:
+      "Введіть username Telegram, @username або посилання t.me/username.",
+    type: "text",
+    autoComplete: "username",
+    inputMode: "text",
+  },
+  {
+    value: "viber",
+    label: "Viber",
+    inputLabel: "Номер телефону для Viber",
+    placeholder: "+380 50 123 45 67 або 050 123 45 67",
+    hint: "Вкажіть номер телефону, зареєстрований у Viber.",
+    invalid: "Введіть коректний номер телефону для Viber.",
+    type: "tel",
+    autoComplete: "tel",
+    inputMode: "tel",
+  },
+  {
+    value: "whatsapp",
+    label: "WhatsApp",
+    inputLabel: "Номер телефону для WhatsApp",
+    placeholder: "+380 50 123 45 67 або 050 123 45 67",
+    hint: "Вкажіть номер телефону, зареєстрований у WhatsApp.",
+    invalid: "Введіть коректний номер телефону для WhatsApp.",
+    type: "tel",
+    autoComplete: "tel",
+    inputMode: "tel",
+  },
+  {
+    value: "messenger",
+    label: "Facebook Messenger",
+    inputLabel: "Facebook Messenger для відповіді",
+    placeholder: "username або m.me/username",
+    hint: "Вкажіть username або посилання m.me/username.",
+    invalid: "Введіть username Messenger або посилання m.me/username.",
+    type: "text",
+    autoComplete: "username",
+    inputMode: "text",
+  },
+] as const;
+type ReplyChannel = (typeof replyChannels)[number]["value"];
 
 export function InquiryForm({
   listingId,
@@ -43,6 +115,10 @@ export function InquiryForm({
   const [status, setStatus] = useState<Status>("idle");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [replyChannel, setReplyChannel] = useState<ReplyChannel>("email");
+  const [otherContacts, setOtherContacts] = useState<
+    Partial<Record<Exclude<ReplyChannel, "email">, string>>
+  >({});
   const [message, setMessage] = useState("");
   const [website, setWebsite] = useState("");
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
@@ -135,6 +211,16 @@ export function InquiryForm({
       setStatus("changed");
       return;
     }
+    const rawReplyContact =
+      replyChannel === "email" ? email : otherContacts[replyChannel];
+    const replyContact = normalizeBuyerContact(
+      replyChannel,
+      rawReplyContact ?? "",
+    );
+    if (!replyContact) {
+      setStatus("invalid");
+      return;
+    }
     sending.current = true;
     const form = new FormData(event.currentTarget);
     setStatus("sending");
@@ -146,7 +232,11 @@ export function InquiryForm({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: form.get("name"),
-            email: form.get("email"),
+            ...(replyChannel === "email"
+              ? { email: replyContact }
+              : {
+                  reply_contact: { channel: replyChannel, value: replyContact },
+                }),
             message: form.get("message"),
             website: form.get("website"),
             accepted_privacy: form.get("accepted_privacy") === "on",
@@ -179,11 +269,20 @@ export function InquiryForm({
     }
   }
 
+  const selectedReplyChannel = replyChannels.find(
+    (channel) => channel.value === replyChannel,
+  )!;
+  const rawReplyContact =
+    replyChannel === "email" ? email : (otherContacts[replyChannel] ?? "");
+  const hasInvalidReplyContact =
+    status === "invalid" &&
+    !normalizeBuyerContact(replyChannel, rawReplyContact);
+
   if (status === "sent") {
     return (
       <div className="notice" role="status" aria-live="polite">
         <p className="notice__title">Запит надіслано</p>
-        <p>Майстер відповість на вашу пошту.</p>
+        <p>Спосіб зв’язку для відповіді — {selectedReplyChannel.label}.</p>
       </div>
     );
   }
@@ -284,20 +383,80 @@ export function InquiryForm({
           onChange={(event) => setName(event.target.value)}
         />
       </div>
-      <div className="form-group">
-        <label htmlFor="inquiry-email">Електронна пошта для відповіді</label>
-        <input
-          id="inquiry-email"
-          name="email"
-          type="email"
-          className="artisan-cabinet__control"
-          autoComplete="email"
-          maxLength={254}
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </div>
+      <fieldset
+        className="showcase-reply-channel"
+        disabled={status === "sending"}
+      >
+        <legend>Як майстру зв’язатися з вами?</legend>
+        <div className="showcase-reply-channel__options">
+          {replyChannels.map((channel) => (
+            <label
+              className="showcase-reply-channel__option"
+              key={channel.value}
+            >
+              <input
+                type="radio"
+                name="reply-channel"
+                value={channel.value}
+                checked={replyChannel === channel.value}
+                onChange={() => setReplyChannel(channel.value)}
+              />
+              <span>{channel.label}</span>
+            </label>
+          ))}
+        </div>
+        <div className="form-group showcase-reply-channel__contact">
+          <label htmlFor="inquiry-reply-contact">
+            {selectedReplyChannel.inputLabel}
+          </label>
+          <input
+            id="inquiry-reply-contact"
+            name="reply-contact"
+            type={selectedReplyChannel.type}
+            inputMode={selectedReplyChannel.inputMode}
+            className="artisan-cabinet__control"
+            autoComplete={selectedReplyChannel.autoComplete}
+            placeholder={selectedReplyChannel.placeholder}
+            aria-describedby={`inquiry-reply-contact-hint${hasInvalidReplyContact ? " inquiry-reply-contact-error" : ""}`}
+            aria-invalid={hasInvalidReplyContact || undefined}
+            maxLength={254}
+            required
+            value={
+              replyChannel === "email"
+                ? email
+                : (otherContacts[replyChannel] ?? "")
+            }
+            onChange={(event) => {
+              if (replyChannel === "email") setEmail(event.target.value);
+              else
+                setOtherContacts((current) => ({
+                  ...current,
+                  [replyChannel]: event.target.value,
+                }));
+            }}
+          />
+        </div>
+        <p
+          id="inquiry-reply-contact-hint"
+          className="showcase-reply-channel__privacy"
+        >
+          {selectedReplyChannel.hint}
+        </p>
+        {hasInvalidReplyContact ? (
+          <p
+            id="inquiry-reply-contact-error"
+            className="artisan-cabinet__field-error"
+            role="alert"
+          >
+            {selectedReplyChannel.invalid}
+          </p>
+        ) : null}
+        <p className="showcase-reply-channel__privacy">
+          Контакт і повідомлення надсилаються майстру та команді ЛАЙФ
+          електронною поштою. Повідомлення у вибраному месенджері автоматично не
+          надсилається.
+        </p>
+      </fieldset>
       <div className="form-group">
         <label htmlFor="inquiry-message">Повідомлення майстру</label>
         <textarea
@@ -332,8 +491,8 @@ export function InquiryForm({
           onChange={(event) => setAcceptedPrivacy(event.target.checked)}
         />
         <span>
-          Погоджуюся, що ЛАЙФ передасть моє ім’я, пошту та повідомлення майстру
-          для відповіді електронною поштою.
+          Погоджуюся, що ЛАЙФ надішле моє ім’я, обраний контакт і повідомлення
+          майстру та команді ЛАЙФ електронною поштою.
         </span>
       </label>
       {status === "changed" ? (

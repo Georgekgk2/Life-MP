@@ -44,6 +44,7 @@ type EmailLayout = {
   /** Highlighted block, e.g. a moderator comment or an invite code. */
   highlight?: { label: string; value: string };
   action?: { label: string; url: string };
+  links?: { label: string; url: string }[];
   footer: string;
 };
 
@@ -60,6 +61,11 @@ function renderLayout(layout: EmailLayout): EmailContent {
 
   const blocks = layout.paragraphs.map((text) => `<p>${htmlText(text)}</p>`);
   const textBlocks = [...layout.paragraphs];
+
+  for (const { label, url } of layout.links ?? []) {
+    blocks.push(`<p><a href="${escapeHtml(url)}">${htmlText(label)}</a></p>`);
+    textBlocks.push(`${label}: ${url}`);
+  }
 
   if (layout.highlight) {
     const { label, value } = layout.highlight;
@@ -109,7 +115,11 @@ export type InquiryEmailInput = {
   listingUrl: string;
   workshopName: string;
   name: string;
-  email: string;
+  email: string | null;
+  reply_contact?: {
+    channel: "phone" | "telegram" | "viber" | "whatsapp" | "messenger";
+    value: string;
+  };
   message: string;
   /** Server-confirmed variant and price; both may be null. */
   quote: { label: string | null; price_uah: number | null };
@@ -130,6 +140,44 @@ function inquiryQuoteLines(quote: InquiryEmailInput["quote"]): string[] {
   ];
 }
 
+function buyerReply(input: InquiryEmailInput): {
+  line: string;
+  link?: { label: string; url: string };
+} {
+  if (!input.reply_contact) {
+    return {
+      line: input.email
+        ? `Від кого: ${input.name} (${input.email})`
+        : `Від кого: ${input.name}`,
+    };
+  }
+  const labels = {
+    phone: "Телефон",
+    telegram: "Telegram",
+    viber: "Viber",
+    whatsapp: "WhatsApp",
+    messenger: "Facebook Messenger",
+  } as const;
+  const value = input.reply_contact.value;
+  const target =
+    input.reply_contact.channel === "phone"
+      ? `tel:${value}`
+      : input.reply_contact.channel === "telegram"
+        ? `https://t.me/${encodeURIComponent(value)}`
+        : input.reply_contact.channel === "messenger"
+          ? `https://m.me/${encodeURIComponent(value)}`
+          : input.reply_contact.channel === "whatsapp"
+            ? `https://wa.me/${encodeURIComponent(value.replace(/^\+/, ""))}`
+            : `viber://chat?number=${encodeURIComponent(value)}`;
+  return {
+    line: `Від кого: ${input.name}\nДля відповіді: ${labels[input.reply_contact.channel]} · ${value}`,
+    link: {
+      label: `Відповісти через ${labels[input.reply_contact.channel]}`,
+      url: target,
+    },
+  };
+}
+
 /**
  * Buyer inquiry from the public showcase. Like the reset email, it bypasses
  * the Notification module, which would store the buyer's contacts.
@@ -138,7 +186,8 @@ export function renderInquiryEmail(
   audience: InquiryAudience,
   input: InquiryEmailInput,
 ): EmailContent {
-  const buyer = `${input.name} (${input.email})`;
+  const reply = buyerReply(input);
+  const buyer = reply.line;
   const quoteLines = inquiryQuoteLines(input.quote);
   return renderLayout({
     subject:
@@ -153,17 +202,22 @@ export function renderInquiryEmail(
             "Вітаємо!",
             `Вам написали про позицію «${input.listingTitle}».`,
             ...quoteLines,
-            `Від кого: ${buyer}`,
-            "Щоб відповісти, просто дайте відповідь на цей лист. Людина побачить вашу адресу пошти.",
+            buyer,
+            input.reply_contact
+              ? "Зв’яжіться з людиною у вказаному каналі. Не надсилайте їй копію цього системного листа."
+              : input.email
+                ? "Щоб відповісти, просто дайте відповідь на цей лист. Людина побачить вашу адресу пошти."
+                : "Контакт для відповіді не вказано.",
           ]
         : [
             audience === "staff"
               ? `Майстерня «${input.workshopName}» отримала запит про позицію «${input.listingTitle}».`
               : `Лист майстерні «${input.workshopName}» не надіслано. Передайте їй запит про позицію «${input.listingTitle}».`,
             ...quoteLines,
-            `Від кого: ${buyer}`,
+            buyer,
           ],
     highlight: { label: "Повідомлення:", value: input.message },
+    links: reply.link ? [reply.link] : undefined,
     action: { label: "Відкрити позицію", url: input.listingUrl },
     footer: audience === "artisan" ? ARTISAN_FOOTER : STAFF_FOOTER,
   });

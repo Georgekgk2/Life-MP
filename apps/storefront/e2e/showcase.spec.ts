@@ -155,6 +155,15 @@ test.describe("public showcase", () => {
   test("listing page shows photos, variants and sends an inquiry", async ({
     page,
   }) => {
+    const inquiries: Array<Record<string, unknown>> = [];
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().includes("/showcase/api/listings/lst_cup/inquiry")
+      ) {
+        inquiries.push(request.postDataJSON());
+      }
+    });
     await page.goto("/catalog/keramika-i-posud/lst_cup");
     const contacts = page.getByRole("region", { name: "Контакти майстра" });
     await expect(contacts.getByRole("link").first()).toHaveAttribute(
@@ -189,7 +198,137 @@ test.describe("public showcase", () => {
 
     await page.getByLabel("Ваше ім’я").fill("Оксана");
     await send.click();
-    await expect(page.getByText("Запит надіслано")).toBeVisible();
+    await expect(
+      page.getByText("Запит надіслано", { exact: true }),
+    ).toBeVisible();
+    expect(inquiries.at(-1)).toHaveProperty("email", "buyer@example.ua");
+    expect(inquiries.at(-1)).not.toHaveProperty("reply_contact");
+  });
+
+  test("preserves an alternate reply contact through a quote conflict on mobile", async ({
+    page,
+  }) => {
+    const payloads: Array<Record<string, unknown>> = [];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(
+      "**/showcase/api/listings/lst_cup/inquiry",
+      async (route) => {
+        payloads.push(route.request().postDataJSON());
+        await route.fulfill({
+          status: payloads.length === 1 ? 409 : 202,
+          contentType: "application/json",
+          body: JSON.stringify(
+            payloads.length === 1
+              ? {
+                  type: "quote_changed",
+                  current_quote: {
+                    variant_index: 1,
+                    label: "400 мл",
+                    price_uah: 500,
+                  },
+                }
+              : { ok: true },
+          ),
+        });
+      },
+    );
+
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await page.getByRole("radio").nth(1).check();
+    await page.getByLabel("Ваше ім’я").fill("Оксана");
+    const contactGroup = page.getByRole("group", {
+      name: "Як майстру зв’язатися з вами?",
+    });
+    await contactGroup.getByRole("radio", { name: "Телефон" }).check();
+    const phone = page.getByLabel("Номер телефону для відповіді");
+    await phone.fill("(050) 123 45 67");
+    await contactGroup.getByRole("radio", { name: "Telegram" }).check();
+    const telegram = page.getByLabel("Telegram для відповіді");
+    await telegram.fill("@oksana_example");
+    await contactGroup.getByRole("radio", { name: "Телефон" }).check();
+    await expect(phone).toHaveValue("(050) 123 45 67");
+    await expect(phone).toHaveAttribute("inputmode", "tel");
+    await expect(
+      page.getByRole("checkbox", {
+        name: /майстру та команді ЛАЙФ електронною поштою/,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Вкажіть міжнародний номер із +кодом країни або український номер у форматі 0…",
+      ),
+    ).toBeVisible();
+    await page
+      .getByRole("textbox", { name: "Повідомлення майстру" })
+      .fill("Підкажіть, будь ласка, коли буде доступна чашка?");
+    await page.getByRole("checkbox").check();
+
+    const form = page.locator("form.showcase-inquiry");
+    expect(
+      await form.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
+    const send = page.getByRole("button", { name: "Надіслати запит" });
+    await send.click();
+    await expect(page.getByText("Варіант або ціна змінилися")).toBeVisible();
+    await expect(phone).toHaveValue("(050) 123 45 67");
+    await expect(
+      contactGroup.getByRole("radio", { name: "Телефон" }),
+    ).toBeChecked();
+    expect(payloads[0]).toMatchObject({
+      reply_contact: { channel: "phone", value: "+380501234567" },
+      quote: { variant_index: 1, label: "400 мл", price_uah: 450 },
+    });
+    expect(payloads[0]).not.toHaveProperty("email");
+
+    await page
+      .getByRole("button", { name: "Підтвердити новий варіант і ціну" })
+      .click();
+    await send.click();
+    await expect(
+      page.getByText("Запит надіслано", { exact: true }),
+    ).toBeVisible();
+    expect(payloads[1]).toMatchObject({
+      reply_contact: { channel: "phone", value: "+380501234567" },
+      quote: { variant_index: 1, label: "400 мл", price_uah: 500 },
+    });
+    expect(payloads[1]).not.toHaveProperty("email");
+    await expect(
+      page.getByText("Спосіб зв’язку для відповіді — Телефон."),
+    ).toBeVisible();
+  });
+
+  test("shows channel-specific validation and retains values when switching back to email", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    const contactGroup = page.getByRole("group", {
+      name: "Як майстру зв’язатися з вами?",
+    });
+    await contactGroup.getByRole("radio", { name: "Телефон" }).check();
+    const phone = page.getByLabel("Номер телефону для відповіді");
+    await phone.fill("123");
+    await page.getByLabel("Ваше ім’я").fill("Оксана");
+    await page
+      .getByRole("textbox", { name: "Повідомлення майстру" })
+      .fill("Хочу дізнатися більше про цю чашку.");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Надіслати запит" }).click();
+    await expect(
+      page.getByText(
+        "Введіть міжнародний номер із +кодом країни або український номер у форматі 0…",
+      ),
+    ).toBeVisible();
+    await expect(phone).toHaveAttribute("aria-invalid", "true");
+
+    await contactGroup.getByRole("radio", { name: "Електронна пошта" }).check();
+    const email = page.getByLabel("Електронна пошта для відповіді");
+    await email.fill("oksana@example.ua");
+    await contactGroup.getByRole("radio", { name: "Телефон" }).check();
+    await expect(phone).toHaveValue("123");
+    await contactGroup.getByRole("radio", { name: "Електронна пошта" }).check();
+    await expect(email).toHaveValue("oksana@example.ua");
   });
 
   test("requires confirmation for a changed quote and preserves the inquiry on retry", async ({
@@ -282,7 +421,9 @@ test.describe("public showcase", () => {
 
     await page.getByRole("radio").first().check();
     await send.click();
-    await expect(page.getByText("Запит надіслано")).toBeVisible();
+    await expect(
+      page.getByText("Запит надіслано", { exact: true }),
+    ).toBeVisible();
   });
 
   test("maps a reordered variant by label and preserves the confirmed quote", async ({

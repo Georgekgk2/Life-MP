@@ -1,6 +1,9 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { defineFoundationPackageMetadata } from "../src/index";
+import {
+  defineFoundationPackageMetadata,
+  normalizeBuyerContact,
+} from "../src/index";
 import type {
   Category,
   CharityProject,
@@ -18,6 +21,33 @@ describe("defineFoundationPackageMetadata", () => {
       name: "@life/types",
       state: "foundation",
     });
+  });
+});
+
+describe("normalizeBuyerContact", () => {
+  it.each([
+    ["email", " Buyer.Name+tag@example.ua ", "Buyer.Name+tag@example.ua"],
+    ["phone", "(050) 123-45-67", "+380501234567"],
+    ["telegram", "@buyer_name", "buyer_name"],
+    ["telegram", "t.me/buyer_name", "buyer_name"],
+    ["viber", "+1 (202) 555-0101", "+12025550101"],
+    ["whatsapp", "050 123 45 67", "+380501234567"],
+    ["messenger", "m.me/buyer.name", "buyer.name"],
+  ])("normalizes %s contact", (channel, value, expected) => {
+    expect(normalizeBuyerContact(channel, value)).toBe(expected);
+  });
+
+  it.each([
+    ["email", "buyer@example.ua\r\nBcc:attacker@example.ua"],
+    ["phone", "+380501234567\n"],
+    ["phone", "javascript:alert(1)"],
+    ["telegram", "https://evil.example/buyer_name"],
+    ["telegram", "t.me/buyer_name?next=evil"],
+    ["messenger", "javascript:alert(1)"],
+    ["whatsapp", "+1"],
+    ["unknown", "buyer"],
+  ])("rejects unsafe %s contact", (channel, value) => {
+    expect(normalizeBuyerContact(channel, value)).toBeNull();
   });
 });
 

@@ -54,6 +54,30 @@ medusaIntegrationTestRunner({
         // Email is not configured in tests, so a valid inquiry is not sent.
         expect((await inquiry(shown["id"])).status).toBe(503);
 
+        const alternateInquiry = await api
+          .post(`/public/showcase/listings/${String(shown["id"])}/inquiries`, {
+            name: "Оксана",
+            message: "Чи можна замовити?",
+            accepted_privacy: true,
+            reply_contact: { channel: "telegram", value: "t.me/buyer_name" },
+            quote: { variant_index: null, label: null, price_uah: 100 },
+          })
+          .catch((error: { response: { status: number } }) => error.response);
+        // Valid alternate contacts reach delivery without an email field.
+        expect(alternateInquiry.status).toBe(503);
+
+        const ambiguousInquiry = await api
+          .post(`/public/showcase/listings/${String(shown["id"])}/inquiries`, {
+            name: "Оксана",
+            email: "buyer@example.ua",
+            message: "Чи можна замовити?",
+            accepted_privacy: true,
+            reply_contact: { channel: "telegram", value: "buyer_name" },
+            quote: { variant_index: null, label: null, price_uah: 100 },
+          })
+          .catch((error: { response: { status: number } }) => error.response);
+        expect(ambiguousInquiry.status).toBe(400);
+
         const media = await api
           .get(
             `/public/showcase/listings/${String(hidden["id"])}/media/x/content`,

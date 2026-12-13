@@ -16,7 +16,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       .json({ type: "invalid_data", message: "Некоректні дані запиту." });
     return;
   }
-  const { name, email, message, website, quote } = parsed.data;
+  const { name, message, website, quote } = parsed.data;
+  const email = "email" in parsed.data ? parsed.data.email : null;
+  const reply_contact =
+    "reply_contact" in parsed.data ? parsed.data.reply_contact : undefined;
   if (website) {
     // A bot filled the hidden field: pretend it worked and send nothing.
     res.status(202).json({ status: "sent" });
@@ -59,6 +62,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     vendorId,
     name,
     email,
+    ...(reply_contact ? { reply_contact } : {}),
     message,
     quote: checked.quote,
   });

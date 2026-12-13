@@ -1,3 +1,4 @@
+import { normalizeBuyerContact } from "@life/types";
 import { z } from "zod";
 import { ShowcaseInquiryInput, type ShowcaseListing } from "./showcase.js";
 import { normalizePublicPriceVariants } from "./price-variants.js";
@@ -14,9 +15,46 @@ export const ShowcaseInquiryQuote = z.strictObject({
 });
 export type ShowcaseInquiryQuote = z.infer<typeof ShowcaseInquiryQuote>;
 
-export const ShowcaseInquiryWithQuoteInput = ShowcaseInquiryInput.extend({
+const BuyerEmail = z
+  .string()
+  .max(254)
+  .refine((value) => !/[\r\n]/.test(value))
+  .trim()
+  .email();
+
+const BuyerReplyContact = z
+  .strictObject({
+    channel: z.enum(["phone", "telegram", "viber", "whatsapp", "messenger"]),
+    value: z.string().min(1).max(254),
+  })
+  .transform(({ channel, value }, context) => {
+    const normalized = normalizeBuyerContact(channel, value);
+    if (!normalized) {
+      context.addIssue({ code: "custom", message: "Некоректний контакт." });
+      return z.NEVER;
+    }
+    return { channel, value: normalized };
+  });
+
+const EmailReplyInput = ShowcaseInquiryInput.omit({ email: true }).extend({
+  email: BuyerEmail,
   quote: ShowcaseInquiryQuote,
 });
+
+const AlternateReplyInput = z.strictObject({
+  name: ShowcaseInquiryInput.shape.name,
+  message: ShowcaseInquiryInput.shape.message,
+  accepted_privacy: z.literal(true),
+  website: ShowcaseInquiryInput.shape.website,
+  reply_contact: BuyerReplyContact,
+  quote: ShowcaseInquiryQuote,
+});
+
+/** Legacy email submissions remain valid. New clients may select one channel. */
+export const ShowcaseInquiryWithQuoteInput = z.union([
+  EmailReplyInput,
+  AlternateReplyInput,
+]);
 
 export type QuoteCheck =
   | { ok: true; quote: ShowcaseInquiryQuote }

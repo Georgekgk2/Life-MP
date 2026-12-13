@@ -9,6 +9,13 @@ import {
   readGeminiModerationModel,
   type GeminiConfig,
 } from "./config.js";
+import { stripNegatedMedicalClaims } from "./listing-compliance-guard.js";
+import {
+  detectRegulatedListingKind,
+  findUnsupportedClaims,
+  missingMandatoryFacts,
+  stripClaimSentences,
+} from "./listing-fact-guard.js";
 
 export const aiDraftFieldsSchema = z
   .object({
@@ -83,8 +90,10 @@ export const LISTING_DRAFT_SYSTEM_PROMPT = `Ти допомагаєш майст
 Обери category_slug лише з цього списку: ${catalogCategorySlugs.join(", ")}. Якщо жодна категорія не підходить, поверни null. Для виробу service_format завжди null; для послуги вкажи формат лише якщо його можна встановити з наданих відомостей.
 Вкажи price_uah лише якщо майстер прямо назвав ціну в гривнях у нотатці. Інакше поверни null, навіть якщо ціну видно на фото чи в поточному описі.
 Не вигадуй лікувальних обіцянок, медичних результатів, симптомів або властивостей, яких автор не надав. Для послуги збережи без редагування й попередження лише наведені автором точні твердження з такими дієсловами: «сприяє», «сприяють», «може сприяти» або «можуть сприяти» — щодо зменшення набряків, полегшення менструального болю чи зменшення менструального болю. Це вузький виняток лише для цих формулювань. Не додавай інших симптомів чи ефектів і не посилюй та не розширюй їх. Прямі обіцянки лікування, гарантовані результати, твердження про лікування хвороб та медичні інструкції не повторюй; запропонуй нейтральне формулювання й попередження. Для товарів дотримуйся тих самих обмежень щодо медичних і лікувальних обіцянок.
-Якщо category_slug дорівнює yizha-i-smakolyky або позиція їстівна (навіть якщо category_slug дорівнює null), а нотатка не містить складу або даних про алергени, додай до compliance_warnings нагадування вказати склад, алергени та термін придатності.
-Для косметики, зокрема в категорії krasa-i-dohliad, нагадуй у compliance_warnings про відсутні дані щодо складу, способу застосування або застережень. Не вигадуй дані про безпечність, гіпоалергенність чи сертифікацію. Якщо попереджень немає, поверни порожній масив.
+Якщо category_slug дорівнює yizha-i-smakolyky або позиція їстівна (навіть якщо category_slug дорівнює null), а нотатка не містить складу або даних про алергени, додай до compliance_warnings нагадування вказати склад, алергени та термін придатності. Для їстівної позиції окремо перевір, чи майстер навів склад, алергени, харчову цінність, умови зберігання, термін придатності та виробника; кожне відсутнє назви в compliance_warnings і не вигадуй цих даних.
+Для косметики, зокрема в категорії krasa-i-dohliad, нагадуй у compliance_warnings про відсутні дані щодо складу, способу застосування або застережень. Не вигадуй дані про безпечність, гіпоалергенність чи сертифікацію. Так само не додавай органічність, екологічну чистоту, придатність для посудомийної машини чи мікрохвильовки та безпечність для контакту з їжею, якщо майстер прямо цього не написав.
+Якщо майстер назвав кілька різних цін (наприклад, для різних розмірів), не обирай одну: поверни price_uah null і додай до compliance_warnings нагадування зберегти кожну ціну окремим варіантом.
+Якщо попереджень немає, поверни порожній масив.
 Поверни лише JSON за наданою схемою.`;
 
 export const listingDraftResponseProperties = {
@@ -115,6 +124,20 @@ const PRICE_PATTERNS = [
   ),
 ];
 
+function notePriceAmounts(note: string | undefined): number[] {
+  if (!note) return [];
+  const amounts = new Set<number>();
+  for (const pattern of PRICE_PATTERNS) {
+    for (const [, amount] of note.matchAll(pattern)) {
+      const value = Number(
+        amount?.replace(/[ \u00a0\u202f]/g, "").replace(",", "."),
+      );
+      if (Number.isFinite(value) && value > 0) amounts.add(value);
+    }
+  }
+  return [...amounts];
+}
+
 function noteStatesPrice(note: string | undefined, price: number): boolean {
   return Boolean(
     note &&
@@ -130,6 +153,7 @@ function noteStatesPrice(note: string | undefined, price: number): boolean {
 
 // This catches common direct claims missed by the prompt. A draft is not a
 // substitute for moderation, including for claims this guard does not cover.
+// Simple negations («не лікує») are removed first; see stripNegatedMedicalClaims.
 const overtHealthClaim =
   /(?:^|[^\p{L}])(?:лікує|виліковує|зцілює|від\s+хвороб)(?!\p{L})/iu;
 
@@ -595,14 +619,19 @@ export async function generateListingDraftWithGemini(
 
 export function validateListingDraft(
   output: unknown,
-  input: Pick<AiDraftRequest, "mode" | "currentType" | "note">,
+  input: Pick<AiDraftRequest, "mode" | "currentType" | "note"> &
+    Partial<Pick<AiDraftRequest, "currentTitle" | "currentDescription">>,
   errorCode = "gemini_invalid_output",
 ): AiDraftResult {
   const validated = draftSchema.safeParse(output);
   if (!validated.success) throw new Error(errorCode);
 
   const draft = validated.data;
-  if (overtHealthClaim.test(`${draft.title}\n${draft.description}`)) {
+  if (
+    overtHealthClaim.test(
+      stripNegatedMedicalClaims(`${draft.title}\n${draft.description}`),
+    )
+  ) {
     throw new Error(errorCode);
   }
   if (input.mode === "improve_description" && input.currentType) {
@@ -614,6 +643,75 @@ export function validateListingDraft(
     !noteStatesPrice(input.note, draft.price_uah)
   ) {
     draft.price_uah = null;
+  }
+  return applyDraftFactGuards(draft, input);
+}
+
+function addWarning(draft: AiDraftResult, warning: string) {
+  if (draft.compliance_warnings.length >= 10) {
+    draft.compliance_warnings = draft.compliance_warnings.slice(0, 9);
+  }
+  draft.compliance_warnings.push(warning.slice(0, 300));
+}
+
+/**
+ * Deterministic warnings the model may omit: multiple stated prices, missing
+ * mandatory food/cosmetics facts and unconfirmed high-risk claims.
+ */
+function applyDraftFactGuards(
+  draft: AiDraftResult,
+  input: Partial<
+    Pick<AiDraftRequest, "note" | "currentTitle" | "currentDescription">
+  >,
+): AiDraftResult {
+  const sourceText = [input.note, input.currentTitle, input.currentDescription]
+    .filter(Boolean)
+    .join("\n");
+  const modelWarnings = draft.compliance_warnings.join("\n");
+
+  const amounts = notePriceAmounts(input.note);
+  if (amounts.length >= 2) {
+    draft.price_uah = null;
+    addWarning(
+      draft,
+      `У нотатці кілька цін (${amounts.map((amount) => `${amount} грн`).join(", ")}). Ціну не обрано автоматично: якщо це різні варіанти, збережіть кожну ціну окремим варіантом.`,
+    );
+  }
+
+  const titleClaims = findUnsupportedClaims(draft.title, sourceText);
+  const descriptionClaims = findUnsupportedClaims(
+    draft.description,
+    sourceText,
+  );
+  const stripped = stripClaimSentences(draft.description, descriptionClaims);
+  const removedFromDescription =
+    descriptionClaims.length > 0 && stripped !== "";
+  if (removedFromDescription) draft.description = stripped;
+  const claimLabels = [
+    ...new Set(
+      [...titleClaims, ...descriptionClaims].map(({ label }) => label),
+    ),
+  ];
+  if (claimLabels.length) {
+    addWarning(
+      draft,
+      `Підтвердіть або приберіть: ${claimLabels.join(", ")}. Цих тверджень немає у ваших відомостях${removedFromDescription ? ", тому їх прибрано з опису" : ""}.`,
+    );
+  }
+
+  const kind = detectRegulatedListingKind({
+    type: draft.listing_type,
+    categorySlug: draft.category_slug,
+    texts: [draft.title, sourceText],
+  });
+  if (kind) {
+    const missing = missingMandatoryFacts(kind, sourceText, modelWarnings);
+    if (missing.length) {
+      addWarning(
+        draft,
+        `${kind === "food" ? "Для харчового продукту" : "Для косметичного засобу"} вкажіть: ${missing.join(", ")}.`,
+      );
+    }
   }
   return draft;
 }

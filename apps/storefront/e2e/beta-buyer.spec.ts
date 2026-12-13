@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectHeaderGeometry } from "./helpers/header-geometry";
 
 test.use({ baseURL: "http://127.0.0.1:3101" });
 
@@ -134,57 +135,13 @@ test.describe("beta buyer mobile feedback", () => {
   }
 });
 
-async function headerGeometry(page: import("@playwright/test").Page) {
-  return page.evaluate(() => {
-    const header = document.querySelector(".site-header");
-    if (!header) throw new Error("site header missing");
-    const probe = document.createElement("div");
-    probe.style.height = "var(--header-height)";
-    document.body.append(probe);
-    const headerHeightVar = probe.getBoundingClientRect().height;
-    probe.className = "showcase-inquiry__feedback";
-    const feedbackMargin = parseFloat(getComputedStyle(probe).scrollMarginTop);
-    probe.remove();
-    const rows = new Set(
-      [...document.querySelectorAll(".site-navigation__link")]
-        .filter((link) => link.getClientRects().length > 0)
-        .map((link) => Math.round(link.getBoundingClientRect().top)),
-    ).size;
-    return {
-      height: header.getBoundingClientRect().height,
-      headerHeightVar,
-      feedbackMargin,
-      rows,
-    };
-  });
-}
-
 test.describe("sticky header geometry", () => {
-  const widths = [320, 375, 728, 760, 768, 780, 799, 800, 1024, 1280, 1366];
-
-  for (const [name, url] of [
-    ["showcase", "/catalog/keramika-i-posud/lst_cup"],
-    ["demo", "http://127.0.0.1:3100/catalog"],
-  ] as const) {
-    test(`${name} header stays one row and matches --header-height`, async ({
-      page,
-    }) => {
-      await page.goto(url);
-      for (const width of widths) {
-        await page.setViewportSize({ width, height: 800 });
-        const geometry = await headerGeometry(page);
-        const context = `${name} at ${width}px: ${JSON.stringify(geometry)}`;
-        expect(geometry.rows, context).toBeLessThanOrEqual(1);
-        expect(
-          Math.abs(geometry.height - geometry.headerHeightVar),
-          context,
-        ).toBeLessThanOrEqual(0.5);
-        expect(geometry.feedbackMargin, context).toBeGreaterThanOrEqual(
-          geometry.height + 8,
-        );
-      }
-    });
-  }
+  test("showcase header stays one row and matches --header-height", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await expectHeaderGeometry(page, "showcase");
+  });
 });
 
 test.describe("beta buyer catalog", () => {

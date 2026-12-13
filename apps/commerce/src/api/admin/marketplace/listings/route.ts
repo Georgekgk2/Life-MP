@@ -46,8 +46,10 @@ function toTime(value: unknown): number {
 /**
  * Latest automatic flag raised for the listing's current submission. Flags
  * from earlier submissions are dropped: the artisan has changed the text since.
- * A listing without `submitted_at` has no live submission (every transition
- * out of review clears it), so any flag it has is stale and none is shown.
+ * Moderation decisions keep `submitted_at`; only withdrawing a submission,
+ * restoring the published version, or editing media of an approved listing
+ * clear it (plus legacy rows that never had it). Such a listing has no
+ * current submission, so any flag it has is stale and none is shown.
  */
 export function pickAutomatedFlags(
   listings: Record<string, unknown>[],

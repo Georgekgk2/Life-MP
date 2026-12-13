@@ -70,8 +70,22 @@ createServer((req, res) => {
         req.url.match(/\/listings\/([^/]+)\/inquiries$/u)?.[1] ?? "lst_cup";
       const sourceListing =
         listings.find((listing) => listing.id === listingId) ?? listings[0];
+      const hasLegacyEmail =
+        typeof inquiry.email === "string" &&
+        inquiry.email.trim().length > 0 &&
+        !Object.hasOwn(inquiry, "reply_contact");
+      const hasAlternativeContact =
+        inquiry.email === undefined &&
+        inquiry.reply_contact &&
+        ["phone", "telegram", "viber", "whatsapp", "messenger"].includes(
+          inquiry.reply_contact.channel,
+        ) &&
+        typeof inquiry.reply_contact.value === "string" &&
+        inquiry.reply_contact.value.trim().length > 0;
       const valid =
-        inquiry.name && inquiry.email && inquiry.accepted_privacy === true;
+        inquiry.name &&
+        (hasLegacyEmail || hasAlternativeContact) &&
+        inquiry.accepted_privacy === true;
       const variant =
         sourceListing.price_variants?.[inquiry.quote?.variant_index];
       const confirmedReorderedQuote =

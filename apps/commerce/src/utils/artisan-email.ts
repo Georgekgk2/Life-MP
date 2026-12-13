@@ -306,17 +306,26 @@ export async function sendListingInquiry(
 
   const artisanEmails = await listVendorMemberEmails(container, input.vendorId);
   const staffEmail = readStaffNotifyEmail();
+  const legacyKey = [
+    input.listingId,
+    input.name,
+    input.email,
+    input.message,
+    input.quote.variant_index,
+    input.quote.label,
+    input.quote.price_uah,
+  ];
   const key = createHash("sha256")
     .update(
-      JSON.stringify([
-        input.listingId,
-        input.name,
-        input.email,
-        input.message,
-        input.quote.variant_index,
-        input.quote.label,
-        input.quote.price_uah,
-      ]),
+      JSON.stringify(
+        input.reply_contact
+          ? [
+              ...legacyKey,
+              input.reply_contact.channel,
+              input.reply_contact.value,
+            ]
+          : legacyKey,
+      ),
     )
     .digest("hex");
   const content = {
@@ -328,7 +337,7 @@ export async function sendListingInquiry(
       apiKey: config.apiKey,
       from: config.from,
       to,
-      replyTo: input.email,
+      ...(input.reply_contact ? {} : { replyTo: input.email ?? undefined }),
       ...renderInquiryEmail(audience, content),
       idempotencyKey: `inquiry/${key}/${slot}`,
     });

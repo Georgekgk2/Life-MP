@@ -31,6 +31,49 @@ export function validContact(channel: ContactChannel, value: string) {
   }
 }
 
+/** Normalize a buyer reply channel without storing or retaining raw input. */
+export function normalizeBuyerContact(
+  channel: string,
+  value: string,
+): string | null {
+  if (/[\r\n]/.test(value)) return null;
+  const input = value.trim();
+  if (!input || input.length > 254) return null;
+  if (channel === "email") {
+    return validContact("email", input) ? input : null;
+  }
+  if (channel === "phone") {
+    return normalizePhone(input);
+  }
+  if (channel === "telegram") {
+    const username = input
+      .replace(/^(?:https?:\/\/)?(?:www\.)?t\.me\//i, "")
+      .replace(/^@/, "")
+      .replace(/\/$/, "");
+    return validContact("telegram", username) ? username : null;
+  }
+  if (channel === "messenger") {
+    const username = input
+      .replace(/^(?:https?:\/\/)?(?:www\.)?m\.me\//i, "")
+      .replace(/\/$/, "");
+    return validContact("messenger", username) ? username : null;
+  }
+  if (channel === "viber" || channel === "whatsapp") {
+    return normalizePhone(input);
+  }
+  return null;
+}
+
+function normalizePhone(input: string): string | null {
+  const normalized = input.replace(/[\s().-]/g, "");
+  const international = normalized.startsWith("+")
+    ? normalized
+    : normalized.startsWith("0") && normalized.length === 10
+      ? `+380${normalized.slice(1)}`
+      : normalized;
+  return validContact("phone1", international) ? international : null;
+}
+
 export function isPublicContacts(raw: unknown): raw is PublicContacts {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   const record = raw as Record<string, unknown>;

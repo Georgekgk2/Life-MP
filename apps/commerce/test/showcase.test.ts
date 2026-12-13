@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeBuyerContact } from "@life/types";
+import { createHash } from "node:crypto";
 import { VendorProfileUpdateInput } from "../src/api/vendor/marketplace/profile/route.js";
 import middlewares from "../src/api/middlewares.js";
 import { POST as postInquiry } from "../src/api/public/showcase/listings/[listing_id]/inquiries/route.js";
@@ -360,11 +362,165 @@ describe("listing inquiry", () => {
     );
   });
 
+  it("normalizes supported buyer reply contacts and rejects unsafe values", () => {
+    for (const [channel, value, expected] of [
+      ["email", "Buyer.Name+tag@example.ua", "Buyer.Name+tag@example.ua"],
+      ["phone", "(050) 123-45-67", "+380501234567"],
+      ["telegram", "@buyer_name", "buyer_name"],
+      ["telegram", "t.me/buyer_name", "buyer_name"],
+      ["viber", "+1 (202) 555-0101", "+12025550101"],
+      ["whatsapp", "050 123 45 67", "+380501234567"],
+      ["messenger", "m.me/buyer.name", "buyer.name"],
+      ["messenger", "https://m.me/buyer.name", "buyer.name"],
+    ]) {
+      expect(normalizeBuyerContact(channel!, value!)).toBe(expected);
+    }
+
+    for (const [channel, value] of [
+      ["phone", "javascript:alert(1)"],
+      ["telegram", "https://evil.example/buyer_name"],
+      ["telegram", "t.me/buyer_name?next=https://evil.example"],
+      ["messenger", "<script>alert(1)</script>"],
+      ["messenger", "javascript:alert(1)"],
+      ["whatsapp", "+1"],
+      ["email", "buyer@example.ua\r\nBcc:evil@example.ua"],
+      ["phone", "+380501234567\n"],
+      ["unknown", "buyer"],
+    ]) {
+      expect(normalizeBuyerContact(channel!, value!)).toBeNull();
+    }
+  });
+
+  it("sends a validated alternate contact to both templates without reply-to or audit PII", async () => {
+    const payload = {
+      name: "Оксана",
+      message: body.message,
+      accepted_privacy: true,
+      quote: body.quote,
+      reply_contact: { channel: "telegram", value: "@buyer_name" },
+    };
+    const { res, mails, service } = await submit(payload);
+
+    expect(res.status).toHaveBeenCalledWith(202);
+    expect(mails).toHaveLength(2);
+    for (const mail of mails) {
+      expect(mail.reply_to).toBeUndefined();
+      expect(mail.html).toContain('<a href="https://t.me/buyer_name">');
+      expect(mail.text).toContain("https://t.me/buyer_name");
+      expect(mail.html.match(/Від кого:/g)).toHaveLength(1);
+      expect(mail.html).toContain("Для відповіді: Telegram · buyer_name");
+      expect(mail.html).not.toContain("javascript:");
+    }
+    expect(service.createAuditEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: {} }),
+    );
+    expect(JSON.stringify(service.createAuditEvents.mock.calls)).not.toContain(
+      "buyer_name",
+    );
+  });
+
+  it("renders only vetted reply links with plain-text fallbacks", () => {
+    const links = [
+      ["phone", "+380501234567", "tel:+380501234567"],
+      ["telegram", "buyer_name", "https://t.me/buyer_name"],
+      ["viber", "+380501234567", "viber://chat?number=%2B380501234567"],
+      ["whatsapp", "+380501234567", "https://wa.me/380501234567"],
+      ["messenger", "buyer.name", "https://m.me/buyer.name"],
+    ] as const;
+    for (const [channel, value, url] of links) {
+      const mail = renderInquiryEmail("staff", {
+        listingTitle: "Чашка",
+        listingUrl: "https://life-mp.pp.ua/catalog/x/y",
+        workshopName: "Глина",
+        name: "Оксана",
+        email: null,
+        reply_contact: { channel, value },
+        message: "Чи можна замовити дві чашки?",
+        quote: { label: null, price_uah: 500 },
+      });
+      expect(mail.html).toContain(`href="${url}"`);
+      expect(mail.text).toContain(`Відповісти через`);
+      expect(mail.text).toContain(url);
+    }
+  });
+
+  it("keeps the alternate contact in the undelivered staff template", async () => {
+    fetchMock.mockImplementationOnce(
+      async () => new Response("", { status: 500 }),
+    );
+    const { res, mails } = await submit({
+      name: "Оксана",
+      message: body.message,
+      accepted_privacy: true,
+      quote: body.quote,
+      reply_contact: { channel: "whatsapp", value: "+380501234567" },
+    });
+
+    expect(res.status).toHaveBeenCalledWith(202);
+    expect(mails[1].subject).toContain("майстер не отримав");
+    expect(mails[1].reply_to).toBeUndefined();
+    expect(mails[1].html).toContain('<a href="https://wa.me/380501234567">');
+    expect(mails[1].text).toContain("https://wa.me/380501234567");
+    expect(mails[1].html.match(/Від кого:/g)).toHaveLength(1);
+  });
+
+  it("rejects ambiguous or unsafe alternate-contact payloads before sending", async () => {
+    for (const payload of [
+      { ...body, reply_contact: { channel: "telegram", value: "buyer_name" } },
+      {
+        ...body,
+        email: undefined,
+        reply_contact: { channel: "email", value: "buyer@example.ua" },
+      },
+      {
+        ...body,
+        email: undefined,
+        reply_contact: { channel: "telegram", value: "https://evil.example" },
+      },
+    ]) {
+      const { res } = await submit(payload);
+      expect(res.status).toHaveBeenCalledWith(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("repeats the idempotency key for an identical inquiry", async () => {
     await submit(body);
     const { mails } = await submit(body);
     expect(mails[2].key).toBe(mails[0].key);
     expect(mails[1].key).not.toBe(mails[0].key);
+    const legacyDigest = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "lst_1",
+          body.name,
+          body.email,
+          body.message,
+          null,
+          null,
+          500,
+        ]),
+      )
+      .digest("hex");
+    expect(mails[0].key).toBe(`inquiry/${legacyDigest}/artisan-0`);
+  });
+
+  it("includes an alternate contact only in its hashed idempotency key", async () => {
+    const payload = {
+      name: "Оксана",
+      message: body.message,
+      accepted_privacy: true,
+      quote: body.quote,
+      reply_contact: { channel: "telegram", value: "buyer_name" },
+    };
+    await submit(payload);
+    const { mails } = await submit({
+      ...payload,
+      reply_contact: { channel: "telegram", value: "another_buyer" },
+    });
+    expect(mails[0].key).not.toBe(mails[2].key);
+    expect(mails[0].key).not.toContain("buyer_name");
+    expect(mails[2].key).not.toContain("another_buyer");
   });
 
   it("asks the team to step in when the artisan email fails", async () => {

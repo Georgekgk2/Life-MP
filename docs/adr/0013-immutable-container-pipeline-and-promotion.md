@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-533f8fa)**   |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-c6d42d9)**   |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -177,6 +177,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-eac1fc5)** | Стабілізація вітрини та ШІ-асистента, PR #208, run 49108407140; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Scoped Demo Update (DEMO-UPDATE-c370e4b)** | Стабілізація вітрини та ШІ-асистента, PR #210, run 49118245382; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Scoped Demo Update (DEMO-UPDATE-533f8fa)** | Звернення, фільтри каталогу й попередній перегляд застережень, PR #212, run 49128648633; без міграції чи зміни ключів | **Merged; promotion pending** |
+| **Scoped Demo Update (DEMO-UPDATE-c6d42d9)** | Виправлення видимості звернення та повідомлення про відгук, PR #214, run 49133667531; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

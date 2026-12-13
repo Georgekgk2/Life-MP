@@ -15,6 +15,7 @@ import type {
   ProductReviewModerationResult,
   CatalogListingDecisionInput,
   VendorCatalogListingArchiveInput,
+  VendorCatalogListingArchiveResult,
   VendorCatalogListingUpdateInput,
   VendorAccountRegistrationInput,
   VendorAccountRegistrationResult,
@@ -806,15 +807,15 @@ class MarketplaceModuleService extends MedusaService({
   async archiveVendorCatalogListing(
     input: VendorCatalogListingArchiveInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
-  ): Promise<void> {
-    await this.archiveVendorCatalogListing_(input, sharedContext);
+  ): Promise<VendorCatalogListingArchiveResult> {
+    return await this.archiveVendorCatalogListing_(input, sharedContext);
   }
 
   @InjectTransactionManager()
   protected async archiveVendorCatalogListing_(
     input: VendorCatalogListingArchiveInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,
-  ): Promise<void> {
+  ): Promise<VendorCatalogListingArchiveResult> {
     const manager = sharedContext?.transactionManager;
     if (!manager) throw new Error("Архівація позиції потребує транзакції.");
     const [listing] = await manager.execute<Record<string, unknown>[]>(
@@ -873,6 +874,39 @@ class MarketplaceModuleService extends MedusaService({
         (media) => !activeMediaIds.has(String(media["id"])),
       ).length ?? 0;
 
+    // Every photo the draft or the published version used goes with the
+    // listing; the caller removes the stored objects after commit.
+    const candidateKeys = [
+      ...activeMedia.map((media) => media["storage_key"]),
+      ...(approvedSnapshot?.media.map((media) => media["storage_key"]) ?? []),
+    ].filter((key): key is string => typeof key === "string" && key !== "");
+    const uniqueKeys = [...new Set(candidateKeys)];
+    const sharedKeys = uniqueKeys.length
+      ? await manager.execute<{ storage_key: string }[]>(
+          `SELECT media."storage_key" FROM "listing_media" media
+            WHERE media."storage_key" IN (?) AND media."listing_id" <> ?
+              AND media."deleted_at" IS NULL
+           UNION
+           SELECT item->>'storage_key' FROM "catalog_listing" other,
+                  jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(other."approved_snapshot"->'media') = 'array'
+                         THEN other."approved_snapshot"->'media' ELSE '[]'::jsonb END
+                  ) item
+            WHERE other."id" <> ? AND other."deleted_at" IS NULL
+              AND item->>'storage_key' IN (?)`,
+          [uniqueKeys, input.listingId, input.listingId, uniqueKeys],
+        )
+      : [];
+    const sharedKeySet = new Set(sharedKeys.map((row) => row.storage_key));
+    const storageKeys = uniqueKeys.filter((key) => !sharedKeySet.has(key));
+
+    if (activeMedia.length) {
+      await this.softDeleteListingMedias(
+        activeMedia.map((media) => String(media["id"])),
+        undefined,
+        sharedContext,
+      );
+    }
     await this.updateCatalogListings(
       { id: input.listingId, state: "archived", approved_snapshot: null },
       sharedContext,
@@ -894,10 +928,12 @@ class MarketplaceModuleService extends MedusaService({
           from_state: previousState,
           to_state: "archived",
           orphaned_media_count: orphanedMediaCount,
+          removed_media_count: activeMedia.length,
         },
       },
       sharedContext,
     );
+    return { storageKeys };
   }
 
   @InjectManager()

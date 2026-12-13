@@ -26,7 +26,62 @@ type ListingService = Parameters<typeof presentListings>[1] & {
     query: Record<string, unknown>,
     config: Record<string, unknown>,
   ) => Promise<{ id: string; name: string }[]>;
+  listAuditEvents: (
+    query: Record<string, unknown>,
+    config: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
 };
+
+export type AutomatedFlag = {
+  reasons: string[];
+  risk_level: string | null;
+  created_at: string;
+};
+
+function toTime(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  return typeof value === "string" ? new Date(value).getTime() : NaN;
+}
+
+/**
+ * Latest automatic flag raised for the listing's current submission. Flags
+ * from earlier submissions are dropped: the artisan has changed the text since.
+ */
+export function pickAutomatedFlags(
+  listings: Record<string, unknown>[],
+  events: Record<string, unknown>[],
+): Map<unknown, AutomatedFlag> {
+  const submittedAt = new Map(
+    listings.map((listing) => [listing["id"], toTime(listing["submitted_at"])]),
+  );
+  const flags = new Map<unknown, AutomatedFlag>();
+  for (const event of events) {
+    const listingId = event["listing_id"];
+    const created = toTime(event["created_at"]);
+    const since = submittedAt.get(listingId);
+    if (since === undefined || !Number.isFinite(created)) continue;
+    if (Number.isFinite(since) && created < since) continue;
+    const current = flags.get(listingId);
+    if (current && toTime(current.created_at) >= created) continue;
+    const payload = (event["payload"] ?? {}) as Record<string, unknown>;
+    const reasons = Array.isArray(payload["reasons"])
+      ? payload["reasons"]
+          .filter((reason): reason is string => typeof reason === "string")
+          .map((reason) => reason.trim().slice(0, 240))
+          .filter(Boolean)
+          .slice(0, 5)
+      : [];
+    flags.set(listingId, {
+      reasons,
+      risk_level:
+        typeof payload["risk_level"] === "string"
+          ? payload["risk_level"]
+          : null,
+      created_at: new Date(created).toISOString(),
+    });
+  }
+  return flags;
+}
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   await assertStaffRole(
@@ -60,6 +115,21 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     vendors.map(({ id, name }) => [id as unknown, { id, name }]),
   );
 
+  const flagEvents = listings.length
+    ? await marketplaceService.listAuditEvents(
+        {
+          listing_id: listings.map((listing) => listing["id"]),
+          action: "auto_moderation_flagged",
+        },
+        {
+          select: ["listing_id", "payload", "created_at"],
+          order: { created_at: "DESC" },
+          take: 500,
+        },
+      )
+    : [];
+  const flagByListing = pickAutomatedFlags(listings, flagEvents);
+
   const presented = await presentListings(listings, marketplaceService, {
     includeDecisionHistory: true,
   });
@@ -67,6 +137,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     listings: presented.map((listing) => ({
       ...listing,
       vendor: vendorById.get(listing["vendor_id"]) ?? null,
+      automated_flag: flagByListing.get(listing["id"]) ?? null,
     })),
     count,
   });

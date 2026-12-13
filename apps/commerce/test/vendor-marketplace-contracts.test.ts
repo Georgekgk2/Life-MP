@@ -1030,7 +1030,9 @@ describe("vendor listing route tenant and publish-state guards", () => {
         listing_type: "product",
         updated_at: new Date("2026-12-12T12:00:00.123Z"),
       };
-      const archiveVendorCatalogListing = vi.fn().mockResolvedValue(undefined);
+      const archiveVendorCatalogListing = vi
+        .fn()
+        .mockResolvedValue({ storageKeys: [] });
       const service = {
         listVendorMembers: vi
           .fn()

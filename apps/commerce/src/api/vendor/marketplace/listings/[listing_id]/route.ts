@@ -6,6 +6,10 @@ import {
   resolveVendorMembershipFromAuthContext,
   assertVendorListingAccess,
 } from "../../../../../modules/marketplace/authorization";
+import {
+  cleanupArchivedListing,
+  findLinkedProductIds,
+} from "../../../../../modules/marketplace/listing-archive-cleanup";
 import { getMediaUploadInfo } from "../../../../../modules/marketplace/listing-media";
 import { presentListings } from "../../../../../modules/marketplace/listing-presenter";
 import { resolveVendorListingUpdate } from "../../../../../modules/marketplace/vendor-listing-input";
@@ -147,7 +151,8 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
       "Не вдалося перевірити версію позиції. Оновіть сторінку.",
     );
   }
-  await marketplaceService.archiveVendorCatalogListing({
+  const productIds = await findLinkedProductIds(req.scope, listing.id);
+  const { storageKeys } = await marketplaceService.archiveVendorCatalogListing({
     listingId: listing.id,
     vendorId: membership.vendor_id,
     expectedUpdatedAt: parsed.data.expected_updated_at,
@@ -155,6 +160,11 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
       reqWithAuth.auth_context?.actor_id ||
       reqWithAuth.auth_context?.auth_identity_id ||
       "",
+  });
+  await cleanupArchivedListing(req.scope, {
+    listingId: listing.id,
+    storageKeys,
+    productIds,
   });
 
   res.status(200).json({ deleted: true, id: listing.id });

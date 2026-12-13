@@ -184,6 +184,15 @@ export const teamListingSchema = z
       )
       .optional()
       .catch([]),
+    automated_flag: z
+      .object({
+        reasons: z.array(z.string()).catch([]),
+        risk_level: nullableText,
+        created_at: nullableText,
+      })
+      .nullable()
+      .optional()
+      .catch(null),
   })
   .transform((listing) => ({
     ...listing,

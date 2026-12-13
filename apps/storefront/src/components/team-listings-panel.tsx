@@ -361,6 +361,29 @@ function ListingCard({
         {listing.description}
       </p>
 
+      {listing.automated_flag ? (
+        <aside
+          className="team-card__note team-card__note--flag"
+          aria-label="Автоматична перевірка"
+        >
+          <p className="team-card__note-title">
+            Автоматична перевірка позначила позицію
+          </p>
+          {listing.automated_flag.reasons.length ? (
+            <ul>
+              {listing.automated_flag.reasons.map((reason, index) => (
+                <li key={`${index}-${reason}`}>{reason}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="team-card__text">Причину не вказано.</p>
+          )}
+          <p className="team-card__meta">
+            Це підказка, а не рішення. Остаточно вирішуєте ви.
+          </p>
+        </aside>
+      ) : null}
+
       {listing.latest_decision ? (
         <div className="team-card__note">
           <p className="team-card__note-title">

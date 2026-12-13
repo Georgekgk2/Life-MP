@@ -1,6 +1,6 @@
 # Реєстр документації
 
-**Дата інвентаризації:** 2026-12-12
+**Дата інвентаризації:** 2026-12-13
 **Власник реєстру:** технічний власник Life-MP
 **Критерій:** «Канонічний» означає, що документ є першим місцем для певного типу тверджень; це не означає production readiness.
 
@@ -28,7 +28,8 @@
 | `docs/architecture/phase5-affiliate-attribution-draft.md`        | Архітектура             | План / чернетка          | Замовник + технічний власник          | Майбутній affiliate-контур без дозволу на реалізацію            |
 | `docs/decisions/launch-scope.md`                                 | Scope                   | Канонічний               | Замовник + технічний власник          | Що дозволено, вимкнено та заблоковано                           |
 | `docs/decisions/open-questions.md`                               | Рішення                 | Канонічний               | Замовник і функціональні власники     | Відкриті COM/LOG/CAT/EVT/AFF-рішення                            |
-| `docs/decisions/production-readiness-gate.md`                    | Готовність              | Канонічний               | Gatekeeper / технічний власник        | Evidence ledger і заборона production                           |
+| `docs/decisions/production-readiness-gate.md`                    | Готовність              | Канонічний               | Gatekeeper / технічний власник        | Докази public-demo; окремий статус комерційного gate             |
+| `docs/runbooks/life-v3.md`                                       | Посібник користувача    | Канонічний               | Product / технічний власник           | Робота покупців і майстрів із функціями V3                       |
 | `docs/decisions/production-infrastructure-cutover-2026-08-23.md` | Infrastructure evidence | Довідковий evidence      | Інфраструктурний власник + gatekeeper | Sanitized public DNS/TLS/HTTP path; не commercial sign-off      |
 | `docs/decisions/customer-questionnaire.md`                       | Рішення                 | Робочий посібник         | Замовник                              | Форма отримання відсутніх рішень                                |
 | `docs/decisions/customer-input-2026-07-27.md`                    | Рішення                 | Довідковий               | Замовник + технічний власник          | Датований вхідний контекст; не замінює договір                  |
@@ -54,12 +55,12 @@
 | `docs/adr/0014-payment-gateway-sandbox-architecture.md`          | ADR                     | Прийнятий технічний ADR  | Технічний власник + фінанси           | Архітектура тестового еквайрингу та криптографічних вебхуків    |
 | `docs/runbooks/ai-monitor.md`                                    | Runbook                 | Робочий посібник         | Технічний власник                     | Витрати токенів, затримки, відмови та подвійна модерація ШІ    |
 | `docs/runbooks/local-development.md`                             | Runbook                 | Робочий посібник         | Технічний власник                     | Локальні сервіси, міграції та тести                             |
-| `docs/runbooks/disaster-recovery.md`                             | Runbook                 | Робочий посібник         | Технічний власник + інфраструктура    | Резервне копіювання, контрольні суми та аварійне відновлення БД |
+| `docs/runbooks/disaster-recovery.md`                             | Runbook                 | Робочий посібник         | Технічний власник + інфраструктура    | Перевірене відновлення БД; V3 застосунки відкочуються парою      |
 | `docs/runbooks/repository-bootstrap.md`                          | Runbook                 | Робочий посібник         | Технічний власник                     | Безпечний імпорт і Git/CI hygiene                               |
 | `docs/runbooks/security-and-containment.md`                      | Runbook                 | Робочий посібник         | Security-власник                      | Локальні security/containment перевірки                         |
 | `docs/runbooks/transactional-sandbox-runbook.md`                 | Runbook                 | Робочий sandbox-посібник | Технічний власник                     | Draft-only кошик/замовлення без реальних операцій               |
 | `docs/runbooks/production-server-discovery.md`                   | Runbook                 | Заблокований gate        | Інфраструктурний власник              | Лише авторизоване read-only обстеження                          |
-| `docs/runbooks/remote-server-production-deployment-guide.md`     | Runbook                 | Заблокований             | Інфраструктурний власник              | Неопераційний документ до всіх production gate                  |
+| `docs/runbooks/remote-server-production-deployment-guide.md`     | Runbook                 | Заблокований             | Інфраструктурний власник              | Комерційний production лишається заблокованим                   |
 | `docs/runbooks/ghcr-authenticated-pull-runbook.md`               | Runbook                 | Операційний регламент    | Інфраструктурний + Security власник   | Безпечна автентифікація GHCR та захист від витоку токенів       |
 | `docs/runbooks/artisan-applications-export.md`                   | Runbook                 | Робочий посібник         | Технічний + операційний власник       | Read-only перегляд і CSV-експорт заявок майстрів із БД          |
 | `docs/templates/adr-template.md`                                 | Шаблон                  | Довідковий               | Технічний власник                     | Структура ADR, статус і rollback                                |

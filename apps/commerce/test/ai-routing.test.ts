@@ -910,6 +910,7 @@ describe("unified AI fallback routing", () => {
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
     vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
     enableQuota();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     const timeouts: number[] = [];
     vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
       timeouts.push(milliseconds);
@@ -951,6 +952,7 @@ describe("unified AI fallback routing", () => {
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
     vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
     enableQuota();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     const timeouts: number[] = [];
     vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
       timeouts.push(milliseconds);
@@ -992,6 +994,7 @@ describe("unified AI fallback routing", () => {
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
     vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
     enableQuota();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     const timeouts: number[] = [];
     vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
       timeouts.push(milliseconds);

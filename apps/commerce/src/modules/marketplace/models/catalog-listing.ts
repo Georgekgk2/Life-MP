@@ -41,6 +41,7 @@ export const CatalogListing = model.define("catalog_listing", {
   synthetic: model.boolean().default(false),
   price_uah: model.number().nullable(),
   price_variants: model.json().nullable(),
+  approved_snapshot: model.json().nullable(),
   submitted_at: model.dateTime().nullable(),
   published_at: model.dateTime().nullable(),
   moderation_decisions: model.hasMany(() => ModerationDecision, {

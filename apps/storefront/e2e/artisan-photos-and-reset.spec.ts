@@ -275,9 +275,9 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
 
     await openCabinet(page);
 
-    await expect(
-      page.getByText("Коментар модератора", { exact: false }),
-    ).toBeVisible();
+    await expect(page.locator(".artisan-feedback__title")).toContainText(
+      "Коментар модератора",
+    );
     const rationale = page.locator(".artisan-feedback__rationale");
     await expect(rationale).toContainText("Додайте фото виробу зблизька.");
     await expect(rationale).toContainText(

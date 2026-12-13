@@ -25,7 +25,7 @@ const showcaseNavigation: readonly NavigationItem[] = [
   { href: "/artisan/login", label: "Кабінет майстра" },
 ];
 
-/** In showcase mode the demo-only tools (search, saved, cart) are hidden. */
+/** Showcase keeps saved listings available but hides the demo cart and modal search. */
 export function SiteHeader({
   showcase = false,
 }: Readonly<{ showcase?: boolean }>) {
@@ -120,7 +120,23 @@ export function SiteHeader({
           </nav>
 
           <div className="site-header__actions">
-            {showcase ? null : (
+            {showcase ? (
+              <Link
+                href="/saved"
+                className="site-header__action site-header__saved-link"
+                aria-label={
+                  savedCount > 0 ? `Збережене: ${savedCount}` : "Збережене"
+                }
+              >
+                <span aria-hidden="true">♡</span>
+                <span className="site-header__action-label">Збережене</span>
+                {savedCount > 0 && (
+                  <span className="site-header__saved-badge" aria-hidden="true">
+                    {savedCount}
+                  </span>
+                )}
+              </Link>
+            ) : (
               <>
                 <button
                   type="button"

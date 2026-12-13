@@ -68,6 +68,7 @@ describe("presentListings", () => {
       ...emptyListingFields,
       id: "listing-1",
       title: "Глечик",
+      published_version: null,
       media: [
         {
           id: "media-1",
@@ -90,6 +91,7 @@ describe("presentListings", () => {
       ...emptyListingFields,
       id: "listing-2",
       title: "Миска",
+      published_version: null,
       media: [],
       latest_decision: null,
     });
@@ -128,7 +130,68 @@ describe("presentListings", () => {
       price_variants: variants,
     });
     expect(product?.["price_variants"]).toEqual([
-      { label: "Стандарт", price_uah: 200, description: null },
+      { label: "Стандарт", price_uah: 200, free: false, description: null },
+    ]);
+  });
+
+  it("keeps explicit free price variants in the response contract", async () => {
+    const [listing] = await presentListings(
+      [
+        {
+          id: "listing-1",
+          price_variants: [
+            { label: "Безкоштовно", price_uah: 0, free: true },
+            { label: "Платно", price_uah: 450, free: false },
+          ],
+        },
+      ],
+      {
+        listListingMedias: async () => [],
+        listModerationDecisions: async () => [],
+      },
+    );
+
+    expect(listing?.["price_variants"]).toEqual([
+      {
+        label: "Безкоштовно",
+        price_uah: 0,
+        free: true,
+        description: null,
+      },
+      { label: "Платно", price_uah: 450, free: false, description: null },
+    ]);
+  });
+
+  it("keeps legacy free and paid options visible when free was not explicit", async () => {
+    const [listing] = await presentListings(
+      [
+        {
+          id: "listing-1",
+          price_variants: [
+            { label: " Безкоштовний пробник ", price_uah: 0 },
+            { label: " Платний набір ", price_uah: 500 },
+          ],
+        },
+      ],
+      {
+        listListingMedias: async () => [],
+        listModerationDecisions: async () => [],
+      },
+    );
+
+    expect(listing?.["price_variants"]).toEqual([
+      {
+        label: "Безкоштовний пробник",
+        price_uah: 0,
+        free: true,
+        description: null,
+      },
+      {
+        label: "Платний набір",
+        price_uah: 500,
+        free: false,
+        description: null,
+      },
     ]);
   });
 

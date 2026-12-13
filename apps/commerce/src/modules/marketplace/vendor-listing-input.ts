@@ -7,7 +7,7 @@ import {
   servicePriceUnits,
 } from "./constants.js";
 
-const price = z.number().int().min(1).max(100_000);
+const price = z.number().int().min(0).max(100_000);
 const participantCount = z.number().int().min(1).max(200).nullish();
 const serviceFields = {
   service_format: z.enum(serviceFormats).nullish(),
@@ -27,11 +27,29 @@ const listingFields = z.object({
   price_uah: price.nullish(),
   price_variants: z
     .array(
-      z.strictObject({
-        label: z.string().trim().min(1).max(60),
-        price_uah: price,
-        description: z.string().trim().max(500).nullable().optional(),
-      }),
+      z
+        .strictObject({
+          label: z.string().trim().min(1).max(60),
+          price_uah: price,
+          free: z.boolean().optional(),
+          description: z.string().trim().max(500).nullable().optional(),
+        })
+        .superRefine((variant, ctx) => {
+          if (variant.price_uah === 0 && variant.free !== true) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["price_uah"],
+              message: "A zero-priced variant must be explicitly marked free.",
+            });
+          }
+          if (variant.free === true && variant.price_uah !== 0) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["free"],
+              message: "A free variant must have a zero price.",
+            });
+          }
+        }),
     )
     .max(10)
     .nullish(),
@@ -50,6 +68,7 @@ function normalizeListingFields(
   const priceVariants = value.price_variants?.length
     ? value.price_variants.map((variant) => ({
         ...variant,
+        free: variant.free === true,
         description: variant.description?.length ? variant.description : null,
       }))
     : null;
@@ -61,6 +80,10 @@ function normalizeListingFields(
   const priceUah = priceVariants
     ? Math.min(...priceVariants.map((variant) => variant.price_uah))
     : (value.price_uah ?? null);
+
+  if (priceUah === 0 && !priceVariants?.some((variant) => variant.free)) {
+    issue("price_uah", "A zero listing price requires a free price variant.");
+  }
 
   if (listingType === "product") {
     for (const field of Object.keys(

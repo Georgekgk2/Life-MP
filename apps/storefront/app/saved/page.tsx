@@ -23,15 +23,15 @@ export default function SavedPage() {
       <SectionHeading
         level="h1"
         eyebrow="Персональна добірка"
-        title="Збережені товари"
-        description="Ваш локальний список вподобаних виробів українських майстерень та ремісників. Зберігається у вашому браузері без потреби в реєстрації."
+        title="Збережене"
+        description="Ваш локальний список виробів і послуг. Він зберігається у цьому браузері без потреби в реєстрації."
       />
 
       {savedItems.length === 0 ? (
         <div style={{ marginTop: "2rem" }}>
           <EmptyState
-            title="У вас поки немає збережених виробів"
-            description="Додавайте вподобані товари до збережених за допомогою кнопки ❤️ у каталозі, щоб повернутися до них у будь-який зручний момент."
+            title="У вас поки немає збережених позицій"
+            description="Зберігайте вподобані вироби й послуги, щоб повернутися до них пізніше."
             href="/catalog"
             linkLabel="Перейти до каталогу"
           />
@@ -49,7 +49,7 @@ export default function SavedPage() {
             }}
           >
             <p style={{ color: "var(--color-ink-muted)", fontSize: "0.95rem" }}>
-              Збережено виробів: <strong>{savedItems.length}</strong>
+              Збережено позицій: <strong>{savedItems.length}</strong>
             </p>
             <button
               type="button"
@@ -88,8 +88,13 @@ export default function SavedPage() {
                     </Link>
                   </h3>
                   <div className="card__meta">
-                    <data value={item.priceUah}>
-                      {formatHryvnia(item.priceUah)}
+                    <data value={item.priceOnRequest ? "" : item.priceUah}>
+                      {item.priceLabel ??
+                        (item.priceOnRequest
+                          ? "Ціна за запитом"
+                          : item.priceUah === 0
+                            ? "Безкоштовно"
+                            : formatHryvnia(item.priceUah))}
                     </data>
                     <div
                       className="badge-group"
@@ -100,7 +105,11 @@ export default function SavedPage() {
                       }}
                     >
                       <span className="badge badge--demo">
-                        {item.isSynthetic ? "Синтетичні дані" : "Демо"}
+                        {item.isSynthetic
+                          ? "Синтетичні дані"
+                          : item.isShowcase
+                            ? "Майстер ЛАЙФ"
+                            : "Демо"}
                       </span>
                       {item.verifiedVendorBadge && (
                         <span

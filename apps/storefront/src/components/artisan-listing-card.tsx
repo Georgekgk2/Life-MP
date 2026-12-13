@@ -8,6 +8,10 @@ import {
 } from "@/components/artisan-listing-photos";
 import type { VendorListing } from "@/lib/artisan-api";
 import {
+  moderationVariantIndex,
+  parseModerationRationale,
+} from "@/lib/moderation-variant";
+import {
   formatListingParticipation,
   formatListingPrice,
   formatListingServiceFormats,
@@ -40,6 +44,28 @@ export function canDelete(state: ArtisanListingState): boolean {
     state === "approved" ||
     state === "rejected"
   );
+}
+
+export function canRestorePublished(
+  state: ArtisanListingState,
+  hasPublishedVersion: boolean,
+): boolean {
+  return (
+    hasPublishedVersion && (state === "draft" || state === "changes_requested")
+  );
+}
+
+export function getModerationVariantMessage(
+  rationale: string | null | undefined,
+  variants: readonly { label: string }[],
+): string | null {
+  const parsed = parseModerationRationale(rationale);
+  if (!parsed) return null;
+  const index = moderationVariantIndex(rationale, variants);
+  if (index === null) {
+    return "Варіант, до якого є зауваження, змінено або видалено.";
+  }
+  return `Стосується варіанта: ${variants[index]?.label ?? parsed.label}`;
 }
 
 export function canEditOrSubmit(state: ArtisanListingState): boolean {
@@ -82,7 +108,13 @@ function formatDecisionDate(createdAt: string | null): string | null {
   }).format(date);
 }
 
-function ModerationFeedback({ listing }: { listing: VendorListing }) {
+function ModerationFeedback({
+  listing,
+  onJumpToVariant,
+}: {
+  listing: VendorListing;
+  onJumpToVariant?: (index: number) => void;
+}) {
   if (listing.state !== "changes_requested" && listing.state !== "rejected") {
     return null;
   }
@@ -92,7 +124,16 @@ function ModerationFeedback({ listing }: { listing: VendorListing }) {
       ? listing.latest_decision
       : null;
   const rationale = decision?.rationale?.trim();
+  const parsedRationale = parseModerationRationale(rationale);
   const date = formatDecisionDate(decision?.created_at ?? null);
+  const variantMessage = getModerationVariantMessage(
+    rationale,
+    listing.price_variants ?? [],
+  );
+  const variantIndex = moderationVariantIndex(
+    rationale,
+    listing.price_variants ?? [],
+  );
 
   return (
     <div
@@ -104,9 +145,27 @@ function ModerationFeedback({ listing }: { listing: VendorListing }) {
           <span className="artisan-feedback__date"> · {date}</span>
         ) : null}
       </p>
+      {variantMessage ? (
+        <p className="artisan-feedback__variant" role="status">
+          {variantMessage}
+        </p>
+      ) : null}
       <p className="artisan-feedback__rationale">
-        {rationale || "Модератор не залишив пояснення."}
+        {parsedRationale
+          ? parsedRationale.body || "Модератор не залишив пояснення."
+          : rationale || "Модератор не залишив пояснення."}
       </p>
+      {listing.state === "changes_requested" &&
+      variantIndex !== null &&
+      onJumpToVariant ? (
+        <button
+          type="button"
+          className="artisan-feedback__jump"
+          onClick={() => onJumpToVariant(variantIndex)}
+        >
+          Перейти до варіанта {variantIndex + 1}
+        </button>
+      ) : null}
       <p className="artisan-feedback__next">
         <strong>Що далі:</strong>{" "}
         {listing.state === "changes_requested"
@@ -144,6 +203,9 @@ type ArtisanListingCardProps = {
   ) => void;
   onDuplicate?: (listing: VendorListing) => void;
   onSubmit: (listing: VendorListing) => void;
+  onWithdraw?: (listing: VendorListing) => void;
+  onRestorePublished?: (listing: VendorListing) => void;
+  onJumpToVariant?: (listing: VendorListing, index: number) => void;
   onDelete?: (listing: VendorListing) => void;
   onTogglePhotos: (listingId: string) => void;
   onPhotoAdded: (listingId: string, photo: ArtisanListingMedia) => void;
@@ -163,6 +225,9 @@ export function ArtisanListingCard({
   onEdit,
   onDuplicate,
   onSubmit,
+  onWithdraw,
+  onRestorePublished,
+  onJumpToVariant,
   onDelete,
   onTogglePhotos,
   onPhotoAdded,
@@ -171,6 +236,8 @@ export function ArtisanListingCard({
   onSessionExpired,
 }: ArtisanListingCardProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
   const editable = canEdit(listing.state);
   const submittable = canSubmit(listing.state);
   const deletable = canDelete(listing.state);
@@ -185,6 +252,11 @@ export function ArtisanListingCard({
   const formats = formatListingServiceFormats(listing);
   const participation = formatListingParticipation(listing);
   const variants = formatListingVariantDetails(listing);
+  const hasPublishedVersion = !!listing.published_version;
+  const canRestore = canRestorePublished(listing.state, hasPublishedVersion);
+  const canWithdraw =
+    !!onWithdraw &&
+    (listing.state === "submitted" || listing.state === "under_review");
 
   return (
     <article>
@@ -215,9 +287,23 @@ export function ArtisanListingCard({
             >
               {artisanListingStateLabels[listing.state]}
             </span>
+            {hasPublishedVersion ? (
+              <span className="artisan-cabinet__status-pill artisan-cabinet__status-pill--approved">
+                Опубліковано на вітрині
+              </span>
+            ) : null}
           </div>
 
-          <ModerationFeedback listing={listing} />
+          {listing.published_version ? (
+            <p className="artisan-cabinet__published-version" role="status">
+              На вітрині: {listing.published_version.title}
+            </p>
+          ) : null}
+
+          <ModerationFeedback
+            listing={listing}
+            onJumpToVariant={(index) => onJumpToVariant?.(listing, index)}
+          />
 
           <p className="artisan-cabinet__category">
             <span>{getCategoryLabel(listing.category_slug)}</span>
@@ -229,6 +315,10 @@ export function ArtisanListingCard({
           {participation ? (
             <p className="artisan-cabinet__category">{participation}</p>
           ) : null}
+
+          <p className="artisan-cabinet__inquiries">
+            Звернень: {listing.inquiry_count ?? 0}
+          </p>
 
           <p className="artisan-cabinet__description">{listing.description}</p>
           <p className="artisan-cabinet__price">
@@ -286,6 +376,49 @@ export function ArtisanListingCard({
               Редагувати
             </button>
           ) : null}
+          {canRestore && onRestorePublished ? (
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              onClick={() => setConfirmRestore(true)}
+              disabled={isSubmitting || isDeleting || photosBusy}
+              aria-label={`Повернути опубліковану версію: ${listing.title}`}
+            >
+              Повернути опубліковану
+            </button>
+          ) : null}
+          {confirmRestore && canRestore && onRestorePublished ? (
+            <div
+              className="artisan-cabinet__withdraw-confirm"
+              role="group"
+              aria-label="Підтвердження відновлення опублікованої версії"
+            >
+              <span>
+                Замінити поточну редакцію опублікованою версією? Зміни в
+                чернетці буде втрачено.
+              </span>
+              <button
+                type="button"
+                className="button button--secondary button--sm"
+                onClick={() => {
+                  setConfirmRestore(false);
+                  onRestorePublished(listing);
+                }}
+                disabled={isSubmitting || isDeleting || photosBusy}
+                aria-label={`Підтвердити відновлення опублікованої версії: ${listing.title}`}
+              >
+                Так, відновити
+              </button>
+              <button
+                type="button"
+                className="button button--secondary button--sm"
+                onClick={() => setConfirmRestore(false)}
+                disabled={isSubmitting}
+              >
+                Скасувати
+              </button>
+            </div>
+          ) : null}
           {submittable ? (
             <button
               type="button"
@@ -298,6 +431,47 @@ export function ArtisanListingCard({
               {isSubmitting ? "Надсилаємо..." : "Надіслати на модерацію"}
             </button>
           ) : null}
+          {canWithdraw ? (
+            confirmWithdraw ? (
+              <div
+                className="artisan-cabinet__withdraw-confirm"
+                role="group"
+                aria-label="Підтвердження відкликання"
+              >
+                <span>Повернути позицію в чернетки?</span>
+                <button
+                  type="button"
+                  className="button button--secondary button--sm"
+                  onClick={() => {
+                    setConfirmWithdraw(false);
+                    onWithdraw?.(listing);
+                  }}
+                  disabled={isSubmitting || isDeleting || photosBusy}
+                  aria-label={`Підтвердити відкликання: ${listing.title}`}
+                >
+                  Так, відкликати
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary button--sm"
+                  onClick={() => setConfirmWithdraw(false)}
+                  disabled={isSubmitting}
+                >
+                  Скасувати
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="button button--secondary button--sm"
+                onClick={() => setConfirmWithdraw(true)}
+                disabled={isSubmitting || isDeleting || photosBusy}
+                aria-label={`Відкликати з модерації: ${listing.title}`}
+              >
+                Відкликати з перевірки
+              </button>
+            )
+          ) : null}
           {!editable && !submittable ? (
             <span className="artisan-cabinet__readonly">
               {listing.state === "submitted" || listing.state === "under_review"
@@ -309,7 +483,9 @@ export function ArtisanListingCard({
             confirmDelete ? (
               <div className="artisan-cabinet__delete-confirm" role="alert">
                 <span className="artisan-cabinet__delete-label">
-                  Видалити цю позицію?
+                  {hasPublishedVersion
+                    ? "Позицію буде знято з вітрини. Якщо хочете лише скасувати зміни — скористайтеся «Повернути опубліковану»."
+                    : "Видалити цю позицію?"}
                 </span>
                 <button
                   type="button"
@@ -321,7 +497,11 @@ export function ArtisanListingCard({
                   disabled={isDeleting}
                   aria-label={`Підтвердити видалення: ${listing.title}`}
                 >
-                  {isDeleting ? "Видаляємо..." : "Так, видалити"}
+                  {isDeleting
+                    ? "Видаляємо..."
+                    : hasPublishedVersion
+                      ? "Так, зняти й архівувати"
+                      : "Так, видалити"}
                 </button>
                 <button
                   type="button"

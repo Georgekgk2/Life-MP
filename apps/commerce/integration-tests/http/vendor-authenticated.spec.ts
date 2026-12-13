@@ -162,10 +162,26 @@ medusaIntegrationTestRunner({
           state: "submitted",
         });
 
-        const deleteResponse = await api.delete(
-          `/vendor/marketplace/listings/${created.id}`,
-          { headers: authHeaders(vendorAToken) },
-        );
+        const expectedUpdatedAt = new Date(
+          submittedResponse.data.listing.updated_at,
+        ).toISOString();
+        const listingUrl = "/vendor/marketplace/listings/" + created.id;
+        const staleResponse = await api
+          .delete(listingUrl, {
+            data: {
+              expected_updated_at: new Date(
+                new Date(expectedUpdatedAt).getTime() - 1000,
+              ).toISOString(),
+            },
+            headers: authHeaders(vendorAToken),
+          })
+          .catch((err: unknown) => (err as ErrorWithResponse).response);
+        expect(staleResponse.status).toBe(409);
+
+        const deleteResponse = await api.delete(listingUrl, {
+          data: { expected_updated_at: expectedUpdatedAt },
+          headers: authHeaders(vendorAToken),
+        });
         expect(deleteResponse.status).toBe(200);
         expect(deleteResponse.data).toEqual({ deleted: true, id: created.id });
       });

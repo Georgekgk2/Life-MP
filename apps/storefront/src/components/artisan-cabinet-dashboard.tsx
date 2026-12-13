@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ArtisanListingCard, canEdit } from "@/components/artisan-listing-card";
+import cabinetStyles from "@/components/artisan-cabinet-v3.module.css";
 import {
   ContactEditor,
   WorkshopContacts,
@@ -37,7 +38,9 @@ import {
   getArtisanProfile,
   logoutArtisan,
   replaceListing,
+  restorePublishedArtisanListing,
   submitArtisanListing,
+  withdrawArtisanListing,
   updateArtisanListing,
   updateArtisanProfile,
   uploadListingPhoto as uploadArtisanListingMedia,
@@ -72,7 +75,6 @@ import {
   isArtisanCategorySlug,
   MAX_ARTISAN_PRICE_VARIANTS,
   type ArtisanListingMedia,
-  type ArtisanListingState,
   type ArtisanMediaUpload,
 } from "@/schema/artisan-cabinet";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
@@ -178,11 +180,14 @@ function getListingForm(listing: VendorListing): ListingFormState {
     description: listing.description,
     priceUah: listing.price_uah === null ? "" : String(listing.price_uah),
     priceVariants:
-      listing.price_variants?.map(({ label, price_uah, description }) => ({
-        label,
-        priceUah: String(price_uah),
-        description: description ?? "",
-      })) ?? [],
+      listing.price_variants?.map(
+        ({ label, price_uah, free, description }) => ({
+          label,
+          priceUah: String(price_uah),
+          free: free ?? price_uah === 0,
+          description: description ?? "",
+        }),
+      ) ?? [],
     serviceParticipation: listing.service_participation ?? [],
     minParticipants: String(listing.min_participants ?? ""),
     maxParticipants: String(listing.max_participants ?? ""),
@@ -230,16 +235,21 @@ const FILTERS: { value: CabinetFilter; label: string }[] = [
 ];
 
 function matchesFilter(
-  state: ArtisanListingState,
+  listing: Pick<VendorListing, "state" | "published_version">,
   filter: CabinetFilter,
 ): boolean {
   if (filter === "all") return true;
-  if (filter === "draft") return state === "draft";
+  if (filter === "draft") return listing.state === "draft";
   if (filter === "review") {
-    return state === "submitted" || state === "under_review";
+    return listing.state === "submitted" || listing.state === "under_review";
   }
-  if (filter === "changes_requested") return state === "changes_requested";
-  return state === "approved" || state === "published";
+  if (filter === "changes_requested")
+    return listing.state === "changes_requested";
+  return (
+    listing.state === "approved" ||
+    listing.state === "published" ||
+    !!listing.published_version
+  );
 }
 
 export function ArtisanCabinetDashboard() {
@@ -309,6 +319,7 @@ export function ArtisanCabinetDashboard() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const pendingModerationVariantFocusRef = useRef<number | null>(null);
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const editorHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -330,21 +341,25 @@ export function ArtisanCabinetDashboard() {
   useEffect(() => {
     setAiDataConsent(false);
   }, [editor?.kind, editor?.kind === "edit" ? editor.listingId : undefined]);
-  const variantPrices = listingForm.priceVariants.map(({ priceUah }) =>
-    Number(priceUah),
+  const variantPrices = listingForm.priceVariants.map(({ priceUah, free }) =>
+    free ? 0 : Number(priceUah),
   );
   const startingPrice =
     hasVariants &&
     variantPrices.every(
-      (price) => Number.isInteger(price) && price >= 1 && price <= 100_000,
+      (price) => Number.isInteger(price) && price >= 0 && price <= 100_000,
     )
       ? Math.min(...variantPrices)
       : null;
+  const hasFreeAndPaidVariants =
+    variantPrices.includes(0) && variantPrices.some((price) => price > 0);
   const draftPhotoLimit = Math.min(5, mediaUpload.max_files);
   const editedListing =
     editor?.kind === "edit"
       ? listings.find((listing) => listing.id === editor.listingId)
       : undefined;
+  const isEditingPublishedVersion =
+    isEditingApproved || !!editedListing?.published_version;
   const editedListingPhotos = editedListing?.media ?? [];
   const confirmingPhotoIndex = editedListingPhotos.findIndex(
     (photo) => photo.id === confirmingPhotoId,
@@ -402,6 +417,18 @@ export function ArtisanCabinetDashboard() {
 
   useEffect(() => {
     if (editorKind) {
+      const variantIndex = pendingModerationVariantFocusRef.current;
+      if (variantIndex !== null) {
+        pendingModerationVariantFocusRef.current = null;
+        window.requestAnimationFrame(() => {
+          const target = document.getElementById(
+            `artisan-listing-variant-${variantIndex}-label`,
+          );
+          target?.focus();
+          target?.scrollIntoView({ block: "center" });
+        });
+        return;
+      }
       if (window.matchMedia("(max-width: 47.99rem)").matches) {
         editorHeadingRef.current?.focus({ preventScroll: true });
         editorHeadingRef.current?.scrollIntoView({ block: "start" });
@@ -415,7 +442,7 @@ export function ArtisanCabinetDashboard() {
     if (trigger) {
       (trigger.isConnected ? trigger : createButtonRef.current)?.focus();
     }
-  }, [editorKind]);
+  }, [editorKind, editor?.kind === "edit" ? editor.listingId : undefined]);
 
   useEffect(() => {
     if (
@@ -437,7 +464,7 @@ export function ArtisanCabinetDashboard() {
   }, []);
 
   const visibleListings = listings.filter((listing) =>
-    matchesFilter(listing.state, filter),
+    matchesFilter(listing, filter),
   );
 
   function openProfileEditor() {
@@ -552,6 +579,41 @@ export function ArtisanCabinetDashboard() {
     });
   }
 
+  function focusVariantLabel(index: number) {
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById(`artisan-listing-variant-${index}-label`)
+        ?.focus();
+    });
+  }
+
+  function moveVariant(index: number, offset: -1 | 1) {
+    const target = index + offset;
+    if (target < 0 || target >= listingForm.priceVariants.length) return;
+    const next = [...listingForm.priceVariants];
+    const current = next[index];
+    const adjacent = next[target];
+    if (!current || !adjacent) return;
+    next[index] = adjacent;
+    next[target] = current;
+    updateListingField("priceVariants", next);
+    focusVariantLabel(target);
+  }
+
+  function removeVariant(index: number) {
+    const next = listingForm.priceVariants.filter(
+      (_, currentIndex) => currentIndex !== index,
+    );
+    updateListingField("priceVariants", next);
+    if (next.length === 0) {
+      window.requestAnimationFrame(() =>
+        document.getElementById("artisan-listing-add-variant")?.focus(),
+      );
+    } else {
+      focusVariantLabel(Math.min(index, next.length - 1));
+    }
+  }
+
   function openCreateEditor(event: MouseEvent<HTMLButtonElement>) {
     editorTriggerRef.current = event.currentTarget;
     const draft = vendorId ? loadListingDraft(vendorId) : null;
@@ -588,6 +650,21 @@ export function ArtisanCabinetDashboard() {
   ) {
     if (!canEdit(listing.state)) return;
     editorTriggerRef.current = event.currentTarget;
+    setEditor({ kind: "edit", listingId: listing.id });
+    setListingForm(getListingForm(listing));
+    setListingErrors({});
+    setListingSubmitError(null);
+    setDraftPhotoNotice(null);
+    setConfirmingPhotoId(null);
+    setDeletingPhotoId(null);
+    setActionError(null);
+    setStatusMessage(null);
+  }
+
+  function openModerationVariantEditor(listing: VendorListing, index: number) {
+    if (!canEdit(listing.state)) return;
+    pendingModerationVariantFocusRef.current = index;
+    editorTriggerRef.current = null;
     setEditor({ kind: "edit", listingId: listing.id });
     setListingForm(getListingForm(listing));
     setListingErrors({});
@@ -805,9 +882,10 @@ export function ArtisanCabinetDashboard() {
       description: listingForm.description,
       priceUah: hasVariants ? undefined : optionalNumber(listingForm.priceUah),
       priceVariants: listingForm.priceVariants.map(
-        ({ label, priceUah, description }) => ({
+        ({ label, priceUah, free, description }) => ({
           label,
-          priceUah: Number(priceUah),
+          priceUah: free ? 0 : Number(priceUah),
+          free,
           description: description?.trim() ? description.trim() : undefined,
         }),
       ),
@@ -851,6 +929,9 @@ export function ArtisanCabinetDashboard() {
 
     try {
       if (editor.kind === "edit") {
+        const keepsPublishedVersion = !!listings.find(
+          (item) => item.id === editor.listingId,
+        )?.published_version;
         const isApprovedBeforeEdit =
           listings.find((item) => item.id === editor.listingId)?.state ===
           "approved";
@@ -882,7 +963,10 @@ export function ArtisanCabinetDashboard() {
           }
         }
 
-        if (isApprovedBeforeEdit && submitIntent === "submit") {
+        if (
+          (keepsPublishedVersion || isApprovedBeforeEdit) &&
+          submitIntent === "submit"
+        ) {
           try {
             const submitted = await submitArtisanListing(editor.listingId);
             setListings((current) => replaceListing(current, submitted));
@@ -901,8 +985,8 @@ export function ArtisanCabinetDashboard() {
           }
         } else {
           setStatusMessage(
-            isApprovedBeforeEdit
-              ? "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією."
+            keepsPublishedVersion || isApprovedBeforeEdit
+              ? "Чернетку оновлено. Опублікована версія залишиться на вітрині до схвалення змін."
               : "Зміни у чернетці збережено.",
           );
         }
@@ -1030,13 +1114,63 @@ export function ArtisanCabinetDashboard() {
     }
   }
 
+  async function handleRestorePublished(listing: VendorListing) {
+    setActionError(null);
+    setStatusMessage(null);
+    setSubmittingId(listing.id);
+
+    try {
+      const updated = await restorePublishedArtisanListing(listing);
+      setListings((current) => replaceListing(current, updated));
+      setOpenPhotosId((current) => (current === listing.id ? null : current));
+      setStatusMessage(`Опубліковану версію «${listing.title}» відновлено.`);
+    } catch (error) {
+      if (
+        error instanceof ArtisanApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        setViewState("unauthenticated");
+      } else if (error instanceof ArtisanApiError) {
+        setActionError(error.message);
+      } else {
+        setActionError("Не вдалося відновити опубліковану версію.");
+      }
+    } finally {
+      setSubmittingId(null);
+    }
+  }
+
+  async function handleWithdrawListing(listing: VendorListing) {
+    setActionError(null);
+    setStatusMessage(null);
+    setSubmittingId(listing.id);
+    try {
+      const updated = await withdrawArtisanListing(listing);
+      setListings((current) => replaceListing(current, updated));
+      setStatusMessage(`«${listing.title}» повернуто в чернетки.`);
+    } catch (error) {
+      if (
+        error instanceof ArtisanApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        setViewState("unauthenticated");
+      } else if (error instanceof ArtisanApiError) {
+        setActionError(error.message);
+      } else {
+        setActionError("Не вдалося відкликати позицію з модерації.");
+      }
+    } finally {
+      setSubmittingId(null);
+    }
+  }
+
   async function handleDeleteListing(listing: VendorListing) {
     setActionError(null);
     setStatusMessage(null);
     setDeletingId(listing.id);
 
     try {
-      await deleteArtisanListing(listing.id);
+      await deleteArtisanListing(listing);
       setListings((current) =>
         current.filter((item) => item.id !== listing.id),
       );
@@ -1191,7 +1325,7 @@ export function ArtisanCabinetDashboard() {
 
   return (
     <section className="page-section page-section--spacious">
-      <div className="page-shell artisan-cabinet">
+      <div className={`page-shell artisan-cabinet ${cabinetStyles["cabinet"]}`}>
         <header className="artisan-cabinet__header">
           <div className="artisan-cabinet__intro">
             <p className="artisan-cabinet__eyebrow">Кабінет майстра</p>
@@ -1229,9 +1363,89 @@ export function ArtisanCabinetDashboard() {
           </div>
         ) : null}
 
+        <nav
+          className={cabinetStyles["mobileNav"]}
+          aria-label="Розділи кабінету"
+        >
+          <a href="#artisan-cabinet-overview">Огляд</a>
+          <a href="#artisan-listings-heading">Позиції</a>
+          <a href="#artisan-profile-heading">Профіль</a>
+        </nav>
+
+        <section
+          id="artisan-cabinet-overview"
+          className={cabinetStyles["overview"]}
+          aria-labelledby="artisan-cabinet-overview-heading"
+        >
+          <div className={cabinetStyles["overviewHeading"]}>
+            <div>
+              <p className="artisan-cabinet__eyebrow">Ваш простір</p>
+              <h2 id="artisan-cabinet-overview-heading">Огляд майстерні</h2>
+            </div>
+            <p>Статуси позицій та наступні кроки в одному місці.</p>
+          </div>
+          <div className={cabinetStyles["metrics"]}>
+            <a
+              href="#artisan-listings-heading"
+              className={cabinetStyles["metric"]}
+            >
+              <span>На вітрині</span>
+              <strong>
+                {
+                  listings.filter((listing) =>
+                    matchesFilter(listing, "approved"),
+                  ).length
+                }
+              </strong>
+              <small>Схвалені позиції, включно з чернетками оновлення</small>
+            </a>
+            <a
+              href="#artisan-listings-heading"
+              className={cabinetStyles["metric"]}
+            >
+              <span>На перевірці</span>
+              <strong>
+                {
+                  listings.filter((listing) => matchesFilter(listing, "review"))
+                    .length
+                }
+              </strong>
+              <small>Модерація або подання очікує розгляду</small>
+            </a>
+            <a
+              href="#artisan-listings-heading"
+              className={cabinetStyles["metric"]}
+            >
+              <span>Потрібні зміни</span>
+              <strong>
+                {
+                  listings.filter((listing) =>
+                    matchesFilter(listing, "changes_requested"),
+                  ).length
+                }
+              </strong>
+              <small>Перегляньте коментар модератора</small>
+            </a>
+            <a
+              href="#artisan-listings-heading"
+              className={cabinetStyles["metric"]}
+            >
+              <span>Звернення</span>
+              <strong>
+                {listings.reduce(
+                  (total, listing) => total + (listing.inquiry_count ?? 0),
+                  0,
+                )}
+              </strong>
+              <small>Усього до позицій · контакти тут не зберігаються</small>
+            </a>
+          </div>
+        </section>
+
         {/* Workshop Profile Card */}
         <section
           className="artisan-cabinet__profile-card"
+          id="artisan-profile-section"
           aria-labelledby="artisan-profile-heading"
         >
           <div className="artisan-cabinet__profile-top">
@@ -1471,7 +1685,7 @@ export function ArtisanCabinetDashboard() {
           >
             {FILTERS.map((option) => {
               const count = listings.filter((listing) =>
-                matchesFilter(listing.state, option.value),
+                matchesFilter(listing, option.value),
               ).length;
 
               return (
@@ -1539,6 +1753,9 @@ export function ArtisanCabinetDashboard() {
                       onEdit={openEditEditor}
                       onDuplicate={duplicateListing}
                       onSubmit={handleSubmitForModeration}
+                      onWithdraw={handleWithdrawListing}
+                      onRestorePublished={handleRestorePublished}
+                      onJumpToVariant={openModerationVariantEditor}
                       onDelete={handleDeleteListing}
                       onTogglePhotos={togglePhotos}
                       onPhotoAdded={(listingId, photo) =>
@@ -1569,7 +1786,7 @@ export function ArtisanCabinetDashboard() {
               <div>
                 <p className="artisan-cabinet__eyebrow">
                   {editor.kind === "edit" || editor.savedDraft
-                    ? isEditingApproved
+                    ? isEditingPublishedVersion
                       ? "Редагування схваленої позиції"
                       : "Редагування чернетки"
                     : "Нова позиція"}
@@ -1603,11 +1820,12 @@ export function ArtisanCabinetDashboard() {
               </button>
             ) : null}
 
-            {isEditingApproved ? (
+            {isEditingPublishedVersion ? (
               <div className="notice notice--warning" role="status">
                 <p>
-                  Після збереження змін схвалена позиція перейде в чернетку для
-                  повторної перевірки модерацією.
+                  Опублікована версія й її фото залишаються на вітрині, поки ви
+                  готуєте зміни. Надішліть редакцію на перевірку, коли будете
+                  готові замінити її.
                 </p>
               </div>
             ) : null}
@@ -1636,7 +1854,11 @@ export function ArtisanCabinetDashboard() {
                     "priceVariants",
                     listingForm.priceVariants.map((variant, currentIndex) =>
                       currentIndex === index
-                        ? { ...variant, [key]: value }
+                        ? {
+                            ...variant,
+                            [key]: value,
+                            ...(key === "priceUah" ? { free: false } : {}),
+                          }
                         : variant,
                     ),
                   );
@@ -2201,7 +2423,12 @@ export function ArtisanCabinetDashboard() {
                           setAssistantFocus(`priceVariants.${nextIndex}.label`);
                           updateListingField("priceVariants", [
                             ...listingForm.priceVariants,
-                            { label: "", priceUah: "", description: "" },
+                            {
+                              label: "",
+                              priceUah: "",
+                              free: false,
+                              description: "",
+                            },
                           ]);
                         })()
                       }
@@ -2240,13 +2467,16 @@ export function ArtisanCabinetDashboard() {
                               type={isPrice ? "number" : "text"}
                               {...(isPrice
                                 ? {
-                                    min: 1,
+                                    min: variant.free ? 0 : 1,
                                     max: 100_000,
                                     step: 1,
                                     inputMode: "numeric",
                                   }
                                 : { maxLength: 60 })}
-                              value={variant[field]}
+                              value={
+                                isPrice && variant.free ? "0" : variant[field]
+                              }
+                              disabled={isPrice && variant.free}
                               onChange={(event) => {
                                 setAssistantFocus(
                                   `priceVariants.${index}.${field}`,
@@ -2259,6 +2489,9 @@ export function ArtisanCabinetDashboard() {
                                         ? {
                                             ...row,
                                             [field]: event.target.value,
+                                            ...(field === "priceUah"
+                                              ? { free: false }
+                                              : {}),
                                           }
                                         : row,
                                   ),
@@ -2280,6 +2513,32 @@ export function ArtisanCabinetDashboard() {
                           </div>
                         );
                       })}
+                      <label className="artisan-variant-free">
+                        <input
+                          type="checkbox"
+                          checked={variant.free}
+                          aria-label={`Варіант ${index + 1} безкоштовний`}
+                          onChange={(event) =>
+                            updateListingField(
+                              "priceVariants",
+                              listingForm.priceVariants.map((row, rowIndex) =>
+                                rowIndex === index
+                                  ? {
+                                      ...row,
+                                      free: event.target.checked,
+                                      priceUah: event.target.checked
+                                        ? "0"
+                                        : row.priceUah === "0"
+                                          ? ""
+                                          : row.priceUah,
+                                    }
+                                  : row,
+                              ),
+                            )
+                          }
+                        />
+                        <span>Безкоштовно</span>
+                      </label>
                       <div className="artisan-variants__description">
                         <label
                           htmlFor={`artisan-listing-variant-${index}-description`}
@@ -2334,21 +2593,39 @@ export function ArtisanCabinetDashboard() {
                           </p>
                         ) : null}
                       </div>
-                      <button
-                        type="button"
-                        className="button button--secondary button--sm"
-                        aria-label={`Прибрати варіант ${index + 1}`}
-                        onClick={() =>
-                          updateListingField(
-                            "priceVariants",
-                            listingForm.priceVariants.filter(
-                              (_, rowIndex) => rowIndex !== index,
-                            ),
-                          )
-                        }
+                      <div
+                        className="artisan-variants__actions"
+                        aria-label={`Порядок варіанта ${index + 1}`}
                       >
-                        ×
-                      </button>
+                        <button
+                          type="button"
+                          className="button button--secondary button--sm"
+                          aria-label={`Перемістити варіант ${index + 1} угору`}
+                          disabled={index === 0}
+                          onClick={() => moveVariant(index, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary button--sm"
+                          aria-label={`Перемістити варіант ${index + 1} униз`}
+                          disabled={
+                            index === listingForm.priceVariants.length - 1
+                          }
+                          onClick={() => moveVariant(index, 1)}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary button--sm"
+                          aria-label={`Прибрати варіант ${index + 1}`}
+                          onClick={() => removeVariant(index)}
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   ))}
                   {listingErrors.priceVariants ? (
@@ -2360,7 +2637,7 @@ export function ArtisanCabinetDashboard() {
                     <p className="artisan-cabinet__hint" aria-live="polite">
                       {startingPrice === null
                         ? "Стартова ціна з’явиться після заповнення цін варіантів."
-                        : `Стартова ціна: від ${formatHryvnia(startingPrice)}`}
+                        : `Стартова ціна: ${startingPrice === 0 && !hasFreeAndPaidVariants ? "Безкоштовно" : `від ${formatHryvnia(startingPrice)}`}`}
                     </p>
                   ) : null}
                   {listingForm.priceVariants.some(({ description }) =>
@@ -2640,11 +2917,11 @@ export function ArtisanCabinetDashboard() {
                 >
                   {isSavingListing
                     ? "Зберігаємо..."
-                    : isEditingApproved || editor.kind === "create"
+                    : isEditingPublishedVersion || editor.kind === "create"
                       ? "Зберегти і надіслати на модерацію"
                       : "Зберегти зміни"}
                 </button>
-                {editor.kind === "create" || isEditingApproved ? (
+                {editor.kind === "create" || isEditingPublishedVersion ? (
                   <button
                     type="submit"
                     className="button button--secondary"

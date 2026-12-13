@@ -2,11 +2,13 @@ import { z } from "zod";
 import { isPublicContacts, type PublicContacts } from "@life/types";
 import type { MarketplaceServiceType } from "../../types/service-types.js";
 import { presentListings } from "./listing-presenter.js";
+import { normalizePublicPriceVariants } from "./price-variants.js";
+import {
+  createApprovedListingSnapshot,
+  parseApprovedListingSnapshot,
+} from "./listing-version.js";
 
 type Row = Record<string, unknown>;
-
-// ponytail: one page without pagination; add it before the catalog outgrows this.
-const SHOWCASE_LIMIT = 200;
 
 export type ShowcaseListing = {
   id: string;
@@ -37,14 +39,26 @@ export type ShowcaseListing = {
  * such fields yet, so food products stay out of the showcase.
  */
 function isShowable(listing: Row): boolean {
+  const snapshot = parseApprovedListingSnapshot(listing["approved_snapshot"]);
+  const categorySlug = snapshot
+    ? snapshot["category_slug"]
+    : listing["category_slug"];
+  const listingType = snapshot
+    ? snapshot["listing_type"]
+    : listing["listing_type"];
+  const state = String(listing["state"]);
+  const snapshotStates = [
+    "draft",
+    "changes_requested",
+    "submitted",
+    "under_review",
+  ];
   return (
-    listing["state"] === "approved" &&
+    (state === "approved" ||
+      (snapshot !== null && snapshotStates.includes(state))) &&
     listing["synthetic"] !== true &&
-    typeof listing["category_slug"] === "string" &&
-    !(
-      listing["category_slug"] === "yizha-i-smakolyky" &&
-      listing["listing_type"] !== "service"
-    )
+    typeof categorySlug === "string" &&
+    !(categorySlug === "yizha-i-smakolyky" && listingType !== "service")
   );
 }
 
@@ -56,19 +70,47 @@ export async function listShowcaseListings(
   service: MarketplaceServiceType,
   filter: { id?: string } = {},
 ): Promise<{ listing: ShowcaseListing; vendorId: string }[]> {
-  const rows = (
-    await service.listCatalogListings(
-      { ...filter, state: "approved" },
-      { order: { created_at: "DESC" }, take: SHOWCASE_LIMIT },
-    )
-  ).filter(isShowable);
+  const loadedRows = await service.listPublicShowcaseCatalogListings(filter);
+  const rows = loadedRows
+    .map((row) => {
+      if (row["state"] !== "approved") return row;
+      let media = row["current_approved_media"];
+      if (typeof media === "string") {
+        try {
+          media = JSON.parse(media) as unknown;
+        } catch {
+          media = [];
+        }
+      }
+      return {
+        ...row,
+        approved_snapshot: createApprovedListingSnapshot(
+          row,
+          Array.isArray(media) ? (media as Record<string, unknown>[]) : [],
+        ),
+      };
+    })
+    .filter(isShowable)
+    .map((row) => {
+      const snapshot = parseApprovedListingSnapshot(row["approved_snapshot"]);
+      return snapshot
+        ? {
+            ...row,
+            ...snapshot,
+            id: row["id"],
+            vendor_id: row["vendor_id"],
+            state: row["state"],
+            approved_snapshot: snapshot,
+          }
+        : row;
+    });
   if (rows.length === 0) return [];
 
   const vendorIds = [...new Set(rows.map((row) => row["vendor_id"] as string))];
   const [vendors, profiles, presented] = await Promise.all([
     service.listVendors({ id: vendorIds, status: "active" }),
     service.listVendorProfiles({ vendor_id: vendorIds }),
-    presentListings(rows, service),
+    presentListings(rows, service, { usePublishedSnapshot: true }),
   ]);
 
   return presented.flatMap((row) => {
@@ -87,7 +129,7 @@ export async function listShowcaseListings(
           listing_type: row["listing_type"] as string,
           category_slug: row["category_slug"] as string,
           price_uah: (row["price_uah"] as number | null) ?? null,
-          price_variants: row["price_variants"],
+          price_variants: normalizePublicPriceVariants(row["price_variants"]),
           service_formats: row["service_formats"],
           service_participation: row["service_participation"],
           min_participants: row["min_participants"],

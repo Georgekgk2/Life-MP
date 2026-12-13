@@ -1,21 +1,22 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MARKETPLACE_MODULE } from "../../../../../../modules/marketplace/constants.js";
+import { findShowcaseListing } from "../../../../../../modules/marketplace/showcase.js";
 import {
-  findShowcaseListing,
-  ShowcaseInquiryInput,
-} from "../../../../../../modules/marketplace/showcase.js";
+  checkShowcaseQuote,
+  ShowcaseInquiryWithQuoteInput,
+} from "../../../../../../modules/marketplace/showcase-inquiry-quote.js";
 import type { MarketplaceServiceType } from "../../../../../../types/service-types.js";
 import { sendListingInquiry } from "../../../../../../utils/artisan-email.js";
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const parsed = ShowcaseInquiryInput.safeParse(req.body);
+  const parsed = ShowcaseInquiryWithQuoteInput.safeParse(req.body);
   if (!parsed.success) {
     res
       .status(400)
       .json({ type: "invalid_data", message: "Некоректні дані запиту." });
     return;
   }
-  const { name, email, message, website } = parsed.data;
+  const { name, email, message, website, quote } = parsed.data;
   if (website) {
     // A bot filled the hidden field: pretend it worked and send nothing.
     res.status(202).json({ status: "sent" });
@@ -37,6 +38,19 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   }
 
   const { listing, vendorId } = found;
+  // The buyer must agree to the price the artisan publishes now.
+  const checked = checkShowcaseQuote(listing, quote);
+  if (!checked.ok) {
+    res.status(409).json({
+      type: "quote_changed",
+      current_quote: checked.currentQuote,
+      message: checked.currentQuote
+        ? "Ціна або варіант змінилися. Перевірте актуальну ціну й надішліть запит ще раз."
+        : "Обраний варіант більше недоступний. Оновіть сторінку й оберіть варіант ще раз.",
+    });
+    return;
+  }
+
   const outcome = await sendListingInquiry(req.scope, {
     listingId: listing.id,
     listingPath: `/catalog/${listing.category_slug}/${listing.id}`,
@@ -46,6 +60,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     name,
     email,
     message,
+    quote: checked.quote,
   });
   if (outcome !== "sent") {
     res.status(outcome === "unavailable" ? 503 : 502).json({

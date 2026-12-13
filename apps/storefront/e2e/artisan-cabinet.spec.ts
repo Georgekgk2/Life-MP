@@ -23,6 +23,21 @@ type MockListing = {
   price_unit: "per_person" | "per_session" | null;
   duration: string | null;
   media?: { id: string; position: number }[];
+  updated_at?: string;
+  published_version?: {
+    title: string;
+    description: string;
+    listing_type: "product" | "service";
+    category_slug: string | null;
+    price_uah: number | null;
+    duration: string | null;
+    media: {
+      id: string;
+      width: number | null;
+      height: number | null;
+      position: number;
+    }[];
+  } | null;
   state:
     | "draft"
     | "submitted"
@@ -262,6 +277,7 @@ function setupMockArtisanBackend(
         target.category_slug = body.category_slug ?? null;
         target.price_uah = Number(body.price_uah ?? target.price_uah);
         Object.assign(target, listingDetails(body));
+        target.updated_at = "2026-12-13T10:01:00.000Z";
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -272,6 +288,14 @@ function setupMockArtisanBackend(
       if (route.request().method() === "DELETE") {
         const url = route.request().url();
         const id = url.split("/").pop();
+        const expectedUpdatedAt = (
+          route.request().postDataJSON() as { expected_updated_at?: string }
+        ).expected_updated_at;
+        const target = listings.find((item) => item.id === id);
+        if (!target || expectedUpdatedAt !== target.updated_at) {
+          await route.fulfill({ status: 409, json: { code: "conflict" } });
+          return;
+        }
         listings = listings.filter((item) => item.id !== id);
         await route.fulfill({
           status: 200,
@@ -978,8 +1002,10 @@ test.describe("Real Artisan Cabinet E2E", () => {
 
     // Saving the edit uploads the queued photo.
     await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
-    await expect(page.getByRole("status")).toHaveText(
-      "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією.",
+    await expect(
+      page.getByRole("status").filter({ hasText: "Чернетку оновлено." }),
+    ).toHaveText(
+      "Чернетку оновлено. Опублікована версія залишиться на вітрині до схвалення змін.",
     );
     expect(uploadCount).toBe(1);
 
@@ -1361,6 +1387,16 @@ test.describe("Real Artisan Cabinet E2E", () => {
         price_unit: null,
         duration: null,
         state: "approved",
+        updated_at: "2026-12-13T10:00:00.000Z",
+        published_version: {
+          title: "Схвалений свічник",
+          description: "Керамічний свічник ручної роботи.",
+          listing_type: "product",
+          category_slug: "dim",
+          price_uah: 450,
+          duration: null,
+          media: [],
+        },
       },
     ]);
     await backend.registerRoutes();
@@ -1390,7 +1426,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await editBtn.click();
     await expect(
       page.getByText(
-        "Після збереження змін схвалена позиція перейде в чернетку для повторної перевірки модерацією.",
+        "Опублікована версія й її фото залишаються на вітрині, поки ви готуєте зміни. Надішліть редакцію на перевірку, коли будете готові замінити її.",
       ),
     ).toBeVisible();
     await expect(
@@ -1403,26 +1439,28 @@ test.describe("Real Artisan Cabinet E2E", () => {
     // 3. Save as draft
     await page.getByLabel(/Назва виробу/).fill("Схвалений свічник (оновлений)");
     await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
-    await expect(page.getByRole("status")).toHaveText(
-      "Зміни збережено. Позиція перейшла в чернетку для повторної перевірки модерацією.",
+    await expect(
+      page.getByRole("status").filter({ hasText: "Чернетку оновлено." }),
+    ).toHaveText(
+      "Чернетку оновлено. Опублікована версія залишиться на вітрині до схвалення змін.",
     );
     await expect(
       page.getByRole("heading", { name: "Схвалений свічник (оновлений)" }),
     ).toBeVisible();
 
-    // 4. Test 2-tap delete: Click «Видалити»
+    // 4. Test warning and 2-tap delete while the approved snapshot remains public.
     const delTrigger = page.getByRole("button", {
       name: "Видалити: Схвалений свічник (оновлений)",
     });
     await delTrigger.click();
-    await expect(page.getByText("Видалити цю позицію?")).toBeVisible();
+    await expect(page.getByText(/Позицію буде знято з вітрини/)).toBeVisible();
     const cancelDeleteBtn = page.getByRole("button", { name: "Скасувати" });
     await cancelDeleteBtn.click();
-    await expect(page.getByText("Видалити цю позицію?")).toHaveCount(0);
+    await expect(page.getByText(/Позицію буде знято з вітрини/)).toHaveCount(0);
 
     // 5. Confirm deletion
     await delTrigger.click();
-    await expect(page.getByText("Видалити цю позицію?")).toBeVisible();
+    await expect(page.getByText(/Позицію буде знято з вітрини/)).toBeVisible();
     await page
       .getByRole("button", {
         name: "Підтвердити видалення: Схвалений свічник (оновлений)",

@@ -1,5 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { MedusaError } from "@medusajs/framework/utils";
+import { z } from "zod";
 import { MARKETPLACE_MODULE } from "../../../../../modules/marketplace/constants";
 import {
   resolveVendorMembershipFromAuthContext,
@@ -12,6 +13,10 @@ import type {
   AuthenticatedReq,
   MarketplaceServiceType,
 } from "../../../../../types/service-types";
+
+const ArchiveListingInput = z.strictObject({
+  expected_updated_at: z.string().datetime({ offset: true }),
+});
 
 export {
   resolveVendorListingUpdate,
@@ -122,6 +127,13 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
     listingId,
     req.scope,
   );
+  const parsed = ArchiveListingInput.safeParse(req.body);
+  if (!parsed.success) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Очікується актуальна версія позиції для архівації.",
+    );
+  }
 
   const marketplaceService = req.scope.resolve(
     MARKETPLACE_MODULE,
@@ -138,8 +150,7 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
   await marketplaceService.archiveVendorCatalogListing({
     listingId: listing.id,
     vendorId: membership.vendor_id,
-    expectedUpdatedAt:
-      updatedAt instanceof Date ? updatedAt.toISOString() : String(updatedAt),
+    expectedUpdatedAt: parsed.data.expected_updated_at,
     actorId:
       reqWithAuth.auth_context?.actor_id ||
       reqWithAuth.auth_context?.auth_identity_id ||

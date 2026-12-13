@@ -83,6 +83,49 @@ test.describe("public showcase", () => {
     expect(overflow).toBe(false);
   });
 
+  test("filters listing types and matches multiword inflected searches", async ({
+    page,
+  }) => {
+    await page.goto("/catalog");
+    await page.getByLabel("Пошук у каталозі").fill("глиняною чашкою");
+    await page.getByRole("button", { name: "Знайти" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Глиняна чашка" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("main article:not([data-demo-product])"),
+    ).toHaveCount(1);
+
+    await page.getByRole("link", { name: "Послуги" }).click();
+    await expect(page).toHaveURL(/type=service/);
+    await expect(
+      page.getByRole("heading", { name: "За цим запитом позицій не знайдено" }),
+    ).toBeVisible();
+    await page.getByLabel("Пошук у каталозі").fill("");
+    await page.getByRole("button", { name: "Знайти" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Масаж спини" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("main article:not([data-demo-product])"),
+    ).toHaveCount(1);
+  });
+
+  test("saves real approved listings in the local saved list", async ({
+    page,
+  }) => {
+    await page.goto("/catalog");
+    await page
+      .getByRole("button", { name: "Зберегти позицію: Глиняна чашка" })
+      .click();
+    await page.getByRole("link", { name: "Збережене: 1" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Глиняна чашка" }),
+    ).toBeVisible();
+    await expect(page.getByText("Майстер ЛАЙФ")).toBeVisible();
+    await expect(page.getByText("350 ₴")).toBeVisible();
+  });
+
   test("home and artisan pages list the same artisans", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Демонстраційний режим")).toHaveCount(0);
@@ -128,12 +171,13 @@ test.describe("public showcase", () => {
     await expect(photo).not.toHaveJSProperty("naturalWidth", 0);
 
     const send = page.getByRole("button", { name: "Надіслати запит" });
+    await page.getByRole("radio").first().check();
     await page.getByLabel("Ваше ім’я").fill("Ліміт");
     await page
       .getByLabel("Електронна пошта для відповіді")
       .fill("buyer@example.ua");
     await page
-      .getByRole("textbox", { name: "Повідомлення" })
+      .getByRole("textbox", { name: "Повідомлення майстру" })
       .fill("Чи є дві чашки?");
     await send.click();
     // The consent box is required, so nothing has been sent yet.
@@ -146,6 +190,126 @@ test.describe("public showcase", () => {
     await page.getByLabel("Ваше ім’я").fill("Оксана");
     await send.click();
     await expect(page.getByText("Запит надіслано")).toBeVisible();
+  });
+
+  test("requires confirmation for a changed quote and preserves the inquiry on retry", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await page.getByRole("radio").nth(1).check();
+    await page.getByLabel("Ваше ім’я").fill("Зміна");
+    await page
+      .getByLabel("Електронна пошта для відповіді")
+      .fill("buyer@example.ua");
+    await page
+      .getByRole("textbox", { name: "Повідомлення майстру" })
+      .fill("Чи є чашка потрібного розміру?");
+    await page.getByRole("checkbox").check();
+    const send = page.getByRole("button", { name: "Надіслати запит" });
+    await send.click();
+
+    await expect(
+      page.getByText("Варіант або ціна змінилися", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Ваше ім’я")).toHaveValue("Зміна");
+    await expect(
+      page.getByRole("textbox", { name: "Повідомлення майстру" }),
+    ).toHaveValue("Чи є чашка потрібного розміру?");
+    await expect(page.getByText(/Тепер доступно: 400 мл/)).toBeVisible();
+    await expect(page.getByText(/Актуальна ціна: 500/)).toBeVisible();
+    await expect(send).toBeDisabled();
+
+    await page
+      .getByRole("button", { name: "Підтвердити новий варіант і ціну" })
+      .click();
+    await expect(page.getByText(/У запиті буде зафіксовано 500/)).toBeVisible();
+    await send.click();
+    await expect(page.getByText("Не вдалося надіслати запит")).toBeVisible();
+    await expect(page.getByLabel("Ваше ім’я")).toHaveValue("Зміна");
+    await expect(
+      page.getByRole("textbox", { name: "Повідомлення майстру" }),
+    ).toHaveValue("Чи є чашка потрібного розміру?");
+    await expect(page.getByText(/У запиті буде зафіксовано 500/)).toBeVisible();
+
+    await page.getByLabel("Ваше ім’я").fill("Ліміт");
+    await send.click();
+    await expect(page.getByText("Забагато запитів")).toBeVisible();
+    await expect(page.getByText(/У запиті буде зафіксовано 500/)).toBeVisible();
+    await expect(page.getByRole("radio").nth(1)).toBeChecked();
+  });
+
+  test("recovers when refreshing an unavailable variant returns the same catalog", async ({
+    page,
+  }) => {
+    let submissions = 0;
+    await page.route(
+      "**/showcase/api/listings/lst_cup/inquiry",
+      async (route) => {
+        submissions += 1;
+        await route.fulfill({
+          status: submissions === 1 ? 409 : 201,
+          contentType: "application/json",
+          body: JSON.stringify(
+            submissions === 1 ? { current_quote: null } : { ok: true },
+          ),
+        });
+      },
+    );
+
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await page.getByLabel("Ваше ім’я").fill("Збережена заявка");
+    await page
+      .getByLabel("Електронна пошта для відповіді")
+      .fill("buyer@example.ua");
+    await page
+      .getByRole("textbox", { name: "Повідомлення майстру" })
+      .fill("Залиште моє повідомлення після оновлення каталогу.");
+    await page.getByRole("checkbox").check();
+    const send = page.getByRole("button", { name: "Надіслати запит" });
+    await send.click();
+    await page
+      .getByRole("button", { name: "Оновити список варіантів" })
+      .click();
+
+    await expect(
+      page.getByText(/Не вдалося оновити список варіантів/),
+    ).toBeVisible();
+    await expect(page.getByLabel("Ваше ім’я")).toHaveValue("Збережена заявка");
+    await expect(
+      page.getByRole("textbox", { name: "Повідомлення майстру" }),
+    ).toHaveValue("Залиште моє повідомлення після оновлення каталогу.");
+    await expect(page.getByRole("radio").first()).not.toBeChecked();
+
+    await page.getByRole("radio").first().check();
+    await send.click();
+    await expect(page.getByText("Запит надіслано")).toBeVisible();
+  });
+
+  test("maps a reordered variant by label and preserves the confirmed quote", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await page.getByRole("radio").first().check();
+    await page.getByLabel("Ваше ім’я").fill("Перестановка");
+    await page
+      .getByLabel("Електронна пошта для відповіді")
+      .fill("buyer@example.ua");
+    await page
+      .getByRole("textbox", { name: "Повідомлення майстру" })
+      .fill("Чи є чашка потрібного розміру?");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Надіслати запит" }).click();
+
+    await expect(page.getByText(/Тепер доступно: 250 мл/)).toBeVisible();
+    await expect(page.getByText(/Актуальна ціна: 500/)).toBeVisible();
+    await page
+      .getByRole("button", { name: "Підтвердити новий варіант і ціну" })
+      .click();
+    await expect(page.getByRole("radio").first()).toBeChecked();
+    await page.getByRole("button", { name: "Надіслати запит" }).click();
+    await expect(page.getByText("Не вдалося надіслати запит")).toBeVisible();
+    await expect(page.getByRole("radio").first()).toBeChecked();
+    await expect(page.getByText(/У запиті буде зафіксовано 500/)).toBeVisible();
   });
 
   test("wellness listing carries a health notice", async ({ page }) => {

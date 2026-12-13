@@ -32,9 +32,23 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const listings = await marketplaceService.listCatalogListings({
     vendor_id: membership.vendor_id,
   });
+  const inquiryCounts = await marketplaceService.getVendorListingInquiryCounts({
+    vendorId: membership.vendor_id,
+    listingIds: listings.map((listing) => String(listing["id"])),
+  });
+  const inquiryCountByListing = new Map(
+    inquiryCounts.map(({ listing_id, inquiry_count }) => [
+      listing_id,
+      inquiry_count,
+    ]),
+  );
+  const presentedListings = await presentListings(listings, marketplaceService);
 
   res.status(200).json({
-    listings: await presentListings(listings, marketplaceService),
+    listings: presentedListings.map((listing) => ({
+      ...listing,
+      inquiry_count: inquiryCountByListing.get(String(listing["id"])) ?? 0,
+    })),
     media_upload: getMediaUploadInfo(),
     ai_draft: {
       enabled: isGeminiDraftEnabled() || readOpenAiConfig().draftEnabled,

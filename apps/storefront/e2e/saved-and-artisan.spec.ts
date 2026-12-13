@@ -45,7 +45,7 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
     // 5. Navigate to /saved
     await savedLink.click({ force: true });
     await expect(page).toHaveURL("/saved");
-    await expect(page.locator("h1")).toContainText("Збережені товари");
+    await expect(page.locator("h1")).toContainText("Збережене");
 
     // 6. Verify saved product card is visible on /saved
     const savedCard = page.locator(".saved-product-card").first();
@@ -68,7 +68,7 @@ test.describe("Saved Wishlist & Artisan Application E2E", () => {
 
     // 8. Verify empty state appears
     await expect(
-      page.getByText("У вас поки немає збережених виробів"),
+      page.getByText("У вас поки немає збережених позицій"),
     ).toBeVisible();
     await expect(
       page.locator("a.site-header__saved-link .site-header__saved-badge"),

@@ -289,11 +289,13 @@ export function notifyStaffModerationWarning(
  * Sends a buyer inquiry to the artisan, with a copy to the team. Unlike the
  * other emails it is awaited, because the buyer must learn about a failure.
  * The idempotency key is derived from the content, so a double submit or a
- * retry does not produce a second email.
+ * retry does not produce a second email, while the same text about another
+ * variant or price does. Only its hash leaves this function.
  */
 export async function sendListingInquiry(
   container: ContainerScope,
-  input: Omit<InquiryEmailInput, "listingUrl"> & {
+  input: Omit<InquiryEmailInput, "listingUrl" | "quote"> & {
+    quote: InquiryEmailInput["quote"] & { variant_index: number | null };
     listingId: string;
     listingPath: string;
     vendorId: string;
@@ -306,7 +308,15 @@ export async function sendListingInquiry(
   const staffEmail = readStaffNotifyEmail();
   const key = createHash("sha256")
     .update(
-      JSON.stringify([input.listingId, input.name, input.email, input.message]),
+      JSON.stringify([
+        input.listingId,
+        input.name,
+        input.email,
+        input.message,
+        input.quote.variant_index,
+        input.quote.label,
+        input.quote.price_uah,
+      ]),
     )
     .digest("hex");
   const content = {

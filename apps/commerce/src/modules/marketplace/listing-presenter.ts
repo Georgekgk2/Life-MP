@@ -3,6 +3,11 @@ import {
   toPublicListingMedia,
   type PublicListingMedia,
 } from "./listing-media.js";
+import {
+  parseApprovedListingSnapshot,
+  publicApprovedListingSnapshot,
+} from "./listing-version.js";
+import { normalizePublicPriceVariants } from "./price-variants.js";
 
 export type PublicListingDecision = {
   to_state: string;
@@ -21,19 +26,7 @@ export type PresentedListing = Record<string, unknown> & {
  * explicit `description: null` so clients can rely on the shape.
  */
 function serializePriceVariants(value: unknown) {
-  if (!Array.isArray(value)) return value ?? null;
-  return value.map((variant) => {
-    if (!variant || typeof variant !== "object" || Array.isArray(variant)) {
-      return variant;
-    }
-    const record = variant as Record<string, unknown>;
-    const description = record["description"];
-    return {
-      ...record,
-      description:
-        typeof description === "string" ? description.trim() || null : null,
-    };
-  });
+  return normalizePublicPriceVariants(value);
 }
 
 export function serializeListingFields(listing: Record<string, unknown>) {
@@ -63,7 +56,10 @@ export async function presentListings(
     MarketplaceServiceType,
     "listListingMedias" | "listModerationDecisions"
   >,
-  options: { includeDecisionHistory?: boolean } = {},
+  options: {
+    includeDecisionHistory?: boolean;
+    usePublishedSnapshot?: boolean;
+  } = {},
 ): Promise<PresentedListing[]> {
   if (listings.length === 0) return [];
 
@@ -101,10 +97,23 @@ export async function presentListings(
   return listings.map((listing) => {
     const listingId = listing["id"] as string;
     const publicListing = { ...listing };
+    const snapshot = parseApprovedListingSnapshot(
+      publicListing["approved_snapshot"],
+    );
     delete publicListing["moderation_decisions"];
+    delete publicListing["approved_snapshot"];
+    publicListing["published_version"] = snapshot
+      ? publicApprovedListingSnapshot(snapshot)
+      : null;
+    const publishedMedia = snapshot?.media.map((row) =>
+      toPublicListingMedia(row),
+    );
     return {
       ...serializeListingFields(publicListing),
-      media: mediaByListing.get(listingId) ?? [],
+      media:
+        (options.usePublishedSnapshot ? publishedMedia : null) ??
+        mediaByListing.get(listingId) ??
+        [],
       latest_decision: decisionByListing.get(listingId) ?? null,
       ...(options.includeDecisionHistory
         ? {

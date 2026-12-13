@@ -57,12 +57,16 @@ export default async function CategoryPage({
   params,
   searchParams,
 }: CategoryPageProps & {
-  searchParams?: Promise<{ q?: string }>;
+  searchParams?: Promise<{ q?: string; type?: string }>;
 }) {
   const { category: categorySlug } = await params;
-  const { q = "" } = (await searchParams) ?? {};
+  const { q = "", type } = (await searchParams) ?? {};
+  const listingType =
+    type === "product" || type === "service" ? type : undefined;
   if (isShowcaseEnabled()) {
-    return <ShowcaseCatalog category={categorySlug} query={q} />;
+    return (
+      <ShowcaseCatalog category={categorySlug} query={q} type={listingType} />
+    );
   }
 
   const catalogResult = await getCatalogSnapshot();

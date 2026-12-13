@@ -7,6 +7,10 @@ import {
   listShowcaseListings,
   ShowcaseInquiryInput,
 } from "../src/modules/marketplace/showcase.js";
+import {
+  checkShowcaseQuote,
+  ShowcaseInquiryWithQuoteInput,
+} from "../src/modules/marketplace/showcase-inquiry-quote.js";
 import { renderInquiryEmail } from "../src/modules/resend-notification/templates.js";
 import type { MarketplaceServiceType } from "../src/types/service-types.js";
 
@@ -26,6 +30,7 @@ const listing = (overrides: Record<string, unknown> = {}) => ({
 function fakeService(rows: Record<string, unknown>[], vendors?: unknown[]) {
   return {
     listCatalogListings: vi.fn(async () => rows),
+    listPublicShowcaseCatalogListings: vi.fn(async () => rows),
     listVendors: vi.fn(
       async () => vendors ?? [{ id: "vnd_1", handle: "hlyna", name: "Глина" }],
     ),
@@ -103,10 +108,7 @@ describe("listShowcaseListings", () => {
     const service = fakeService([listing()]);
     const [found] = await listShowcaseListings(asService(service));
 
-    expect(service.listCatalogListings).toHaveBeenCalledWith(
-      { state: "approved" },
-      expect.objectContaining({ take: expect.any(Number) }),
-    );
+    expect(service.listPublicShowcaseCatalogListings).toHaveBeenCalledWith({});
     expect(service.listVendors).toHaveBeenCalledWith({
       id: ["vnd_1"],
       status: "active",
@@ -120,6 +122,121 @@ describe("listShowcaseListings", () => {
     expect(JSON.stringify(found?.listing)).not.toMatch(
       /vnd_1|secret-key|внутрішнє|latest_decision/,
     );
+  });
+
+  it("uses the approved listing and media snapshot while a draft is pending", async () => {
+    const service = fakeService([
+      listing({
+        state: "draft",
+        title: "Нова чернетка",
+        description: "Приватні зміни",
+        category_slug: "yizha-i-smakolyky",
+        listing_type: "product",
+        price_uah: 0,
+        approved_snapshot: {
+          title: "Опубліковане горнятко",
+          description: "Схвалений опис",
+          listing_type: "product",
+          category_slug: "podarunky",
+          price_uah: 300,
+          price_variants: [{ label: "Безкоштовно", price_uah: 0, free: true }],
+          media: [
+            {
+              id: "published-media",
+              storage_key: "secret-published-key",
+              mime_type: "image/webp",
+              width: 320,
+              height: 240,
+              size_bytes: 100,
+              position: 0,
+              created_at: "2026-12-12T00:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    ]);
+
+    const [result] = await listShowcaseListings(asService(service));
+
+    expect(result?.listing).toMatchObject({
+      title: "Опубліковане горнятко",
+      description: "Схвалений опис",
+      category_slug: "podarunky",
+      price_uah: 300,
+      price_variants: [
+        {
+          label: "Безкоштовно",
+          price_uah: 0,
+          free: true,
+          description: null,
+        },
+      ],
+      media: [{ id: "published-media", width: 320, height: 240 }],
+    });
+    expect(JSON.stringify(result?.listing)).not.toContain(
+      "secret-published-key",
+    );
+    expect(JSON.stringify(result?.listing)).not.toContain("Приватні зміни");
+  });
+
+  it("projects current approved data and media over a stale snapshot", async () => {
+    const service = fakeService([
+      listing({
+        title: "Актуальна назва",
+        description: "Актуальний опис",
+        price_uah: 450,
+        price_variants: [{ label: " Нова ціна ", price_uah: 450 }],
+        approved_snapshot: {
+          title: "Стара назва",
+          description: "Старий опис",
+          listing_type: "product",
+          category_slug: "podarunky",
+          price_uah: 250,
+          price_variants: [{ label: "Стара ціна", price_uah: 250 }],
+          media: [
+            {
+              id: "old-media",
+              storage_key: "old-private-key",
+              mime_type: "image/webp",
+              width: 20,
+              height: 20,
+              position: 0,
+            },
+          ],
+        },
+        current_approved_media: [
+          {
+            id: "current-media",
+            listing_id: "lst_1",
+            storage_key: "current-private-key",
+            mime_type: "image/webp",
+            width: 30,
+            height: 30,
+            size_bytes: 100,
+            position: 1,
+          },
+        ],
+      }),
+    ]);
+
+    const [result] = await listShowcaseListings(asService(service));
+
+    expect(result?.listing).toMatchObject({
+      title: "Актуальна назва",
+      description: "Актуальний опис",
+      price_uah: 450,
+      price_variants: [
+        {
+          label: "Нова ціна",
+          price_uah: 450,
+          free: false,
+          description: null,
+        },
+      ],
+      media: [{ id: "current-media", width: 30, height: 30 }],
+    });
+    expect(JSON.stringify(result)).not.toContain("private-key");
+    expect(JSON.stringify(result)).not.toContain("Стара");
   });
 
   it.each([
@@ -170,7 +287,14 @@ describe("listing inquiry", () => {
     email: "buyer@example.ua",
     message: "Чи можна замовити дві чашки?",
     accepted_privacy: true,
+    quote: { variant_index: null, label: null, price_uah: 500 },
   };
+  const variants = [
+    { label: "Мала", price_uah: 300, description: null },
+    { label: "Велика", price_uah: 0, description: null },
+  ];
+  const withVariants = (overrides: Record<string, unknown> = {}) =>
+    listing({ price_uah: null, price_variants: variants, ...overrides });
   const fetchMock = vi.fn();
 
   beforeEach(() => {
@@ -276,10 +400,238 @@ describe("listing inquiry", () => {
       name: "<b>Оксана</b>",
       email: body.email,
       message: "<script>alert(1)</script>",
+      quote: { label: "<i>Мала</i>", price_uah: 300 },
     });
-    expect(mail.html).not.toMatch(/<script>|<b>/);
+    expect(mail.html).not.toMatch(/<script>|<b>|<i>/);
     expect(ShowcaseInquiryInput.safeParse({ ...body, to: "x" }).success).toBe(
       false,
     );
+    expect(
+      ShowcaseInquiryWithQuoteInput.safeParse({ ...body, to: "x" }).success,
+    ).toBe(false);
+    expect(
+      ShowcaseInquiryWithQuoteInput.safeParse({
+        ...body,
+        quote: { ...body.quote, extra: 1 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires a well-formed quote", async () => {
+    const withoutQuote: Record<string, unknown> = { ...body };
+    delete withoutQuote["quote"];
+    for (const payload of [
+      withoutQuote,
+      { ...body, quote: null },
+      { ...body, quote: { variant_index: -1, label: null, price_uah: 1 } },
+      { ...body, quote: { variant_index: 0.5, label: "Мала", price_uah: 1 } },
+      { ...body, quote: { variant_index: null, label: null } },
+      { ...body, quote: { variant_index: null, label: null, price_uah: "5" } },
+    ]) {
+      const { res } = await submit(payload);
+      expect(res.status).toHaveBeenCalledWith(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the honeypot silent before any quote check", async () => {
+    const { res, service } = await submit(
+      {
+        ...body,
+        website: "https://spam.example",
+        quote: { variant_index: 7, label: "Немає", price_uah: 1 },
+      },
+      [withVariants()],
+    );
+    expect(res.status).toHaveBeenCalledWith(202);
+    expect(service.listPublicShowcaseCatalogListings).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("puts the server-confirmed variant and price into both emails", async () => {
+    const { res, mails } = await submit(
+      { ...body, quote: { variant_index: 0, label: "Мала", price_uah: 300 } },
+      [withVariants()],
+    );
+    expect(res.status).toHaveBeenCalledWith(202);
+    expect(mails).toHaveLength(2);
+    for (const mail of mails) {
+      expect(mail.text).toContain("Варіант: Мала");
+      expect(mail.text).toMatch(/Ціна на момент запиту: 300 грн/);
+    }
+  });
+
+  it("shows a zero price and a missing price explicitly", async () => {
+    const zero = await submit(
+      { ...body, quote: { variant_index: 1, label: "Велика", price_uah: 0 } },
+      [withVariants()],
+    );
+    expect(zero.res.status).toHaveBeenCalledWith(202);
+    expect(zero.mails[0].text).toContain("Ціна на момент запиту: 0 грн");
+
+    fetchMock.mockClear();
+    const none = await submit(
+      { ...body, quote: { variant_index: null, label: null, price_uah: null } },
+      [listing({ price_uah: null })],
+    );
+    expect(none.res.status).toHaveBeenCalledWith(202);
+    expect(none.mails[0].text).not.toContain("Варіант:");
+    expect(none.mails[0].text).toContain("Ціна на момент запиту: не вказана");
+  });
+
+  it("answers 409 with the current quote and sends nothing", async () => {
+    const cases: [unknown, Record<string, unknown>, unknown][] = [
+      // Listing price changed.
+      [
+        body.quote,
+        listing({ price_uah: 650 }),
+        { ...body.quote, price_uah: 650 },
+      ],
+      // Variant price changed.
+      [
+        { variant_index: 0, label: "Мала", price_uah: 250 },
+        withVariants(),
+        { variant_index: 0, label: "Мала", price_uah: 300 },
+      ],
+      // Variants were reordered.
+      [
+        { variant_index: 0, label: "Велика", price_uah: 0 },
+        withVariants(),
+        { variant_index: 1, label: "Велика", price_uah: 0 },
+      ],
+      // Variant removed.
+      [
+        { variant_index: 2, label: "Середня", price_uah: 400 },
+        withVariants(),
+        null,
+      ],
+      // All variants removed.
+      [{ variant_index: 0, label: "Мала", price_uah: 300 }, listing(), null],
+      // Variants added after the buyer opened the page.
+      [body.quote, withVariants(), null],
+    ];
+    for (const [quote, row, current] of cases) {
+      const { res, service } = await submit({ ...body, quote }, [row]);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({
+        type: "quote_changed",
+        current_quote: current,
+        message: expect.any(String),
+      });
+      expect(service.createAuditEvents).not.toHaveBeenCalled();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses a separate idempotency key per variant and price", async () => {
+    const send = (index: number, label: string, price: number) =>
+      submit(
+        { ...body, quote: { variant_index: index, label, price_uah: price } },
+        [withVariants()],
+      );
+    await send(0, "Мала", 300);
+    await send(0, "Мала", 300);
+    await send(1, "Велика", 0);
+    await submit(
+      { ...body, quote: { variant_index: 0, label: "Мала", price_uah: 350 } },
+      [withVariants({ price_variants: [{ ...variants[0], price_uah: 350 }] })],
+    );
+    const artisanKeys = fetchMock.mock.calls
+      .filter(
+        ([, init]) =>
+          JSON.parse(init.body as string).to[0] !== "team@example.ua",
+      )
+      .map(([, init]) => init.headers["Idempotency-Key"] as string);
+    expect(artisanKeys).toHaveLength(4);
+    expect(artisanKeys[1]).toBe(artisanKeys[0]);
+    expect(new Set([artisanKeys[0], artisanKeys[2], artisanKeys[3]]).size).toBe(
+      3,
+    );
+    for (const key of artisanKeys) {
+      expect(key).not.toMatch(/Мала|Велика|buyer|Оксана/);
+    }
+  });
+
+  it("keeps buyer data, texts and the quote out of the audit log and logs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      fetchMock.mockImplementationOnce(
+        async () => new Response("", { status: 500 }),
+      );
+      const quote = { variant_index: 0, label: "Мала", price_uah: 300 };
+      const { service } = await submit({ ...body, quote }, [withVariants()]);
+      const stored = JSON.stringify(service.createAuditEvents.mock.calls);
+      expect(service.createAuditEvents).toHaveBeenCalledTimes(1);
+      expect(stored).toContain('"payload":{}');
+      const logged = JSON.stringify([
+        warn.mock.calls,
+        log.mock.calls,
+        error.mock.calls,
+      ]);
+      for (const secret of [
+        body.name,
+        body.email,
+        body.message,
+        "Мала",
+        "artisan@example.ua",
+      ]) {
+        expect(stored).not.toContain(secret);
+        expect(logged).not.toContain(secret);
+      }
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+});
+
+describe("checkShowcaseQuote", () => {
+  it("treats a malformed variant array as unavailable without shifting indexes", () => {
+    const result = checkShowcaseQuote(
+      {
+        price_uah: null,
+        price_variants: [{ broken: true }, { label: "Мала", price_uah: 300 }],
+      },
+      { variant_index: 1, label: "Мала", price_uah: 300 },
+    );
+    expect(result).toEqual({ ok: false, currentQuote: null });
+  });
+
+  it("trims public labels and preserves a legacy zero-priced free option", () => {
+    const result = checkShowcaseQuote(
+      {
+        price_uah: 0,
+        price_variants: [
+          { label: " Безкоштовний пробник ", price_uah: 0 },
+          { label: " Платний набір ", price_uah: 500 },
+        ],
+      },
+      { variant_index: 0, label: "Безкоштовний пробник", price_uah: 0 },
+    );
+    expect(result).toEqual({
+      ok: true,
+      quote: {
+        variant_index: 0,
+        label: "Безкоштовний пробник",
+        price_uah: 0,
+      },
+    });
+  });
+
+  it("asks to choose again when a label is ambiguous", () => {
+    const result = checkShowcaseQuote(
+      {
+        price_uah: null,
+        price_variants: [
+          { label: "Мала", price_uah: 300 },
+          { label: "Мала", price_uah: 310 },
+        ],
+      },
+      { variant_index: 5, label: "Мала", price_uah: 300 },
+    );
+    expect(result).toEqual({ ok: false, currentQuote: null });
   });
 });

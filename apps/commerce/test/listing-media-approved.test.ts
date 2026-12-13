@@ -16,7 +16,18 @@ function buildService(state: string) {
     MarketplaceModuleService.prototype,
   ) as TestService;
   const transactionManager = {
-    execute: vi.fn().mockResolvedValue([{ state }]),
+    execute: vi.fn().mockResolvedValue([
+      {
+        id: listingId,
+        vendor_id: vendorId,
+        state,
+        title: "Горнятко",
+        description: "Керамічне горнятко",
+        listing_type: "product",
+        category_slug: "podarunky",
+        approved_snapshot: null,
+      },
+    ]),
   };
   const tx = { transactionManager };
   Object.assign(service, {
@@ -83,22 +94,25 @@ describe("approved listing photo changes return the listing to draft", () => {
       "detachListingMedia_",
       detachInput,
       tx,
-    )) as { storageKey: string };
+    )) as { storageKey: string | null };
 
-    expect(result).toEqual({ storageKey: "listings/photo.webp" });
+    expect(result).toEqual({ storageKey: null });
     expect(service["softDeleteListingMedias"]).toHaveBeenCalledWith(
       [mediaId],
       undefined,
       tx,
     );
-    expect(service["updateCatalogListings"]).toHaveBeenCalledTimes(1);
+    expect(service["updateCatalogListings"]).toHaveBeenCalledTimes(2);
     expect(service["updateCatalogListings"]).toHaveBeenCalledWith(
-      {
+      expect.objectContaining({
         id: listingId,
         state: "draft",
         submitted_at: null,
-        published_at: null,
-      },
+        approved_snapshot: expect.objectContaining({
+          title: "Горнятко",
+          media: [expect.objectContaining({ id: mediaId, position: 0 })],
+        }),
+      }),
       tx,
     );
     const audits = auditCalls(service);
@@ -131,13 +145,17 @@ describe("approved listing photo changes return the listing to draft", () => {
     await callProtected(service, "attachListingMedia_", attachInput, tx);
 
     expect(service["createListingMedias"]).toHaveBeenCalledTimes(1);
+    expect(service["updateCatalogListings"]).toHaveBeenCalledTimes(2);
     expect(service["updateCatalogListings"]).toHaveBeenCalledWith(
-      {
+      expect.objectContaining({
         id: listingId,
         state: "draft",
         submitted_at: null,
-        published_at: null,
-      },
+        approved_snapshot: expect.objectContaining({
+          title: "Горнятко",
+          media: [expect.objectContaining({ id: mediaId })],
+        }),
+      }),
       tx,
     );
     const audits = auditCalls(service);

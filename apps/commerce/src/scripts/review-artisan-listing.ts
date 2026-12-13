@@ -134,7 +134,6 @@ export default async function reviewArtisanListing({ container }: ExecArgs) {
   }
 
   const currentState = String(listing["state"] ?? "");
-  const vendorId = String(listing["vendor_id"] ?? "");
   const allowedTargets = OPERATOR_VALID_TRANSITIONS[currentState] ?? [];
 
   if (!allowedTargets.includes(rawTargetState)) {
@@ -144,30 +143,27 @@ export default async function reviewArtisanListing({ container }: ExecArgs) {
     );
   }
 
-  await marketplaceService.updateCatalogListings({
-    id: listingId,
-    state: rawTargetState,
-  });
+  const rawUpdatedAt = listing["updated_at"];
+  const updatedAtMs =
+    rawUpdatedAt instanceof Date
+      ? rawUpdatedAt.getTime()
+      : new Date(String(rawUpdatedAt ?? "")).getTime();
+  if (!Number.isFinite(updatedAtMs)) {
+    throw new MedusaError(
+      MedusaError.Types.CONFLICT,
+      "Listing updated_at is required for a safe moderation decision.",
+    );
+  }
+  const expectedUpdatedAt = new Date(updatedAtMs).toISOString();
 
-  await marketplaceService.createModerationDecisions({
-    listing_id: listingId,
-    reviewer_id: reviewerId,
-    from_state: currentState,
-    to_state: rawTargetState,
-    rationale,
-  });
-
-  await marketplaceService.createAuditEvents({
-    actor_id: reviewerId,
-    actor_type: "staff_user",
-    action: `operator_moderation_decision_${rawTargetState}`,
-    tenant_id: vendorId || null,
-    listing_id: listingId,
-    payload: {
-      from_state: currentState,
-      to_state: rawTargetState,
-      rationale,
-    },
+  await marketplaceService.decideCatalogListing({
+    listingId,
+    reviewerId,
+    reviewerRole: "compliance_reviewer",
+    targetState: rawTargetState,
+    rationale: rationale ?? undefined,
+    expectedState: currentState,
+    expectedUpdatedAt,
   });
 
   console.log(

@@ -47,6 +47,7 @@ medusaIntegrationTestRunner({
               email: "buyer@example.ua",
               message: "Чи є в наявності?",
               accepted_privacy: true,
+              quote: { variant_index: null, label: null, price_uah: 100 },
             })
             .catch((error: { response: { status: number } }) => error.response);
         expect((await inquiry(hidden["id"])).status).toBe(404);

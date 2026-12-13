@@ -17,6 +17,7 @@ import {
   formatListingServiceFormats,
   formatListingVariantDetails,
 } from "@/lib/artisan-listing-display";
+import { parseModerationRationale } from "@/lib/moderation-variant";
 import { getTeamListings, moderateTeamListing } from "@/lib/team-api";
 import { useTeamDecision, useTeamList } from "@/lib/team-hooks";
 import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
@@ -227,6 +228,11 @@ export function TeamListingsPanel({
                 }
               : undefined
           }
+          variants={
+            draft.target === "changes_requested"
+              ? (draft.item.price_variants ?? undefined)
+              : undefined
+          }
           onConfirm={(rationale) =>
             void decision.run(draft.item, draft.target, rationale)
           }
@@ -362,9 +368,7 @@ function ListingCard({
             {decided ? ` · ${decided}` : ""}
           </p>
           {listing.latest_decision.rationale ? (
-            <p className="team-card__text">
-              {listing.latest_decision.rationale}
-            </p>
+            <RationaleText rationale={listing.latest_decision.rationale} />
           ) : null}
           {(listing.decision_history?.length ?? 0) > 1 ? (
             <details className="team-decision-history">
@@ -381,7 +385,7 @@ function ListingCard({
                       ? ` · ${formatTeamDate(entry.created_at)}`
                       : ""}
                     {entry.rationale ? (
-                      <p className="team-card__text">{entry.rationale}</p>
+                      <RationaleText rationale={entry.rationale} />
                     ) : null}
                   </li>
                 ))}
@@ -410,5 +414,22 @@ function ListingCard({
         <p className="team-card__meta">Чекаємо на зміни від майстра.</p>
       ) : null}
     </article>
+  );
+}
+
+/** Shows a variant-addressed note's first line apart from the explanation. */
+export function RationaleText({ rationale }: { rationale: string }) {
+  const parsed = parseModerationRationale(rationale);
+  if (!parsed) return <p className="team-card__text">{rationale}</p>;
+  return (
+    <p className="team-card__text">
+      <strong>{parsed.header}</strong>
+      {parsed.body ? (
+        <>
+          <br />
+          {parsed.body}
+        </>
+      ) : null}
+    </p>
   );
 }

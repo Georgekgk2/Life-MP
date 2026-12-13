@@ -645,3 +645,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:b6dc71c2ee106029d0027af2c4b5cb4caa5e3df450fb10c3661920c76e525632`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:de309db6cce7c56e38266f9a15f870a05fe055932152cde8098537845b53c13c`.
 - **Стан:** PR об’єднано й CI пройшов; production promotion і live-перевірка очікуються.
 - **Обмеження:** ключі, налаштування провайдерів, схема БД і глобальні deployment gates не змінюються.
+
+
+### DEMO-UPDATE-71be6b4 — V3: версії позицій, вибір варіанта й ціна у зверненні
+
+- **Кандидат збірки:** main `71be6b4b975cf9f885cef8a806db0f35b897e2eb`; PR #199; GitHub Release Container Images workflow run 49070513498.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`.
+- **Схема БД:** одна адитивна міграція `Migration20261213090000` (sha256 `d166b482c8a7695bd86b3c68a73abfb50c2edbaa15cfa24e43c4c23cbf88fca4`): `catalog_listing.approved_snapshot jsonb NULL` із заповненням для схвалених позицій. Виконується одноразовим контейнером candidate commerce після перевіреної резервної копії та digest і до cutover; без портів, залежних служб, links і migration scripts.
+- **Відкат:** лише застосунків до попередніх образів; адитивна колонка лишається, відновлення БД і `down()` не виконуються. Повторна міграція чи cutover під цим ID заборонені.
+- **Стан:** PR об’єднано й CI пройшов; production promotion і live-перевірка очікуються.
+- **Обмеження:** ключі, налаштування провайдерів, routing, runner і глобальні deployment gates не змінюються.

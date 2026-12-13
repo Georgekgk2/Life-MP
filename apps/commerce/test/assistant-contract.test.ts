@@ -177,6 +177,29 @@ describe("artisan assistant boundaries", () => {
     expect(JSON.stringify(prompt.data)).not.toContain("Ignored");
   });
 
+  it("adds the narrow wording exception only for the current service listing", () => {
+    const servicePrompt = buildArtisanAssistantPrompt(request(), {
+      recentListings: [],
+    });
+    const productPrompt = buildArtisanAssistantPrompt(
+      request({ fields: { ...fields, type: "product" } }),
+      { recentListings: [] },
+    );
+    const profilePrompt = buildArtisanAssistantPrompt(
+      profileRequest({ focus: "description" }),
+      { recentListings: [] },
+    );
+
+    expect(servicePrompt.instructions).toContain(
+      "не вимагай переписувати наведені автором формули",
+    );
+    expect(productPrompt.instructions).not.toContain("зменшення набряків");
+    expect(profilePrompt.instructions).not.toContain("менструального болю");
+    expect(servicePrompt.instructions).toContain(
+      "психологічну терапію як лікування",
+    );
+  });
+
   it("defaults listing scope and limits profile context and suggestions to description", () => {
     expect(request().scope).toBe("listing");
     const parsed = profileRequest({ focus: "description" });

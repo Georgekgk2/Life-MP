@@ -11,6 +11,8 @@ import {
   aiDraftFieldsSchema,
   generateGeminiStructured,
   generateListingDraftWithGemini,
+  LISTING_COMPLIANCE_SYSTEM_PROMPT,
+  LISTING_DRAFT_SYSTEM_PROMPT,
   GEMINI_MODEL_FLASH,
   GEMINI_MODEL_FLASH_LITE,
   GEMINI_MODEL_HYDROGEN,
@@ -49,6 +51,36 @@ const input: AiDraftRequest = {
     ],
   },
 };
+
+describe("wellness service wording prompts", () => {
+  it("allows author-provided cautious service claims without adding new claims", () => {
+    expect(LISTING_COMPLIANCE_SYSTEM_PROMPT).toContain(
+      "щодо зменшення набряків",
+    );
+    expect(LISTING_COMPLIANCE_SYSTEM_PROMPT).toContain(
+      "полегшення менструального болю чи зменшення менструального болю",
+    );
+    expect(LISTING_COMPLIANCE_SYSTEM_PROMPT).toContain(
+      "Лише ці конкретні твердження самі по собі мають verdict ok і risk_level none",
+    );
+    expect(LISTING_COMPLIANCE_SYSTEM_PROMPT).toContain(
+      "Якщо інша частина назви, опису чи будь-якого варіанта містить окреме ризикове твердження, познач її незалежно",
+    );
+    expect(LISTING_COMPLIANCE_SYSTEM_PROMPT).toContain("verdict ok");
+    expect(LISTING_COMPLIANCE_SYSTEM_PROMPT).toContain(
+      "Не поширюй вузький виняток вище на інші твердження про можливі ефекти",
+    );
+    expect(LISTING_DRAFT_SYSTEM_PROMPT).toContain(
+      "збережи без редагування й попередження лише наведені автором точні твердження",
+    );
+    expect(LISTING_DRAFT_SYSTEM_PROMPT).toContain(
+      "не посилюй та не розширюй їх",
+    );
+    expect(LISTING_DRAFT_SYSTEM_PROMPT).toContain(
+      "Для товарів дотримуйся тих самих обмежень",
+    );
+  });
+});
 
 async function callDraftRoute(
   body: Record<string, unknown>,

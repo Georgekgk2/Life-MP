@@ -37,6 +37,9 @@ export function parseCompliancePriceVariants(
   return variants;
 }
 
+const CAUTIOUS_SERVICE_CLAIM_PATTERN =
+  /(?<!\p{L})(?:(?:100\s*%\s*)?(?:може\s+сприяти|можуть\s+сприяти|сприяє|сприяють)\s+(?:зменшенню\s+набряків|полегшенню\s+менструального\s+болю|зменшенню\s+менструального\s+болю)(?:\s+на\s+100\s*%)?)(?!\p{L})/giu;
+
 const HIGH_RISK_CLAIM_PATTERNS = [
   /(?<!\p{L})(?:ліку\p{L}*|виліков\p{L}*|зцілю\p{L}*|медичн\p{L}*\s+ефект\p{L}*|терапевтичн\p{L}*\s+ефект\p{L}*)(?!\p{L})/iu,
   /(?<!\p{L})допомага\p{L}*\s+(?:при|від)\s+(?:хвороб\p{L}*|захворюван\p{L}*|мігрен\p{L}*|артрит\p{L}*|депрес\p{L}*)(?!\p{L})/iu,
@@ -50,23 +53,54 @@ const HIGH_RISK_CLAIM_PATTERNS = [
   /(?<!\p{L})(?:зменш\p{L}*|полегш\p{L}*|зніма\p{L}*)\s+(?:сильн\p{L}*\s+)?біль\s+(?:у|в)\s+(?:спин\p{L}*|голов\p{L}*|суглоб\p{L}*)(?!\p{L})/iu,
 ];
 
+const NEGATED_GUARANTEE_PATTERN =
+  /(?:без\s+гаранті\p{L}*(?:\s+результат\p{L}*)?|не\s+гарант\p{L}*(?:\s+\p{L}+){0,2}|гаранті\p{L}*(?:\s+\p{L}+){0,3}\s+не\s+(?:нада\p{L}*|обіця\p{L}*))/giu;
+const POSITIVE_GUARANTEE_PATTERN = /гарант\p{L}*/iu;
+
+function removeCautiousServiceClaims(text: string): string {
+  return text.replace(CAUTIOUS_SERVICE_CLAIM_PATTERN, " ");
+}
+
+function hasPositiveGuaranteeContext(fields: string[]): boolean {
+  const text = fields.join("\n").replace(NEGATED_GUARANTEE_PATTERN, " ");
+  const quantifiedClaim =
+    text
+      .match(CAUTIOUS_SERVICE_CLAIM_PATTERN)
+      ?.some((match) => match.includes("%")) ?? false;
+  return quantifiedClaim || POSITIVE_GUARANTEE_PATTERN.test(text);
+}
+
 /** Returns safe, deterministic reasons before any external moderation call. */
 export function findHighRiskComplianceReasons(input: {
   title: string;
   description: string;
   price_variants: CompliancePriceVariant[];
+  listing_type?: string;
 }): string[] {
   const reasons: string[] = [];
-  const listingText = `${input.title}\n${input.description}`;
-  if (HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(listingText))) {
+  const listingFields = [input.title, input.description];
+  const variantFields = input.price_variants.map((variant) => [
+    variant.label,
+    variant.description ?? "",
+  ]);
+  const allowCautiousServiceWording =
+    input.listing_type === "service" &&
+    !hasPositiveGuaranteeContext([...listingFields, ...variantFields.flat()]);
+  const hasHighRisk = (fields: string[]) => {
+    const reviewText = allowCautiousServiceWording
+      ? fields.map(removeCautiousServiceClaims).join("\n")
+      : fields.join("\n");
+    return HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(reviewText));
+  };
+
+  if (hasHighRisk(listingFields)) {
     reasons.push(
       "Назва або опис містить медичне твердження; потрібна ручна перевірка.",
     );
   }
 
-  input.price_variants.forEach((variant, index) => {
-    const text = `${variant.label}\n${variant.description ?? ""}`;
-    if (HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(text))) {
+  variantFields.forEach((fields, index) => {
+    if (hasHighRisk(fields)) {
       reasons.push(
         `Варіант №${index + 1} містить медичне твердження; потрібна ручна перевірка.`,
       );

@@ -57,9 +57,16 @@ test.describe("public showcase", () => {
 
     const demo = page.locator("[data-demo-products]");
     await expect(demo).toBeVisible();
+    await expect(demo).not.toHaveAttribute("open");
     await expect(
       demo.getByRole("heading", { name: "Демо-оголошення" }),
     ).toBeVisible();
+    await expect(demo.locator("[data-demo-product]").first()).toBeHidden();
+    await demo.locator("summary").click();
+    await expect(
+      demo.getByRole("heading", { name: "Демо-оголошення" }),
+    ).toBeVisible();
+    await expect(demo.getByText("Сховати приклади")).toBeVisible();
     await expect(
       demo.getByText(/приклади для перегляду структури вітрини/),
     ).toBeVisible();
@@ -139,6 +146,20 @@ test.describe("public showcase", () => {
     ).toBeVisible();
   });
 
+  test("demo people are collapsed until requested", async ({ page }) => {
+    await page.goto("/people");
+    const demo = page.locator("[data-demo-people]");
+    await expect(demo).toBeVisible();
+    await expect(demo).not.toHaveAttribute("open");
+    await expect(
+      demo.getByRole("heading", { name: "Демо-майстри" }),
+    ).toBeVisible();
+    await expect(demo.locator(".person-card").first()).toBeHidden();
+    await demo.locator("summary").click();
+    await expect(demo.locator(".person-card")).not.toHaveCount(0);
+    await expect(demo.getByText("Сховати приклади")).toBeVisible();
+  });
+
   test("showcase branding matches in navigation, footer, and artisan page", async ({
     page,
   }) => {
@@ -174,6 +195,49 @@ test.describe("public showcase", () => {
     await expect(
       page.getByRole("link", { name: "Зателефонувати 112" }),
     ).toHaveCount(0);
+  });
+
+  test("mobile listing shows its title and inquiry link before a compact gallery", async ({
+    page,
+  }) => {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/catalog/keramika-i-posud/lst_cup");
+
+      const intro = page
+        .locator("[data-listing-detail]")
+        .locator("header")
+        .filter({
+          has: page.getByRole("link", { name: "Написати майстру" }),
+        });
+      const title = intro.getByRole("heading", { level: 1 });
+      const jump = page.getByRole("link", { name: "Написати майстру" });
+      await expect(title).toBeVisible();
+      await expect(jump).toBeVisible();
+      expect((await title.boundingBox())?.y).toBeLessThan(400);
+      expect((await jump.boundingBox())?.y).toBeLessThan(600);
+
+      const image = page.locator(".showcase-gallery__active");
+      expect((await image.boundingBox())?.height).toBeLessThanOrEqual(380);
+      await jump.click();
+      await expect(page.locator("#showcase-inquiry")).toBeFocused();
+      await expect(
+        page.getByRole("heading", { name: "Запит майстру" }),
+      ).toBeVisible();
+    }
+  });
+
+  test("desktop listing keeps the original two-column title and inquiry jump", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Глиняна чашка",
+    );
+    await expect(
+      page.getByRole("link", { name: "Написати майстру" }),
+    ).toBeVisible();
   });
 
   test("demo listing offers an accessible return to its catalog", async ({
@@ -312,7 +376,7 @@ test.describe("public showcase", () => {
     await page.getByLabel("Ваше ім’я").fill("Оксана");
     await send.click();
     await expect(
-      page.getByText("Запит надіслано", { exact: true }),
+      page.getByText("Запит прийнято", { exact: true }),
     ).toBeVisible();
     expect(inquiries.at(-1)).toHaveProperty("email", "buyer@example.ua");
     expect(inquiries.at(-1)).not.toHaveProperty("reply_contact");
@@ -400,7 +464,7 @@ test.describe("public showcase", () => {
       .click();
     await send.click();
     await expect(
-      page.getByText("Запит надіслано", { exact: true }),
+      page.getByText("Запит прийнято", { exact: true }),
     ).toBeVisible();
     expect(payloads[1]).toMatchObject({
       reply_contact: { channel: "phone", value: "+380501234567" },
@@ -535,7 +599,7 @@ test.describe("public showcase", () => {
     await page.getByRole("radio").first().check();
     await send.click();
     await expect(
-      page.getByText("Запит надіслано", { exact: true }),
+      page.getByText("Запит прийнято", { exact: true }),
     ).toBeVisible();
   });
 

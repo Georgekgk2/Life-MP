@@ -1,0 +1,131 @@
+.listingLayout:global(.product-detail-layout) {
+  display: grid;
+  grid-template-areas:
+    "intro"
+    "gallery"
+    "details";
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+.listingIntro {
+  grid-area: intro;
+  min-width: 0;
+}
+
+.listingIntro h1 {
+  margin-block: 0.25rem 0.5rem;
+}
+
+.gallery {
+  grid-area: gallery;
+  min-width: 0;
+  align-self: start;
+}
+
+.detailInfo {
+  grid-area: details;
+  min-width: 0;
+}
+
+.inquiryJump {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-md);
+  color: var(--color-on-primary, #fff);
+  background: var(--color-primary-strong, #245744);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.inquiryJump:hover {
+  background: var(--color-primary, #2f6a53);
+  text-decoration: underline;
+}
+
+.inquiryJump:focus-visible {
+  outline: 3px solid var(--color-focus, #306b54);
+  outline-offset: 3px;
+}
+
+.inquiryTarget {
+  scroll-margin-top: 1rem;
+}
+
+.inquiryTarget:focus {
+  outline: 3px solid var(--color-focus, #306b54);
+  outline-offset: 4px;
+}
+
+.demoSection {
+  margin: 0;
+}
+
+.demoSummary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.25rem 0;
+}
+
+.demoSummary::-webkit-details-marker {
+  display: none;
+}
+
+.demoSummary h2 {
+  margin-block: 0 0.35rem;
+}
+
+.demoSummary:focus-visible {
+  outline: 3px solid var(--color-focus, #306b54);
+  outline-offset: 3px;
+}
+
+.demoToggle {
+  display: inline-block;
+  min-height: 24px;
+  color: var(--color-primary-strong, #245744);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.demoOpen {
+  display: none;
+}
+
+.demoSection[open] .demoClosed {
+  display: none;
+}
+
+.demoSection[open] .demoOpen {
+  display: inline;
+}
+
+@media (max-width: 47.99rem) {
+  .listingLayout:global(.product-detail-layout) {
+    gap: var(--space-4);
+  }
+
+  .gallery :global(.showcase-gallery__active) {
+    max-height: min(45svh, 22rem);
+    object-fit: contain;
+  }
+
+  .gallery :global(.showcase-gallery > .card__image-fallback) {
+    min-height: 0;
+    aspect-ratio: 4 / 3;
+  }
+}
+
+@media (min-width: 48rem) {
+  .listingLayout:global(.product-detail-layout) {
+    grid-template-areas:
+      "gallery intro"
+      "gallery details";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-8) var(--space-10);
+  }
+}

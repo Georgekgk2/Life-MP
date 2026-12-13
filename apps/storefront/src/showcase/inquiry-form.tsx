@@ -281,8 +281,13 @@ export function InquiryForm({
   if (status === "sent") {
     return (
       <div className="notice" role="status" aria-live="polite">
-        <p className="notice__title">Запит надіслано</p>
+        <p className="notice__title">Запит прийнято</p>
         <p>Спосіб зв’язку для відповіді — {selectedReplyChannel.label}.</p>
+        <p>Ми не можемо підтвердити, що майстер уже отримав повідомлення.</p>
+        <p>
+          Якщо в профілі є інші опубліковані контакти, ви знайдете їх вище й
+          можете скористатися ними.
+        </p>
       </div>
     );
   }

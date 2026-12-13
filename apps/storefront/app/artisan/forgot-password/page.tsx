@@ -4,7 +4,7 @@ import { ArtisanForgotPasswordForm } from "@/components";
 
 export const metadata: Metadata = {
   title: "Відновлення пароля",
-  description: "Відновіть доступ до кабінету майстра Life-MP.",
+  description: "Відновіть доступ до кабінету майстра ЛАЙФ.",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

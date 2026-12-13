@@ -101,6 +101,7 @@ function enableQuota() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   queryMock.mockReset();
   vi.unstubAllEnvs();
@@ -904,7 +905,7 @@ describe("unified AI fallback routing", () => {
     );
   });
 
-  it("caps only the Muse moderation attempt at 25 seconds and then uses Gemini fallback", async () => {
+  it("caps only the Muse moderation attempt at 15 seconds and then uses Gemini fallback", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
@@ -942,8 +943,60 @@ describe("unified AI fallback routing", () => {
     expect(calls).toContain("openai");
     expect(calls).toContain("meta/muse-ember-1.1:free");
     expect(calls).toContain("gemini-fallback");
-    expect(timeouts).toContain(25_000);
+    expect(timeouts).toContain(15_000);
     expect(timeouts).toContain(60_000);
+  });
+
+  it("aborts a stalled Muse attempt at 15 seconds and runs Gemini within the shared deadline", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    const timeouts: number[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      timeouts.push(milliseconds);
+      const controller = new AbortController();
+      setTimeout(
+        () => controller.abort(new DOMException("Timed out", "TimeoutError")),
+        milliseconds,
+      );
+      return controller.signal;
+    });
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com"))
+          return openAiResponse(okCompliance);
+        if (requestUrl.includes("openrouter.ai")) {
+          calls.push("muse");
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(init.signal?.reason),
+              { once: true },
+            );
+          });
+        }
+        calls.push("gemini");
+        return geminiResponse(okCompliance);
+      }),
+    );
+
+    const moderation = checkListingCompliance(complianceInput(), {
+      timeoutMs: 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await expect(moderation).resolves.toEqual(okCompliance);
+    expect(calls).toEqual(["muse", "gemini"]);
+    expect(timeouts).toContain(15_000);
+    expect(timeouts).toContain(45_000);
+    expect(Date.now()).toBe(1_800_000_015_000);
   });
 
   it("keeps the shared Muse timeout budget when Gemini fallback is absent", async () => {
@@ -956,9 +1009,13 @@ describe("unified AI fallback routing", () => {
     const timeouts: number[] = [];
     vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
       timeouts.push(milliseconds);
-      return new AbortController().signal;
+      const controller = new AbortController();
+      Object.defineProperty(controller.signal, "timeoutMs", {
+        value: milliseconds,
+      });
+      return controller.signal;
     });
-    const routerModels: string[] = [];
+    const routerAttempts: Array<{ model: string; timeoutMs: number }> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -968,7 +1025,12 @@ describe("unified AI fallback routing", () => {
         if (requestUrl.includes("openrouter.ai")) {
           const model = (JSON.parse(String(init?.body)) as { model: string })
             .model;
-          routerModels.push(model);
+          routerAttempts.push({
+            model,
+            timeoutMs: (
+              init?.signal as (AbortSignal & { timeoutMs: number }) | undefined
+            )?.timeoutMs,
+          });
           return model === "meta/muse-ember-1.1:free"
             ? new Response("{}", { status: 503 })
             : openRouterResponse(okCompliance);
@@ -980,12 +1042,11 @@ describe("unified AI fallback routing", () => {
     await expect(
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
-    expect(routerModels).toEqual([
-      "meta/muse-ember-1.1:free",
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
+    expect(routerAttempts).toEqual([
+      { model: "meta/muse-ember-1.1:free", timeoutMs: 60_000 },
+      { model: "nvidia/nemotron-3-ultra-550b-a55b:free", timeoutMs: 60_000 },
     ]);
-    expect(timeouts).toContain(60_000);
-    expect(timeouts).not.toContain(25_000);
+    expect(timeouts).toEqual([60_000, 60_000, 60_000]);
   });
 
   it("uses the remaining shared deadline as the Muse cap and classifies timeout before fallback", async () => {
@@ -996,9 +1057,14 @@ describe("unified AI fallback routing", () => {
     enableQuota();
     vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     const timeouts: number[] = [];
+    const routerTimeouts: number[] = [];
     vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
       timeouts.push(milliseconds);
-      return new AbortController().signal;
+      const controller = new AbortController();
+      Object.defineProperty(controller.signal, "timeoutMs", {
+        value: milliseconds,
+      });
+      return controller.signal;
     });
     const logged: Record<string, unknown>[] = [];
     vi.spyOn(console, "info").mockImplementation((message) => {
@@ -1006,12 +1072,17 @@ describe("unified AI fallback routing", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string | URL | Request) => {
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
         if (requestUrl.includes("api.openai.com"))
           return openAiResponse(okCompliance);
-        if (requestUrl.includes("openrouter.ai"))
+        if (requestUrl.includes("openrouter.ai")) {
+          routerTimeouts.push(
+            (init?.signal as (AbortSignal & { timeoutMs: number }) | undefined)
+              ?.timeoutMs,
+          );
           throw new DOMException("Timed out", "TimeoutError");
+        }
         return geminiResponse(okCompliance);
       }),
     );
@@ -1019,7 +1090,7 @@ describe("unified AI fallback routing", () => {
     await expect(
       checkListingCompliance(complianceInput(), { timeoutMs: 10_000 }),
     ).resolves.toEqual(okCompliance);
-    expect(timeouts).toContain(10_000);
+    expect(routerTimeouts).toEqual([10_000]);
     expect(logged).toContainEqual(
       expect.objectContaining({
         component: "artisan_ai",

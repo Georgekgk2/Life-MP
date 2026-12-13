@@ -60,6 +60,17 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/((?!api|showcase/api|artisan/api|team/api|_next|.*\\.).*)",
+        has: [{ type: "header", key: "accept", value: ".*text/html.*" }],
+        headers: [
+          {
+            key: "Cache-Control",
+            value:
+              "private, no-cache, no-store, max-age=0, must-revalidate, no-transform",
+          },
+        ],
+      },
     ];
   },
 };

@@ -37,6 +37,7 @@ import {
   type ShowcaseListing,
 } from "./server";
 import { getListingNotice } from "./listing-notices";
+import styles from "./listing-detail.module.css";
 
 function listingHref({ category_slug, id }: ShowcaseListing) {
   return `/catalog/${category_slug}/${id}` as const;
@@ -239,8 +240,20 @@ function DemoProductsSection({
   if (products.length === 0) return null;
 
   return (
-    <section className="showcase-stack" aria-label={title} data-demo-products>
-      <SectionHeading eyebrow="Демо" title={title} description={DEMO_NOTICE} />
+    <details
+      className={`${styles["demoSection"]} showcase-stack`}
+      aria-label={title}
+      data-demo-products
+    >
+      <summary className={styles["demoSummary"]}>
+        <p className="section-heading__eyebrow">Демо</p>
+        <h2>{title}</h2>
+        <span className={styles["demoToggle"]}>
+          <span className={styles["demoClosed"]}>Показати приклади</span>
+          <span className={styles["demoOpen"]}>Сховати приклади</span>
+        </span>
+      </summary>
+      <p>{DEMO_NOTICE}</p>
       <div className="content-grid showcase-grid">
         {products.map((product) => (
           <DemoProductCard
@@ -249,28 +262,32 @@ function DemoProductsSection({
           />
         ))}
       </div>
-    </section>
+    </details>
   );
 }
 
 function DemoPeopleSection({ people }: { people: readonly Person[] }) {
   return (
-    <section
-      className="showcase-stack"
+    <details
+      className={`${styles["demoSection"]} showcase-stack`}
       aria-label="Демо-майстри"
       data-demo-people
     >
-      <SectionHeading
-        eyebrow="Демо"
-        title="Демо-майстри"
-        description={DEMO_NOTICE}
-      />
+      <summary className={styles["demoSummary"]}>
+        <p className="section-heading__eyebrow">Демо</p>
+        <h2>Демо-майстри</h2>
+        <span className={styles["demoToggle"]}>
+          <span className={styles["demoClosed"]}>Показати приклади</span>
+          <span className={styles["demoOpen"]}>Сховати приклади</span>
+        </span>
+      </summary>
+      <p>{DEMO_NOTICE}</p>
       <div className="content-grid showcase-grid">
         {people.map((person) => (
           <PersonCard key={person.slug} person={person} />
         ))}
       </div>
-    </section>
+    </details>
   );
 }
 
@@ -588,27 +605,37 @@ export async function ShowcaseListingView({
               : getCategoryLabel(category)}
           </Link>
         </p>
-        <div className="product-detail-layout">
-          <ListingGallery
-            listing={{
-              id: listing.id,
-              title: listing.title,
-              media: listing.media,
-            }}
-          />
+        <div
+          className={`${styles["listingLayout"]} product-detail-layout`}
+          data-listing-detail
+        >
+          <header className={styles["listingIntro"]}>
+            <p className="card__eyebrow">
+              {artisanListingTypeLabels[listing.listing_type]}
+            </p>
+            <h1>{listing.title}</h1>
+            <p>
+              <Link className="text-link" href={`/people/${artisan.handle}`}>
+                {artisan.name}
+              </Link>
+            </p>
+            <a className={styles["inquiryJump"]} href="#showcase-inquiry">
+              Написати майстру
+            </a>
+          </header>
+          <div className={styles["gallery"]}>
+            <ListingGallery
+              listing={{
+                id: listing.id,
+                title: listing.title,
+                media: listing.media,
+              }}
+            />
+          </div>
 
-          <div className="product-detail-info showcase-stack">
-            <div>
-              <p className="card__eyebrow">
-                {artisanListingTypeLabels[listing.listing_type]}
-              </p>
-              <h1>{listing.title}</h1>
-              <p>
-                <Link className="text-link" href={`/people/${artisan.handle}`}>
-                  {artisan.name}
-                </Link>
-              </p>
-            </div>
+          <div
+            className={`${styles["detailInfo"]} product-detail-info showcase-stack`}
+          >
             <p className="showcase-price">
               {formatListingPrice(listing) ?? "Ціна за запитом"}
             </p>
@@ -663,11 +690,17 @@ export async function ShowcaseListingView({
               </aside>
             ) : null}
             <WorkshopContacts contacts={listing.artisan.public_contacts} />
-            <InquiryForm
-              listingId={listing.id}
-              priceUah={listing.price_uah}
-              variants={listing.price_variants ?? []}
-            />
+            <div
+              id="showcase-inquiry"
+              tabIndex={-1}
+              className={styles["inquiryTarget"]}
+            >
+              <InquiryForm
+                listingId={listing.id}
+                priceUah={listing.price_uah}
+                variants={listing.price_variants ?? []}
+              />
+            </div>
           </div>
         </div>
       </div>

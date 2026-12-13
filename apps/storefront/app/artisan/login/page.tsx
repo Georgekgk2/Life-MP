@@ -5,7 +5,7 @@ import { ArtisanLoginForm } from "@/components";
 export const metadata: Metadata = {
   title: "Вхід для майстрів",
   description:
-    "Увійдіть до кабінету майстра Life-MP, щоб керувати профілем майстерні та позиціями каталогу.",
+    "Увійдіть до кабінету майстра ЛАЙФ, щоб керувати профілем майстерні та позиціями каталогу.",
   robots: { index: false, follow: false },
 };
 

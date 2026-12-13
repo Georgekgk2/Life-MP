@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { dirname } from "node:path";
 
 /**
  * @medusajs/dashboard 2.18 is compiled against react-router-dom 6, which
@@ -9,6 +10,47 @@ import { createRequire } from "node:module";
  * targets react-router 7.
  */
 const SHIM_ID = "\0life:react-router-dom-json-shim";
+
+function shimSource(realPath: string): string {
+  return [
+    `export * from ${JSON.stringify(realPath)};`,
+    `export const json = (data, init) =>`,
+    `  Response.json(data, typeof init === "number" ? { status: init } : init);`,
+    `export const defer = (data) => data;`,
+  ].join("\n");
+}
+
+/** esbuild twin of the plugin, used by Vite's dev-server dependency pre-bundling. */
+export function reactRouterJsonEsbuildShim() {
+  const require = createRequire(import.meta.url);
+  const realPath = require.resolve("react-router-dom");
+  return {
+    name: "life:react-router-dom-json-shim",
+    setup(build: {
+      onResolve: (
+        o: { filter: RegExp },
+        cb: (a: {
+          importer: string;
+        }) => { path: string; namespace: string } | undefined,
+      ) => void;
+      onLoad: (
+        o: { filter: RegExp; namespace: string },
+        cb: () => { contents: string; loader: "js"; resolveDir: string },
+      ) => void;
+    }) {
+      build.onResolve({ filter: /^react-router-dom$/ }, (args) =>
+        args.importer.includes("@medusajs/dashboard")
+          ? { path: "react-router-dom", namespace: "life-rr-shim" }
+          : undefined,
+      );
+      build.onLoad({ filter: /.*/, namespace: "life-rr-shim" }, () => ({
+        contents: shimSource(realPath),
+        loader: "js",
+        resolveDir: dirname(realPath),
+      }));
+    },
+  };
+}
 
 export function reactRouterJsonShim() {
   const require = createRequire(import.meta.url);
@@ -30,12 +72,7 @@ export function reactRouterJsonShim() {
       if (id !== SHIM_ID) {
         return null;
       }
-      return [
-        `export * from ${JSON.stringify(realPath)};`,
-        `export const json = (data, init) =>`,
-        `  Response.json(data, typeof init === "number" ? { status: init } : init);`,
-        `export const defer = (data) => data;`,
-      ].join("\n");
+      return shimSource(realPath);
     },
   };
 }

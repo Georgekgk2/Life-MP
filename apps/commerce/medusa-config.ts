@@ -1,6 +1,9 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils";
 import { buildFileModules } from "./src/modules/marketplace/media-storage.js";
-import { reactRouterJsonShim } from "./admin-vite.js";
+import {
+  reactRouterJsonEsbuildShim,
+  reactRouterJsonShim,
+} from "./admin-vite.js";
 import { resendNotificationModules } from "./src/modules/resend-notification/config.js";
 
 export const MARKETPLACE_MODULE = "marketplace";
@@ -72,6 +75,16 @@ export default defineConfig({
     vite: (config) => ({
       ...config,
       plugins: [...(config.plugins ?? []), reactRouterJsonShim()],
+      optimizeDeps: {
+        ...config.optimizeDeps,
+        esbuildOptions: {
+          ...config.optimizeDeps?.esbuildOptions,
+          plugins: [
+            ...(config.optimizeDeps?.esbuildOptions?.plugins ?? []),
+            reactRouterJsonEsbuildShim(),
+          ],
+        },
+      },
     }),
   },
   modules: [

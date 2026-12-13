@@ -667,3 +667,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Відкат:** лише застосунків до попередніх образів; адитивна колонка лишається, відновлення БД і `down()` не виконуються. Повторна міграція чи cutover під цим ID заборонені.
 - **Стан:** PR об’єднано й CI пройшов; production promotion і live-перевірка очікуються.
 - **Обмеження:** ключі, налаштування провайдерів, routing, runner і глобальні deployment gates не змінюються.
+
+
+### DEMO-UPDATE-b194b07 — контакти покупця у зверненні
+
+- **Кандидат збірки:** main `b194b079734b5d3136f87a5140622d82dba0ccf0`; PR #202; GitHub Release Container Images workflow run 49093285732.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:67b0f89e64d7bd1ee340846316be44e0401d3d30d2dba90ceb9acb6d9ef4f706`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:9b3dcc8a00894365b078206fd73618d9fcbbd95e66cbba9e1f4be6e522d17fb0`.
+- **Схема та секрети:** міграцій немає; ключі й налаштування провайдерів не змінюються.
+- **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
+- **Стан:** PR об’єднано й CI пройшов; promotion і live-перевірка очікуються.
+- **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.

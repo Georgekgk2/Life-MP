@@ -57,6 +57,31 @@ const NEGATED_GUARANTEE_PATTERN =
   /(?:без\s+гаранті\p{L}*(?:\s+результат\p{L}*)?|не\s+гарант\p{L}*(?:\s+\p{L}+){0,2}|гаранті\p{L}*(?:\s+\p{L}+){0,3}\s+не\s+(?:нада\p{L}*|обіця\p{L}*))/giu;
 const POSITIVE_GUARANTEE_PATTERN = /гарант\p{L}*/iu;
 
+// Narrow, explicit negations of a medical effect («не лікує», «не є ліками»,
+// «не замінює лікування»). A negation is ignored when the same sentence turns
+// to a contrast («не лікує, а …»), so mixed wording keeps the review flag.
+const NEGATED_MEDICAL_CLAIM_PATTERN =
+  /(?<!\p{L})не\s+(?:(?:ліку(?:є|ють|ємо|ю)|виліков(?:ує|ують|уємо|ую)|зціл(?:ює|юють|юємо|юю))|є\s+(?:ліками|лік(?:ом)?|(?:лікарськ|лікувальн|медичн)\p{L}*\s+засоб\p{L}*)|замін(?:ює|юють)\s+(?:лікування|лікаря|(?:консультаці\p{L}*|візит\p{L}*)\s+(?:до\s+)?лікаря)|призначен\p{L}*\s+для\s+лікування|(?:має|мають|дає|дають)\s+(?:лікувальн|медичн|терапевтичн)\p{L}*\s+(?:ефект|дії|дію|властивост)\p{L}*)(?!\p{L})/giu;
+const CONTRAST_AFTER_NEGATION_PATTERN =
+  /(?<!\p{L})(?:а|натомість|зате|проте|однак)(?!\p{L})/iu;
+
+/**
+ * Removes simple negated medical phrases before lexical claim detection.
+ * Positive claims elsewhere in the text are untouched and still match.
+ */
+export function stripNegatedMedicalClaims(text: string): string {
+  return text.replace(
+    NEGATED_MEDICAL_CLAIM_PATTERN,
+    (match: string, offset: number, whole: string) => {
+      const rest = whole.slice(offset + match.length);
+      const sentenceEnd = rest.search(/[.!?;\n]/u);
+      const sentenceRest =
+        sentenceEnd === -1 ? rest : rest.slice(0, sentenceEnd);
+      return CONTRAST_AFTER_NEGATION_PATTERN.test(sentenceRest) ? match : " ";
+    },
+  );
+}
+
 function removeCautiousServiceClaims(text: string): string {
   return text.replace(CAUTIOUS_SERVICE_CLAIM_PATTERN, " ");
 }
@@ -87,9 +112,10 @@ export function findHighRiskComplianceReasons(input: {
     input.listing_type === "service" &&
     !hasPositiveGuaranteeContext([...listingFields, ...variantFields.flat()]);
   const hasHighRisk = (fields: string[]) => {
+    const affirmativeFields = fields.map(stripNegatedMedicalClaims);
     const reviewText = allowCautiousServiceWording
-      ? fields.map(removeCautiousServiceClaims).join("\n")
-      : fields.join("\n");
+      ? affirmativeFields.map(removeCautiousServiceClaims).join("\n")
+      : affirmativeFields.join("\n");
     return HIGH_RISK_CLAIM_PATTERNS.some((pattern) => pattern.test(reviewText));
   };
 

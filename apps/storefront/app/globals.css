@@ -318,7 +318,8 @@
   .site-brand {
     display: inline-flex;
     flex: 0 0 auto;
-    align-items: baseline;
+    align-items: center;
+    min-height: 2.75rem;
     gap: var(--space-2);
     color: var(--color-ink);
     font-family: var(--font-display);
@@ -434,6 +435,9 @@
   }
 
   .site-footer__link {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
     color: var(--color-ink-subtle);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
@@ -643,6 +647,9 @@
   }
 
   .card__title-link {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
     color: var(--color-ink);
     text-decoration: none;
   }
@@ -803,6 +810,9 @@
   }
 
   .empty-state__link {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
     color: var(--color-primary-strong);
     font-size: var(--text-sm);
     font-weight: var(--weight-bold);
@@ -1222,6 +1232,11 @@
   }
 
   .text-link {
+    display: inline-flex;
+    min-width: 24px;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
     color: var(--color-primary-strong);
     font-weight: var(--weight-bold);
   }

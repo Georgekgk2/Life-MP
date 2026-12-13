@@ -24,10 +24,8 @@ type Props = {
 };
 
 type AssistantRetryAttempt = {
-  mode: "chat" | "review";
   prompt?: string;
   messages: ArtisanAssistantMessage[];
-  fields: ArtisanListingDraft;
   focus?: string;
 };
 
@@ -157,13 +155,16 @@ export function ArtisanAiAssistant({
   }, [enabled, consent, proactive, busy, snapshot, hasContent]);
 
   useEffect(() => {
-    if (!suggestions.length) return;
     if (preserveSuggestionsForSnapshot.current === snapshot) {
       preserveSuggestionsForSnapshot.current = null;
       return;
     }
-    setStale(true);
+    if (!suggestions.length && !reply) return;
+    setStale(Boolean(suggestions.length));
     setSuggestions([]);
+    setReply("");
+    setAccepted([]);
+    reviewedSnapshot.current = null;
   }, [snapshot]);
 
   async function run(
@@ -184,17 +185,17 @@ export function ArtisanAiAssistant({
             -12,
           )
         : requestMessages;
-    const requestFields = previousAttempt?.fields ?? fields;
+    // Keep the original user message for retries, but retry against the latest
+    // card fields so a manual correction is not overwritten by a stale snapshot.
+    const requestFields = fields;
     const reviewFocus =
       previousAttempt?.focus ?? (scope === "profile" ? "description" : focus);
     const current = new AbortController();
     controller.current = current;
     const submittedSnapshot = JSON.stringify(requestFields);
     retryAttempt.current = {
-      mode,
       ...(mode === "chat" ? { prompt } : {}),
       messages: nextMessages,
-      fields: structuredClone(requestFields),
       ...(mode === "review" && reviewFocus ? { focus: reviewFocus } : {}),
     };
     reviewedSnapshot.current = submittedSnapshot;
@@ -203,6 +204,8 @@ export function ArtisanAiAssistant({
     setError("");
     setStale(false);
     setAccepted([]);
+    setReply("");
+    setSuggestions([]);
     try {
       const result = await requestArtisanAssistant({
         mode,
@@ -302,6 +305,8 @@ export function ArtisanAiAssistant({
               setSuggestions([]);
               setReply("");
               setError("");
+              setStale(false);
+              setAccepted([]);
               setProactive(false);
               retryAttempt.current = null;
               reviewedSnapshot.current = null;
@@ -350,7 +355,13 @@ export function ArtisanAiAssistant({
             rows={3}
             maxLength={1500}
             value={question}
-            onChange={(event) => setQuestion(event.target.value)}
+            onChange={(event) => {
+              setQuestion(event.target.value);
+              if (error && retryAttempt.current?.prompt !== undefined) {
+                retryAttempt.current = null;
+                setError("");
+              }
+            }}
             disabled={busy !== null}
           />
           <div className="artisan-assistant__actions">
@@ -399,8 +410,8 @@ export function ArtisanAiAssistant({
           </div>
           {stale ? (
             <p className="notice notice--warning" role="status">
-              Поки асистент відповідав, картку змінено. Застарілі пропозиції
-              приховано. Запустіть перевірку ще раз.
+              Картку змінено. Попередні пропозиції приховано. За потреби
+              перевірте оновлені поля ще раз.
             </p>
           ) : null}
           {error ? (

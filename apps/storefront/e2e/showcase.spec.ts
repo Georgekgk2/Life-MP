@@ -126,12 +126,123 @@ test.describe("public showcase", () => {
     await expect(page.getByText("350 ₴")).toBeVisible();
   });
 
-  test("home and artisan pages list the same artisans", async ({ page }) => {
+  test("home keeps synthetic examples separate from real listings", async ({
+    page,
+  }) => {
     await page.goto("/");
     await expect(page.getByText("Демонстраційний режим")).toHaveCount(0);
     await expect(
-      page.getByRole("region", { name: "Демо-майстри" }),
+      page.locator("[data-demo-products], [data-demo-people]"),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Нове від майстрів" }),
     ).toBeVisible();
+  });
+
+  test("showcase branding matches in navigation, footer, and artisan page", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const headerBrand = page.locator("header .site-brand");
+    const footerBrand = page.locator("footer .site-brand");
+
+    await expect(headerBrand.locator("span:nth-child(2)")).toHaveText("ЛАЙФ");
+    await expect(headerBrand).toHaveAttribute(
+      "aria-label",
+      "ЛАЙФ — на головну",
+    );
+    await expect(footerBrand.locator("span:nth-child(2)")).toHaveText("ЛАЙФ");
+    await expect(footerBrand).toHaveAttribute(
+      "aria-label",
+      "ЛАЙФ — на головну",
+    );
+
+    await page.goto("/join-as-artisan");
+    await expect(
+      page.getByRole("heading", { name: "Стати частиною спільноти ЛАЙФ" }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle("Стати майстром | ЛАЙФ");
+  });
+
+  test("wellness listings provide an actionable emergency contact", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/tilesni-praktyky/lst_massage");
+    await expect(page.getByText("Це не медична послуга")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Зателефонувати 112" }),
+    ).toHaveAttribute("href", "tel:112");
+  });
+
+  test("demo listing offers an accessible return to its catalog", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/odiah/futbolka-svitlo");
+    const back = page.getByRole("link", { name: "Повернутися до каталогу" });
+    await expect(back).toBeVisible();
+    const box = await back.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    await back.click();
+    await expect(page).toHaveURL("/catalog/odiah");
+  });
+
+  test("saved and not-found pages have specific Ukrainian titles", async ({
+    page,
+  }) => {
+    await page.goto("/saved");
+    await expect(page).toHaveTitle("Збережене | ЛАЙФ");
+    await page.goto("/nonexistent-xyz");
+    await expect(page).toHaveTitle("Сторінку не знайдено | ЛАЙФ");
+  });
+
+  test("sitemap lists only canonical real showcase URLs", async ({
+    request,
+  }) => {
+    const response = await request.get("/sitemap.xml");
+    expect(response.status()).toBe(200);
+    const xml = await response.text();
+    expect(xml).toContain(
+      "https://life-mp.pp.ua/catalog/keramika-i-posud/lst_cup",
+    );
+    expect(xml).not.toContain("futbolka-svitlo");
+    expect(xml).not.toContain("chashka-ranok");
+  });
+
+  test("visible marketplace targets meet minimum size or spacing", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/catalog");
+    const violations = await page
+      .locator("a:visible, button:visible")
+      .evaluateAll((elements) => {
+        const rects = elements.map((element) =>
+          element.getBoundingClientRect(),
+        );
+        return rects.flatMap((rect, index) => {
+          if (rect.width >= 24 && rect.height >= 24) return [];
+          const separated = rects.every((other, otherIndex) => {
+            if (index === otherIndex) return true;
+            const dx = Math.abs(
+              rect.left + rect.width / 2 - other.left - other.width / 2,
+            );
+            const dy = Math.abs(
+              rect.top + rect.height / 2 - other.top - other.height / 2,
+            );
+            return dx >= 24 || dy >= 24;
+          });
+          return separated
+            ? []
+            : [`${index}:${Math.round(rect.width)}x${Math.round(rect.height)}`];
+        });
+      });
+    expect(violations).toEqual([]);
+  });
+
+  test("real artisan pages still show the same listings and contacts", async ({
+    page,
+  }) => {
+    await page.goto("/");
     await page
       .getByRole("region", { name: "Майстри", exact: true })
       .getByRole("link", { name: "Майстерня Глина" })

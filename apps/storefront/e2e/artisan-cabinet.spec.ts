@@ -102,7 +102,21 @@ function setupMockArtisanBackend(
     await page.route("**/artisan/api/ai/assistant", async (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       capturedAssistantRequests.push(body);
-      if ([1, 3].includes(capturedAssistantRequests.length)) {
+      const requestFields = body.fields as Record<string, unknown> | undefined;
+      const multiSuggestionScenario =
+        body.scope === "listing" &&
+        requestFields?.title === "Multi suggestion test";
+      const latestMessage = Array.isArray(body.messages)
+        ? body.messages[body.messages.length - 1]
+        : undefined;
+      const intentionalRetryError =
+        (latestMessage as { text?: string } | undefined)?.text ===
+        "Тестовий збій редагування запиту";
+      if (
+        ([1, 3].includes(capturedAssistantRequests.length) ||
+          intentionalRetryError) &&
+        !multiSuggestionScenario
+      ) {
         await route.fulfill({
           status: 503,
           contentType: "application/json",
@@ -118,13 +132,26 @@ function setupMockArtisanBackend(
         contentType: "application/json",
         body: JSON.stringify({
           reply: "Я поставив кілька запитань і підготував варіант опису.",
-          suggestions: [
-            {
-              field: "description",
-              value: "Кераміка ручної роботи, створена у Львові.",
-              reason: "Коротко пояснює, чим займається майстерня.",
-            },
-          ],
+          suggestions: multiSuggestionScenario
+            ? [
+                {
+                  field: "title",
+                  value: "Назва після перевірки",
+                  reason: "Уточнює назву.",
+                },
+                {
+                  field: "description",
+                  value: "Опис після перевірки.",
+                  reason: "Робить опис конкретнішим.",
+                },
+              ]
+            : [
+                {
+                  field: "description",
+                  value: "Кераміка ручної роботи, створена у Львові.",
+                  reason: "Коротко пояснює, чим займається майстерня.",
+                },
+              ],
         }),
       });
     });
@@ -1519,6 +1546,212 @@ test.describe("Real Artisan Cabinet E2E", () => {
       scope: "profile",
       consent: true,
     });
+  });
+
+  test("retries with current fields, keeps the original question once, and hides stale answers", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+    await loginToArtisanCabinet(page, "assistant-stale-retry@craft.ua");
+    await page.getByRole("button", { name: "Редагувати профіль" }).click();
+
+    const assistant = page.locator("#artisan-ai-assistant-profile");
+    const description = page.getByRole("textbox", { name: "Опис майстерні" });
+    await description.fill("Початковий текст опису.");
+    await assistant.getByLabel(/Дозволяю передавати цей текст/).check();
+    await assistant.getByRole("button", { name: "Почати з питань" }).click();
+    await expect(assistant.getByRole("alert")).toContainText(
+      "AI-асистент тимчасово недоступний.",
+    );
+
+    await description.fill("Оновлений текст після помилки.");
+    await assistant.getByRole("button", { name: "Спробувати ще раз" }).click();
+    await expect(
+      assistant.getByText("Я поставив кілька запитань"),
+    ).toBeVisible();
+    expect(backend.getAssistantRequests()[1]).toMatchObject({
+      scope: "profile",
+      fields: { description: "Оновлений текст після помилки." },
+      messages: [
+        {
+          role: "user",
+          text: "Постав мені кілька коротких запитань, щоб створити точний опис моєї майстерні. Питай по одному.",
+        },
+      ],
+    });
+
+    await description.fill("Ще одна ручна редакція.");
+    await expect(
+      assistant.getByText("Я поставив кілька запитань"),
+    ).toBeVisible();
+    await expect(
+      assistant.getByRole("button", { name: "Застосувати" }),
+    ).toHaveCount(0);
+
+    const newQuestion = "Підготуй коротке формулювання для нової редакції.";
+    await assistant
+      .getByRole("textbox", { name: "Що потрібно підготувати?" })
+      .fill(newQuestion);
+    await assistant
+      .getByRole("button", { name: "Запитати й отримати варіанти" })
+      .click();
+    await expect(assistant.getByRole("alert")).toContainText(
+      "AI-асистент тимчасово недоступний.",
+    );
+    await expect(
+      assistant.getByText("Я поставив кілька запитань"),
+    ).toBeVisible();
+
+    await description.fill("Актуальні поля перед повтором.");
+    await assistant.getByRole("button", { name: "Спробувати ще раз" }).click();
+    await expect(
+      assistant.getByText("Я поставив кілька запитань"),
+    ).toBeVisible();
+    const failedQuestionRequest = backend.getAssistantRequests()[2];
+    const retriedQuestionRequest = backend.getAssistantRequests()[3];
+    expect(retriedQuestionRequest?.messages).toEqual(
+      failedQuestionRequest?.messages,
+    );
+    expect(retriedQuestionRequest?.fields).toEqual({
+      description: "Актуальні поля перед повтором.",
+    });
+    expect(
+      (
+        retriedQuestionRequest?.messages as { role: string; text: string }[]
+      ).filter(({ role, text }) => role === "user" && text === newQuestion),
+    ).toHaveLength(1);
+
+    const followUp = "Додай коротке запитання про формат роботи.";
+    const question = assistant.getByRole("textbox", {
+      name: "Що потрібно підготувати?",
+    });
+    await question.fill(followUp);
+    await expect(
+      assistant.locator(".artisan-assistant__suggestion"),
+    ).toHaveCount(1);
+    await assistant
+      .getByRole("button", { name: "Запитати й отримати варіанти" })
+      .click();
+    await expect.poll(() => backend.getAssistantRequests()).toHaveLength(5);
+    expect(
+      (
+        backend.getAssistantRequests()[4]?.messages as {
+          role: string;
+          text: string;
+        }[]
+      ).filter(({ role, text }) => role === "user" && text === followUp),
+    ).toHaveLength(1);
+    await expect(
+      assistant.locator(
+        ".artisan-assistant__conversation .artisan-assistant__message--assistant",
+      ),
+    ).toHaveCount(3);
+
+    await assistant
+      .getByRole("button", { name: "Перевірити заповнені поля" })
+      .click();
+    await expect(assistant.locator(".artisan-assistant__reply")).toBeVisible();
+    await question.fill("Нове запитання після перевірки");
+    await expect(assistant.locator(".artisan-assistant__reply")).toBeVisible();
+    await expect(
+      assistant.locator(".artisan-assistant__suggestion"),
+    ).toHaveCount(1);
+    await expect(
+      assistant.locator(
+        ".artisan-assistant__conversation .artisan-assistant__message--assistant",
+      ),
+    ).toHaveCount(3);
+
+    await assistant
+      .getByRole("button", { name: "Запитати й отримати варіанти" })
+      .click();
+    await expect(assistant.locator(".artisan-assistant__reply")).toHaveCount(0);
+    await expect(assistant.getByText("Я поставив кілька запитань")).toHaveCount(
+      4,
+    );
+
+    await question.fill("Тестовий збій редагування запиту");
+    await assistant
+      .getByRole("button", { name: "Запитати й отримати варіанти" })
+      .click();
+    await expect(assistant.getByRole("alert")).toContainText(
+      "AI-асистент тимчасово недоступний.",
+    );
+    const changedQuestion = "Новий запит після виправлення тексту";
+    await question.fill(changedQuestion);
+    await expect(
+      assistant.getByRole("button", { name: "Спробувати ще раз" }),
+    ).toHaveCount(0);
+    await assistant
+      .getByRole("button", { name: "Запитати й отримати варіанти" })
+      .click();
+    await expect.poll(() => backend.getAssistantRequests()).toHaveLength(9);
+    const changedQuestionRequest = backend.getAssistantRequests()[8];
+    const changedQuestionMessages = changedQuestionRequest?.messages as {
+      role: string;
+      text: string;
+    }[];
+    expect(
+      changedQuestionMessages.filter(
+        ({ role, text }) => role === "user" && text === changedQuestion,
+      ),
+    ).toHaveLength(1);
+    expect(
+      changedQuestionMessages.some(
+        ({ role, text }) =>
+          role === "user" && text === "Тестовий збій редагування запиту",
+      ),
+    ).toBe(false);
+
+    await assistant.getByLabel(/Дозволяю передавати цей текст/).uncheck();
+    await expect(assistant.getByText("Я поставив кілька запитань")).toHaveCount(
+      0,
+    );
+    await expect(
+      assistant.getByRole("button", { name: "Застосувати" }),
+    ).toHaveCount(0);
+  });
+
+  test("keeps multiple assistant suggestions available as each is applied", async ({
+    page,
+  }) => {
+    const backend = setupMockArtisanBackend(page, false, true);
+    await backend.registerRoutes();
+    await loginToArtisanCabinet(page, "assistant-multiple-tips@craft.ua");
+    await page.getByRole("button", { name: "Додати позицію" }).click();
+
+    const assistant = page.locator("#artisan-ai-assistant-listing");
+    await page.getByLabel("Назва виробу").fill("Multi suggestion test");
+    await page.getByLabel("Опис виробу").fill("Початковий тестовий опис.");
+    await assistant.getByLabel(/Дозволяю передавати вміст картки/).check();
+    await assistant
+      .getByRole("button", { name: "Перевірити заповнені поля" })
+      .click();
+
+    const suggestions = assistant.locator(".artisan-assistant__suggestion");
+    await expect(suggestions).toHaveCount(2);
+    await suggestions
+      .nth(0)
+      .getByRole("button", { name: "Застосувати" })
+      .click();
+    await expect(page.getByLabel("Назва виробу")).toHaveValue(
+      "Назва після перевірки",
+    );
+    await expect(suggestions).toHaveCount(2);
+    await suggestions
+      .nth(1)
+      .getByRole("button", { name: "Застосувати" })
+      .click();
+    await expect(page.getByLabel("Опис виробу")).toHaveValue(
+      "Опис після перевірки.",
+    );
+    await expect(suggestions.nth(0).getByRole("button")).toHaveText(
+      "Застосовано",
+    );
+    await expect(suggestions.nth(1).getByRole("button")).toHaveText(
+      "Застосовано",
+    );
   });
 
   test("keeps the listing assistant visible without opening the mobile keyboard", async ({

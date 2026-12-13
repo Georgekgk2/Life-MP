@@ -1,20 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArtisanForm, SectionHeading } from "@/components";
+import { isShowcaseEnabled } from "@/showcase/server";
 
-export const metadata: Metadata = {
+const demoMetadata: Metadata = {
   title: "Стати майстром",
   description:
     "Приєднуйтесь до спільноти українських майстрів та ремісників Life-MP. Подайте заявку на розміщення виробів у каталозі.",
 };
 
+export function generateMetadata(): Metadata {
+  if (isShowcaseEnabled()) {
+    return {
+      title: "Стати майстром",
+      description:
+        "Приєднуйтесь до спільноти українських майстрів і ремісників ЛАЙФ. Подайте заявку на розміщення виробів у каталозі.",
+    };
+  }
+  return demoMetadata;
+}
+
 export default function JoinAsArtisanPage() {
+  const showcase = isShowcaseEnabled();
+
   return (
     <div className="page-shell page-section page-section--spacious">
       <SectionHeading
         level="h1"
         eyebrow="Для майстрів та виробників"
-        title="Стати частиною спільноти Life-MP"
+        title={`Стати частиною спільноти ${showcase ? "ЛАЙФ" : "Life-MP"}`}
         description="Ми об'єднуємо українських ремісників, крафтові майстерні та локальні виробництва натуральних товарів. Запрошуємо до простору, де цінують автентичність, якість та працю людини."
       />
 
@@ -75,8 +89,9 @@ export default function JoinAsArtisanPage() {
               lineHeight: "1.5",
             }}
           >
-            Кожен майстер на Life-MP має власну персональну сторінку та розділ в
-            історіях, щоб покупці бачили людину та філософію за кожним виробом.
+            Кожен майстер на {showcase ? "ЛАЙФ" : "Life-MP"} має власну
+            персональну сторінку та розділ в історіях, щоб покупці бачили людину
+            та філософію за кожним виробом.
           </p>
         </div>
 

@@ -63,25 +63,38 @@ export async function generateOpenRouterStructured({
   if (Buffer.byteLength(body) > MAX_REQUEST_BYTES)
     throw new Error("ai_unavailable");
   let response: Response;
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
     response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body,
     });
-  } catch {
-    throw new Error("ai_unavailable");
+  } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- Upstream errors may contain sensitive fields.
+    throw new Error(
+      signal.aborted ||
+        (error instanceof Error && error.name === "TimeoutError")
+        ? "ai_timeout"
+        : "ai_unavailable",
+    );
   }
   let payload: unknown;
   try {
     payload = await response.json();
-  } catch {
-    throw new Error("ai_failed");
+  } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- Upstream errors may contain sensitive fields.
+    throw new Error(
+      signal.aborted ||
+        (error instanceof Error && error.name === "TimeoutError")
+        ? "ai_timeout"
+        : "ai_failed",
+    );
   }
   const record = payload as {
     usage?: {

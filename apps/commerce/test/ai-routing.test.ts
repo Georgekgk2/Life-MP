@@ -11,6 +11,7 @@ import {
   generateListingDraft,
   requestAssistant,
 } from "../src/modules/ai-draft/provider.js";
+import { generateOpenRouterStructured } from "../src/modules/ai-draft/openrouter-client.js";
 
 const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 
@@ -901,5 +902,196 @@ describe("unified AI fallback routing", () => {
     await expect(checkListingCompliance(complianceInput())).rejects.toThrow(
       "ai_unavailable",
     );
+  });
+
+  it("caps only the Muse moderation attempt at 25 seconds and then uses Gemini fallback", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const timeouts: number[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      timeouts.push(milliseconds);
+      return new AbortController().signal;
+    });
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com")) {
+          calls.push("openai");
+          return openAiResponse(okCompliance);
+        }
+        if (requestUrl.includes("openrouter.ai")) {
+          const model = (JSON.parse(String(init?.body)) as { model: string })
+            .model;
+          calls.push(model);
+          return new Response("{}", { status: 503 });
+        }
+        calls.push("gemini-fallback");
+        return geminiResponse(okCompliance);
+      }),
+    );
+
+    await expect(
+      checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
+    ).resolves.toEqual(okCompliance);
+    expect(calls).toContain("openai");
+    expect(calls).toContain("meta/muse-ember-1.1:free");
+    expect(calls).toContain("gemini-fallback");
+    expect(timeouts).toContain(25_000);
+    expect(timeouts).toContain(60_000);
+  });
+
+  it("keeps the shared Muse timeout budget when Gemini fallback is absent", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const timeouts: number[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      timeouts.push(milliseconds);
+      return new AbortController().signal;
+    });
+    const routerModels: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com"))
+          return openAiResponse(okCompliance);
+        if (requestUrl.includes("openrouter.ai")) {
+          const model = (JSON.parse(String(init?.body)) as { model: string })
+            .model;
+          routerModels.push(model);
+          return model === "meta/muse-ember-1.1:free"
+            ? new Response("{}", { status: 503 })
+            : openRouterResponse(okCompliance);
+        }
+        throw new Error("unexpected_provider");
+      }),
+    );
+
+    await expect(
+      checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
+    ).resolves.toEqual(okCompliance);
+    expect(routerModels).toEqual([
+      "meta/muse-ember-1.1:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+    ]);
+    expect(timeouts).toContain(60_000);
+    expect(timeouts).not.toContain(25_000);
+  });
+
+  it("uses the remaining shared deadline as the Muse cap and classifies timeout before fallback", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const timeouts: number[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      timeouts.push(milliseconds);
+      return new AbortController().signal;
+    });
+    const logged: Record<string, unknown>[] = [];
+    vi.spyOn(console, "info").mockImplementation((message) => {
+      if (typeof message === "string") logged.push(JSON.parse(message));
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) => {
+        const requestUrl = String(url);
+        if (requestUrl.includes("api.openai.com"))
+          return openAiResponse(okCompliance);
+        if (requestUrl.includes("openrouter.ai"))
+          throw new DOMException("Timed out", "TimeoutError");
+        return geminiResponse(okCompliance);
+      }),
+    );
+
+    await expect(
+      checkListingCompliance(complianceInput(), { timeoutMs: 10_000 }),
+    ).resolves.toEqual(okCompliance);
+    expect(timeouts).toContain(10_000);
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        component: "artisan_ai",
+        event: "ai_attempt",
+        task: "moderation",
+        provider: "openrouter",
+        model: "meta/muse-ember-1.1:free",
+        outcome: "error",
+        error_code: "ai_timeout",
+      }),
+    );
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        component: "artisan_ai",
+        event: "ai_attempt",
+        task: "moderation",
+        provider: "google",
+        model: GEMINI_MODEL_FLASH_LITE,
+        outcome: "success",
+        fallback: true,
+      }),
+    );
+  });
+
+  it("maps an OpenRouter fetch timeout to ai_timeout", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new DOMException("Timed out", "TimeoutError");
+      }),
+    );
+    await expect(
+      generateOpenRouterStructured({
+        instructions: "Check synthetic content.",
+        data: { text: "synthetic" },
+        schema: { type: "object" },
+        model: "meta/muse-ember-1.1:free",
+        apiKey: "test-key",
+        timeoutMs: 5_000,
+        validate: (value) => value,
+      }),
+    ).rejects.toThrow("ai_timeout");
+  });
+
+  it("maps an abort while reading the OpenRouter JSON body to ai_timeout", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue({
+      aborted: true,
+    } as AbortSignal);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          ({
+            ok: true,
+            status: 200,
+            body: null,
+            json: async () => {
+              throw new Error("body aborted");
+            },
+          }) as unknown as Response,
+      ),
+    );
+    await expect(
+      generateOpenRouterStructured({
+        instructions: "Check synthetic content.",
+        data: { text: "synthetic" },
+        schema: { type: "object" },
+        model: "meta/muse-ember-1.1:free",
+        apiKey: "test-key",
+        timeoutMs: 5_000,
+        validate: (value) => value,
+      }),
+    ).rejects.toThrow("ai_timeout");
   });
 });

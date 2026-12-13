@@ -62,7 +62,7 @@ export function SiteHeader({
       <header className="site-header">
         <div className="site-header__inner">
           <Link
-            aria-label="Life-MP — на головну"
+            aria-label={showcase ? "ЛАЙФ — на головну" : "Life-MP — на головну"}
             className="site-brand"
             href="/"
             onClick={closeMenu}
@@ -70,7 +70,7 @@ export function SiteHeader({
             <span aria-hidden="true" className="site-brand__mark">
               Л
             </span>
-            <span>Life-MP</span>
+            <span>{showcase ? "ЛАЙФ" : "Life-MP"}</span>
             <span className="site-brand__descriptor">
               {showcase ? "бета" : "демо"}
             </span>

@@ -143,8 +143,26 @@ export function InquiryForm({
   const previousFingerprint = useRef(fingerprint);
   const previousVariants = useRef(variants);
   const refreshBaseline = useRef<string | null>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   // State updates too late to stop a fast double click.
   const sending = useRef(false);
+
+  useEffect(() => {
+    if (
+      status !== "sent" &&
+      status !== "invalid" &&
+      status !== "limited" &&
+      status !== "failed" &&
+      status !== "changed"
+    ) {
+      return;
+    }
+
+    const feedback = feedbackRef.current;
+    if (!feedback) return;
+    feedback.focus({ preventScroll: true });
+    feedback.scrollIntoView({ block: "start", behavior: "auto" });
+  }, [status]);
 
   useEffect(() => {
     const changed = previousFingerprint.current !== fingerprint;
@@ -280,7 +298,13 @@ export function InquiryForm({
 
   if (status === "sent") {
     return (
-      <div className="notice" role="status" aria-live="polite">
+      <div
+        ref={feedbackRef}
+        className="notice showcase-inquiry__feedback"
+        role="status"
+        aria-live="polite"
+        tabIndex={-1}
+      >
         <p className="notice__title">Запит прийнято</p>
         <p>Спосіб зв’язку для відповіді — {selectedReplyChannel.label}.</p>
         <p>Ми не можемо підтвердити, що майстер уже отримав повідомлення.</p>
@@ -501,7 +525,12 @@ export function InquiryForm({
         </span>
       </label>
       {status === "changed" ? (
-        <div className="notice notice--warning" role="alert">
+        <div
+          ref={feedbackRef}
+          className="notice notice--warning showcase-inquiry__feedback"
+          role="alert"
+          tabIndex={-1}
+        >
           <p className="notice__title">Варіант або ціна змінилися</p>
           {mustChooseVariant ? (
             <p>
@@ -581,7 +610,12 @@ export function InquiryForm({
         </div>
       ) : null}
       {error ? (
-        <p className="artisan-cabinet__field-error" role="alert">
+        <p
+          ref={feedbackRef}
+          className="artisan-cabinet__field-error showcase-inquiry__feedback"
+          role="alert"
+          tabIndex={-1}
+        >
           {error}
         </p>
       ) : null}

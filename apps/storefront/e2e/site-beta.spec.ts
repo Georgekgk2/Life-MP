@@ -61,7 +61,7 @@ test.describe("beta page guidance and navigation", () => {
     page,
   }) => {
     await page.goto("/artisan/register");
-    await expect(page).toHaveTitle(/ЛАЙФ/);
+    await expect(page).toHaveTitle("Реєстрація кабінету майстра | ЛАЙФ");
     await expect(page.getByText(/спільноти майстрів ЛАЙФ/)).toBeVisible();
     await expect(page.getByText(/командою ЛАЙФ виключно/)).toBeVisible();
     await expect(page.getByText(/Life-MP/)).toHaveCount(0);

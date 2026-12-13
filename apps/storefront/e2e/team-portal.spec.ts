@@ -22,7 +22,11 @@ type MockListing = {
   category_slug: string | null;
   listing_type: "product" | "service";
   price_uah: number | null;
-  price_variants?: Array<{ label: string; price_uah: number }>;
+  price_variants?: Array<{
+    label: string;
+    price_uah: number;
+    description?: string | null;
+  }>;
   service_format: "offline_studio" | "online" | "on_site" | null;
   duration: string | null;
   state:
@@ -111,6 +115,30 @@ function setupMockTeamBackend(page: Page) {
           created_at: new Date().toISOString(),
         },
       ],
+      latest_decision: null,
+    },
+    {
+      id: "lst_e2e_02",
+      vendor_id: "vnd_02",
+      title: "Банна церемонія",
+      description: "Спокійна зустріч у теплому просторі.",
+      category_slug: "tilesni-praktyky",
+      listing_type: "service",
+      price_uah: 1200,
+      price_variants: [
+        {
+          label: "З картами",
+          price_uah: 1200,
+          description: "Робота з запитом через метафоричні карти.",
+        },
+      ],
+      service_format: "offline_studio",
+      duration: "90 хвилин",
+      state: "submitted",
+      submitted_at: new Date(Date.now() - 3600000).toISOString(),
+      updated_at: new Date(Date.now() - 3600000).toISOString(),
+      vendor: { id: "vnd_02", name: "Простір тепла" },
+      media: [],
       latest_decision: null,
     },
   ];
@@ -503,6 +531,9 @@ test.describe("Team Moderation Portal E2E", () => {
     await returnBtn.click();
     await expect(dialog).toBeVisible();
     await expect(
+      dialog.getByText("Додаткове застереження покупцю не показується."),
+    ).toBeVisible();
+    await expect(
       dialog.getByRole("heading", { name: "Повернути на доопрацювання?" }),
     ).toBeVisible();
     await expect(dialog.getByText("Майстер побачить цей текст")).toBeVisible();
@@ -541,6 +572,22 @@ test.describe("Team Moderation Portal E2E", () => {
     await expect(
       page.getByText("Лист майстру поставлено в чергу на надсилання"),
     ).toBeVisible();
+
+    const cardServiceReturn = page.getByRole("button", {
+      name: "Повернути на доопрацювання: Банна церемонія",
+    });
+    await cardServiceReturn.click();
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByText(
+        "У цій практиці використовують метафоричні карти. Якщо ви або хтось поруч у безпосередній небезпеці, телефонуйте",
+      ),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("link", { name: "Зателефонувати 112" }),
+    ).toHaveAttribute("href", "tel:112");
+    await dialog.getByRole("button", { name: "Скасувати" }).click();
+    await expect(dialog).not.toBeVisible();
 
     // 9. Logout
     const logoutBtn = page.getByRole("button", { name: "Вийти" });

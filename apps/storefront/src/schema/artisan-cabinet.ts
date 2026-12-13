@@ -144,7 +144,7 @@ export const artisanRegisterSchema = z.object({
     .min(3, "Вкажіть код запрошення для закритої бети")
     .max(128, "Код запрошення занадто довгий"),
   acceptedTerms: z.literal(true, {
-    error: "Потрібно підтвердити правила спільноти майстрів Life-MP",
+    error: "Потрібно підтвердити правила спільноти майстрів ЛАЙФ",
   }),
   acceptedPrivacy: z.literal(true, {
     error: "Потрібно надати згоду на обробку персональних даних",

@@ -1,0 +1,157 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ baseURL: "http://127.0.0.1:3101" });
+
+async function fillInquiry(page: import("@playwright/test").Page) {
+  await page.getByLabel("Ваше ім’я").fill("Бета тест");
+  await page
+    .getByLabel("Електронна пошта для відповіді")
+    .fill("beta@example.ua");
+  await page
+    .getByRole("textbox", { name: "Повідомлення майстру" })
+    .fill("Підкажіть, будь ласка, подробиці.");
+  await page.getByRole("checkbox").check();
+}
+
+async function expectFeedbackInView(
+  page: import("@playwright/test").Page,
+  status: import("@playwright/test").Locator,
+) {
+  await expect(status).toBeFocused();
+  const box = await status.boundingBox();
+  expect(box).not.toBeNull();
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
+}
+
+test.describe("beta buyer mobile feedback", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+  });
+
+  test("focuses and reveals acceptance after the form is replaced", async ({
+    page,
+  }) => {
+    await page.route("**/showcase/api/listings/lst_cup/inquiry", (route) =>
+      route.fulfill({ status: 202, json: { status: "sent" } }),
+    );
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await fillInquiry(page);
+    await page.getByRole("button", { name: "Надіслати запит" }).click();
+
+    const confirmation = page.locator("#showcase-inquiry").getByRole("status");
+    await expect(confirmation).toContainText("Запит прийнято");
+    await expectFeedbackInView(page, confirmation);
+  });
+
+  test("reveals, focuses, and supports retry after server failure", async ({
+    page,
+  }) => {
+    let attempt = 0;
+    await page.route("**/showcase/api/listings/lst_cup/inquiry", (route) => {
+      attempt += 1;
+      return route.fulfill({
+        status: attempt === 1 ? 500 : 202,
+        json: { status: attempt === 1 ? "error" : "sent" },
+      });
+    });
+    await page.goto("/catalog/keramika-i-posud/lst_cup");
+    await fillInquiry(page);
+    await page.getByRole("button", { name: "Надіслати запит" }).click();
+
+    const feedback = page.locator(
+      "#showcase-inquiry .showcase-inquiry__feedback",
+    );
+    await expect(feedback).toContainText("Не вдалося надіслати запит");
+    await expectFeedbackInView(page, feedback);
+    await expect(page.getByLabel("Ваше ім’я")).toHaveValue("Бета тест");
+    await expect(
+      page.getByRole("textbox", { name: "Повідомлення майстру" }),
+    ).toHaveValue("Підкажіть, будь ласка, подробиці.");
+
+    await page.getByRole("button", { name: "Надіслати запит" }).click();
+    await expect(feedback).toContainText("Запит прийнято");
+    await expectFeedbackInView(page, feedback);
+    expect(attempt).toBe(2);
+  });
+
+  for (const [name, response] of [
+    ["invalid request", { status: 400, json: { error: "invalid" } }],
+    ["rate limit", { status: 429, json: { error: "rate_limited" } }],
+    ["changed quote", { status: 409, json: { current_quote: null } }],
+  ] as const) {
+    test(`reveals and focuses feedback for ${name}`, async ({ page }) => {
+      await page.route("**/showcase/api/listings/lst_cup/inquiry", (route) =>
+        route.fulfill(response),
+      );
+      await page.goto("/catalog/keramika-i-posud/lst_cup");
+      await fillInquiry(page);
+      await page.getByRole("button", { name: "Надіслати запит" }).click();
+
+      const feedback = page.locator(
+        "#showcase-inquiry .showcase-inquiry__feedback",
+      );
+      await expect(feedback).toBeVisible();
+      await expectFeedbackInView(page, feedback);
+    });
+  }
+});
+
+test.describe("beta buyer catalog", () => {
+  test("counts categories within the selected offer type", async ({ page }) => {
+    await page.goto("/catalog?type=service");
+    await expect(
+      page.getByRole("link", { name: "Усі (1)", exact: true }),
+    ).toBeVisible();
+    const category = page
+      .locator('nav[aria-label="Категорії"] a[href*="/catalog/"]')
+      .first();
+    await expect(category).toBeVisible();
+    const categoryCount = Number(
+      (await category.innerText()).match(/\((\d+)\)/)?.[1],
+    );
+    expect(categoryCount).toBe(1);
+
+    await category.click();
+    await expect(page).toHaveURL(/\/catalog\/tilesni-praktyky\?type=service/);
+    await expect(page.locator(".showcase-result-count")).toContainText(
+      `Позицій у каталозі: ${categoryCount}`,
+    );
+    await expect(
+      page.locator("main article:not([data-demo-product])"),
+    ).toHaveCount(categoryCount);
+
+    await page.goto("/catalog?type=service&q=чашка");
+    await expect(page.locator(".showcase-result-count")).toContainText(
+      "За цим запитом позицій не знайдено",
+    );
+    await expect(page.locator('nav[aria-label="Категорії"]')).toHaveCount(0);
+  });
+
+  test("brings the first real listing closer to the first mobile viewport", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/catalog");
+    const firstListing = page
+      .locator("main article:not([data-demo-product])")
+      .first();
+    await expect(firstListing).toBeVisible();
+    const box = await firstListing.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeLessThan(700);
+  });
+
+  test("keeps demo section titles in heading navigation when collapsed", async ({
+    page,
+  }) => {
+    await page.goto("/people");
+    const demoHeading = page.getByRole("heading", { name: "Демо-майстри" });
+    await expect(demoHeading).toBeVisible();
+    await expect(
+      page.locator("[data-demo-people] details"),
+    ).not.toHaveAttribute("open");
+  });
+});

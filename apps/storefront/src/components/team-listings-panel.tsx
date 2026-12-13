@@ -20,6 +20,7 @@ import {
 import { parseModerationRationale } from "@/lib/moderation-variant";
 import { getTeamListings, moderateTeamListing } from "@/lib/team-api";
 import { useTeamDecision, useTeamList } from "@/lib/team-hooks";
+import { getListingNotice } from "@/showcase/listing-notices";
 import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
 import {
   RATIONALE_MAX,
@@ -214,6 +215,7 @@ export function TeamListingsPanel({
           danger={draft.target === "rejected"}
           busy={decision.busyId !== null}
           error={decision.dialogError}
+          publicNotice={getListingNotice(draft.item)}
           field={
             needsRationale
               ? {

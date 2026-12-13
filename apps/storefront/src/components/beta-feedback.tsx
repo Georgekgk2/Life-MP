@@ -4,6 +4,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import styles from "./beta-feedback.module.css";
 
+// Keep the draft only in this browser tab's JavaScript memory across client
+// navigation. Never put feedback text in persistent browser or server storage.
+let clientDraft = "";
+
 export function BetaFeedback() {
   const pathname = usePathname();
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -40,7 +44,9 @@ export function BetaFeedback() {
       </summary>
       <p>
         Напишіть, що було зручно або незрозуміло. Відгук не надсилається й не
-        зберігається на сайті. Не додавайте контакти, паролі чи чутливі дані.
+        записується на сайт. Чернетка лишається в пам’яті цієї вкладки та зникне
+        після її перезавантаження або закриття. Не додавайте контакти, паролі чи
+        чутливі дані.
       </p>
       <label className={styles["label"]} htmlFor="beta-feedback-text">
         Ваш відгук
@@ -53,7 +59,12 @@ export function BetaFeedback() {
         maxLength={2000}
         placeholder="Наприклад, що ви шукали і що було складно знайти"
         aria-describedby="beta-feedback-hint beta-feedback-status"
-        onChange={() => setStatus("")}
+        defaultValue={typeof window === "undefined" ? "" : clientDraft}
+        onChange={(event) => {
+          if (typeof window !== "undefined")
+            clientDraft = event.currentTarget.value;
+          setStatus("");
+        }}
       />
       <p id="beta-feedback-hint" className={styles["hint"]}>
         Після копіювання самостійно вставте текст у чат, де отримали запрошення.

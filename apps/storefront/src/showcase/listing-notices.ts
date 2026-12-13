@@ -1,5 +1,10 @@
 import type { ShowcaseListing } from "./server";
 
+export type ListingNoticeInput = Pick<
+  ShowcaseListing,
+  "listing_type" | "title" | "description" | "price_variants"
+>;
+
 export type ListingNotice = {
   kind:
     | "massage"
@@ -10,7 +15,7 @@ export type ListingNotice = {
   emergencyNumber?: "112";
 };
 
-function searchableListingSegments(listing: ShowcaseListing): string[] {
+function searchableListingSegments(listing: ListingNoticeInput): string[] {
   return [
     listing.title,
     listing.description,
@@ -47,7 +52,7 @@ function withoutExplicitNegations(text: string): string {
 
 /** Keep safety copy relevant to the individual service, not its broad category. */
 export function getListingNotice(
-  listing: ShowcaseListing,
+  listing: ListingNoticeInput,
 ): ListingNotice | null {
   const segments = searchableListingSegments(listing);
   const has = (pattern: RegExp) =>

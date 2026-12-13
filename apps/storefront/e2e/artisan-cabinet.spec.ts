@@ -442,6 +442,12 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(
       page.getByRole("heading", { name: "Огляд майстерні" }),
     ).toBeVisible();
+    await page.getByRole("link", { name: /На вітрині/ }).click();
+    await expect(
+      page.getByRole("group", { name: "Тип позиції" }).getByRole("button", {
+        name: /Вироби/,
+      }),
+    ).toBeVisible();
 
     const settings = page.getByText("Налаштування ШІ-помічника");
     await settings.click();
@@ -458,7 +464,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
     await expect(page.locator("#artisan-ai-assistant-profile")).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Перейти до AI-помічника" }),
+      page.getByRole("button", { name: "Перейти до ШІ-помічника" }),
     ).toHaveCount(0);
 
     await page.reload();
@@ -472,7 +478,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(page.getByRole("status")).toContainText("збережено");
     await page.getByRole("button", { name: "Додати позицію" }).click();
     await expect(
-      page.getByRole("button", { name: "Перейти до AI-помічника" }),
+      page.getByRole("button", { name: "Перейти до ШІ-помічника" }),
     ).toBeVisible();
     await expect(page.locator("#artisan-ai-assistant-listing")).toHaveCount(1);
     expect(backend.getAssistantRequests()).toEqual([]);

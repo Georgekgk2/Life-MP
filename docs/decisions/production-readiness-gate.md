@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-1b90975`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-a9e6e5f`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -841,3 +841,11 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Housekeeping:** `infra/scripts/housekeeping.sh` внесено в репозиторій як джерело правди (розгортається в `~/life-mp-backup/housekeeping.sh` на хості); retention узгоджено з політикою «5 релізів» — зберігаються п'ять найновіших `demo-*`, видаляються лише старші за 30 днів; `credential-anchors/` явно захищено від видалення.
 - **Без змін образів і схеми:** grant `DEMO-UPDATE-7d7535e`, source commit, run id, каталог бекапу та образи (`3dd7950e…`, `fba9ab69…`) не змінюються; міграцій немає, продакшн-пара образів не змінюється. Глобальні deployment gates залишаються незмінними.
 - **Обмеження:** credential-файли не змінюються; чинність якорів у новому каталозі має підтвердити наступний прогін `discovery`/`verify` через канонічний раннер після merge.
+### DEMO-UPDATE-a9e6e5f — пакетне оновлення залежностей Dependabot, промоція без міграцій
+
+- **Кандидат збірки:** main `a9e6e5f816f7fe9ec16033888c352b26037c722a`; PR #261 (пакетне оновлення залежностей Dependabot, deps-only: PR #240–#248); GitHub Release Container Images run 49391842866 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:c9200b85d5625957cc3acbf1a543319060881bc7e52230b6511354c7f2b5e3a2`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:6ff77e11b2241c247c7de25140b3b1330651a61965505178149f507193468952`.
+- **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()`: preflight вимагає нуль незастосованих міграцій в образі, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему. Між `7d7535e` і `a9e6e5f` schema не змінювалася (deps-only batch + docs/scripts already on main).
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-7d7535e`; схему БД не відновлювати.
+- **Стан:** Merged; promotion pending. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
+- **Обмеження:** глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

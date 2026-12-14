@@ -12,7 +12,11 @@ import {
 } from "@/components";
 import { getProductReviews } from "@/reviews/server";
 import { getCatalogSnapshot } from "@/catalog/server";
-import { getShowcaseListings, isShowcaseEnabled } from "@/showcase/server";
+import {
+  fetchPublicListingServiceReviews,
+  getShowcaseListings,
+  isShowcaseEnabled,
+} from "@/showcase/server";
 import {
   ShowcaseDemoListingView,
   ShowcaseListingView,
@@ -105,16 +109,18 @@ export default async function ProductDetailPage({
   const { from } = (await searchParams) ?? {};
   if (isShowcaseEnabled()) {
     const listings = await getShowcaseListings();
-    const isRealListing = listings?.some(
+    const listing = listings?.find(
       ({ id, category_slug }) =>
         id === productSlug && category_slug === categorySlug,
     );
-    if (isRealListing) {
+    if (listing) {
+      const serviceReviews = await fetchPublicListingServiceReviews(listing.id);
       return (
         <ShowcaseListingView
           category={categorySlug}
           id={productSlug}
           returnTo={from}
+          serviceReviews={serviceReviews}
         />
       );
     }

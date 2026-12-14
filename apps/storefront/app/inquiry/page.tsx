@@ -7,10 +7,237 @@ import {
   exchangeBuyerInquiryToken,
   fetchBuyerInquiryThread,
   postBuyerInquiryMessage,
+  submitBuyerServiceReview,
   InquiryApiError,
   type BuyerInquiryThread,
   type InquiryMessage,
 } from "@/lib/inquiry-api";
+import type {
+  BuyerOwnReview,
+  ServiceReviewModerationStatus,
+} from "@/schema/inquiry-chat";
+
+const REVIEW_STATUS_LABELS: Record<ServiceReviewModerationStatus, string> = {
+  pending: "На перевірці модерації",
+  approved: "Опубліковано",
+  hidden: "Приховано модерацією",
+};
+
+function ReviewStars({ rating }: { rating: number }) {
+  return (
+    <span
+      className="service-review__stars"
+      role="img"
+      aria-label={`Оцінка ${rating} з 5`}
+    >
+      <span aria-hidden="true">
+        {"★".repeat(rating)}
+        {"☆".repeat(Math.max(0, 5 - rating))}
+      </span>
+    </span>
+  );
+}
+
+function BuyerReviewSection({
+  thread,
+  onSubmitted,
+}: {
+  thread: BuyerInquiryThread;
+  onSubmitted: (review: BuyerOwnReview) => void;
+}) {
+  const reviewState = thread.review_state;
+  const [rating, setRating] = useState(0);
+  const [displayName, setDisplayName] = useState(thread.buyer_name);
+  const [body, setBody] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDisplayName(thread.buyer_name);
+  }, [thread.id, thread.buyer_name]);
+
+  if (!reviewState?.enabled) return null;
+
+  const existing = reviewState.existing_review;
+
+  if (existing) {
+    return (
+      <section
+        className="service-review service-review--existing inquiry-thread__review-section"
+        aria-label="Ваш відгук про послугу"
+      >
+        <div className="service-review__head">
+          <h2 className="service-review__title">Ваш відгук</h2>
+          <span
+            className={`service-review__status service-review__status--${existing.moderation_status}`}
+          >
+            {REVIEW_STATUS_LABELS[existing.moderation_status]}
+          </span>
+        </div>
+        <ReviewStars rating={existing.rating} />
+        <p className="service-review__body">{existing.body}</p>
+        <p className="service-review__author">{existing.author_display_name}</p>
+      </section>
+    );
+  }
+
+  if (reviewState.eligible) {
+    async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+      event.preventDefault();
+      if (isSubmitting) return;
+      const trimmedBody = body.trim();
+      const trimmedName = displayName.trim();
+      if (rating < 1 || rating > 5) {
+        setError("Оберіть оцінку від 1 до 5.");
+        return;
+      }
+      if (trimmedBody.length < 3 || trimmedBody.length > 1000) {
+        setError("Текст відгуку має містити від 3 до 1000 символів.");
+        return;
+      }
+      if (trimmedName.length > 80) {
+        setError("Ім’я для відгуку має містити щонайбільше 80 символів.");
+        return;
+      }
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        const review = await submitBuyerServiceReview({
+          rating,
+          body: trimmedBody,
+          ...(trimmedName ? { display_name: trimmedName } : {}),
+        });
+        onSubmitted(review);
+      } catch (err: unknown) {
+        setError(
+          err instanceof InquiryApiError
+            ? err.message
+            : "Не вдалося надіслати відгук. Спробуйте ще раз.",
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
+
+    return (
+      <section
+        className="service-review service-review--form inquiry-thread__review-section"
+        aria-label="Залишити відгук про послугу"
+      >
+        <h2 className="service-review__title">Відгук про послугу</h2>
+        <p className="service-review__note">
+          Відгук публікується після перевірки модератором. Контакти не
+          відображаються.
+        </p>
+        <form onSubmit={handleSubmit} className="service-review__form">
+          <div className="service-review__field">
+            <span
+              id="service-review-rating-label"
+              className="service-review__label"
+            >
+              Ваша оцінка
+            </span>
+            <div
+              className="service-review__rating"
+              role="radiogroup"
+              aria-labelledby="service-review-rating-label"
+            >
+              {[1, 2, 3, 4, 5].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={rating === value}
+                  aria-label={`${value} ${value === 1 ? "зірка" : "зірок"}`}
+                  className={`service-review__star${value <= rating ? " service-review__star--active" : ""}`}
+                  onClick={() => setRating(value)}
+                  disabled={isSubmitting}
+                >
+                  <span aria-hidden="true">★</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="service-review__field">
+            <label
+              htmlFor="service-review-display-name"
+              className="service-review__label"
+            >
+              Ім’я для відгуку
+            </label>
+            <input
+              id="service-review-display-name"
+              type="text"
+              className="service-review__input"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              maxLength={80}
+              disabled={isSubmitting}
+              autoComplete="name"
+            />
+          </div>
+
+          <div className="service-review__field">
+            <label
+              htmlFor="service-review-body"
+              className="service-review__label"
+            >
+              Текст відгуку
+            </label>
+            <textarea
+              id="service-review-body"
+              rows={4}
+              className="service-review__textarea"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Як пройшла послуга? Що сподобалося або варто покращити…"
+              minLength={3}
+              maxLength={1000}
+              required
+              disabled={isSubmitting}
+            />
+            <div className="service-review__field-footer">
+              <span>{body.length} / 1000</span>
+            </div>
+          </div>
+
+          {error ? (
+            <div className="notice notice--critical" role="alert">
+              <p>{error}</p>
+            </div>
+          ) : null}
+
+          <div className="service-review__actions">
+            <button
+              type="submit"
+              className="button button--primary"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? "Надсилаємо…" : "Надіслати відгук"}
+            </button>
+          </div>
+        </form>
+      </section>
+    );
+  }
+
+  if (reviewState.reason === "window_closed") {
+    return (
+      <section
+        className="service-review service-review--closed inquiry-thread__review-section"
+        aria-label="Термін подання відгуку завершився"
+      >
+        <h2 className="service-review__title">Відгук про послугу</h2>
+        <p className="service-review__note">
+          Термін подання відгуку (90 днів після надання послуги) завершився.
+        </p>
+      </section>
+    );
+  }
+
+  return null;
+}
 
 function formatTimestamp(iso: string): string {
   try {
@@ -383,6 +610,25 @@ export default function BuyerInquiryPage() {
           )}
           <div ref={messagesEndRef} />
         </section>
+
+        <BuyerReviewSection
+          thread={thread}
+          onSubmitted={(review) =>
+            setThread((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    review_state: {
+                      enabled: true,
+                      eligible: false,
+                      reason: "already_submitted" as const,
+                      existing_review: review,
+                    },
+                  }
+                : prev,
+            )
+          }
+        />
 
         {/* Reply Form or Archived Notice */}
         {thread.status === "archived" ? (

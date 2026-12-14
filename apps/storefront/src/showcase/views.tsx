@@ -17,6 +17,7 @@ import {
 } from "@/lib/artisan-listing-display";
 import { formatHryvnia } from "@/formatters";
 import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
+import type { RatingSummary } from "@/schema/inquiry-chat";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
 import { people as fixturePeople } from "@/fixtures";
 import { CatalogSearch } from "./catalog-search";
@@ -54,6 +55,116 @@ function plural(count: number, one: string, few: string, many: string) {
 
 const positions = (count: number) =>
   plural(count, "позиція", "позиції", "позицій");
+
+/** Ukrainian plural: 1 відгук, 2–4 відгуки, 5+ / 11–14 відгуків (Intl rules). */
+const reviewsLabel = (count: number) =>
+  plural(count, "відгук", "відгуки", "відгуків");
+
+export type PublicServiceReviewsData = {
+  reviews: {
+    id: string;
+    rating: number;
+    body: string;
+    author_display_name: string;
+    published_at: string;
+  }[];
+  rating_summary: RatingSummary | null;
+};
+
+function formatRatingAverage(summary: RatingSummary): string {
+  return summary.average_rating.toFixed(1);
+}
+
+function RatingPill({
+  summary,
+}: {
+  summary?: RatingSummary | null | undefined;
+}) {
+  if (!summary || summary.review_count < 1) return null;
+  return (
+    <span className="showcase-rating__pill">
+      <span aria-hidden="true">★</span>{" "}
+      <span>
+        {formatRatingAverage(summary)} · {reviewsLabel(summary.review_count)}
+      </span>
+    </span>
+  );
+}
+
+function formatReviewDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("uk-UA", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+function PublicServiceReviewsSection({
+  serviceReviews,
+  fallbackSummary,
+}: {
+  serviceReviews?: PublicServiceReviewsData | null | undefined;
+  fallbackSummary?: RatingSummary | null | undefined;
+}) {
+  if (!serviceReviews || serviceReviews.reviews.length === 0) return null;
+  const summary = serviceReviews.rating_summary ?? fallbackSummary ?? null;
+  return (
+    <section
+      className="showcase-reviews service-review"
+      aria-labelledby="service-reviews-title"
+    >
+      <p className="section-heading__eyebrow">Підтверджений контакт</p>
+      <h2 id="service-reviews-title" className="showcase-reviews__title">
+        Відгуки клієнтів
+      </h2>
+      <p className="showcase-reviews__subtitle">
+        Підтверджений контакт із майстром
+      </p>
+      {summary && summary.review_count >= 1 ? (
+        <p className="showcase-reviews__summary">
+          <span aria-hidden="true">★</span> {formatRatingAverage(summary)} ·{" "}
+          {reviewsLabel(summary.review_count)}
+        </p>
+      ) : null}
+      <ul className="showcase-reviews__list">
+        {serviceReviews.reviews.map((review) => (
+          <li key={review.id} className="showcase-reviews__card">
+            <p
+              className="service-review__stars"
+              role="img"
+              aria-label={`Оцінка ${review.rating} з 5`}
+            >
+              <span aria-hidden="true">
+                {"★".repeat(review.rating)}
+                {"☆".repeat(Math.max(0, 5 - review.rating))}
+              </span>
+            </p>
+            <p className="showcase-reviews__body service-review__body">
+              {review.body}
+            </p>
+            <p className="showcase-reviews__author">
+              <span className="service-review__author">
+                {review.author_display_name}
+              </span>
+              {review.published_at ? (
+                <>
+                  {" · "}
+                  <time dateTime={review.published_at}>
+                    {formatReviewDate(review.published_at)}
+                  </time>
+                </>
+              ) : null}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function Unavailable() {
   return (
@@ -113,6 +224,11 @@ function ListingCard({
         <p className="card__description showcase-clamp">
           {listing.description}
         </p>
+        {listing.rating_summary && listing.rating_summary.review_count >= 1 ? (
+          <p className="showcase-rating">
+            <RatingPill summary={listing.rating_summary} />
+          </p>
+        ) : null}
         <div className="card__meta">
           <strong>{formatListingPrice(listing) ?? "Ціна за запитом"}</strong>
           <Link
@@ -326,6 +442,7 @@ function ArtisanCard({
         ) : null}
         <div className="card__meta">
           <span>{positions(listings.length)}</span>
+          <RatingPill summary={artisan.rating_summary} />
         </div>
       </div>
     </article>
@@ -575,10 +692,12 @@ export async function ShowcaseListingView({
   category,
   id,
   returnTo,
+  serviceReviews,
 }: {
   category: string;
   id: string;
   returnTo?: string | undefined;
+  serviceReviews?: PublicServiceReviewsData | null | undefined;
 }) {
   const listings = await getShowcaseListings();
   if (!listings) {
@@ -632,6 +751,13 @@ export async function ShowcaseListingView({
               <Link className="text-link" href={`/people/${artisan.handle}`}>
                 {artisan.name}
               </Link>
+            </p>
+            <p className="showcase-rating">
+              <RatingPill
+                summary={
+                  serviceReviews?.rating_summary ?? listing.rating_summary
+                }
+              />
             </p>
             <a className={styles["inquiryJump"]} href="#showcase-inquiry">
               Написати майстру
@@ -717,6 +843,10 @@ export async function ShowcaseListingView({
             </div>
           </div>
         </div>
+        <PublicServiceReviewsSection
+          serviceReviews={serviceReviews}
+          fallbackSummary={listing.rating_summary}
+        />
       </div>
     </article>
   );
@@ -770,6 +900,9 @@ export async function ShowcaseArtisanView({ handle }: { handle: string }) {
                 {entry.artisan.location ?? "Майстер"}
               </p>
               <h1>{entry.artisan.name}</h1>
+              <p className="showcase-rating">
+                <RatingPill summary={entry.artisan.rating_summary} />
+              </p>
               {entry.artisan.summary ? (
                 <p className="page-intro__lead showcase-text">
                   {entry.artisan.summary}

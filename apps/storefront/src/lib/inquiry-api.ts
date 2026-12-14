@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import {
   buyerInquiryThreadSchema,
+  buyerOwnReviewSchema,
   inquiryMessageSchema,
   inquiryStatusSchema,
   vendorInquirySummarySchema,
   vendorInquiryThreadSchema,
   type BuyerInquiryThread,
+  type BuyerOwnReview,
   type InquiryMessage,
   type InquiryStatus,
   type VendorInquirySummary,
@@ -15,6 +17,7 @@ import {
 
 export type {
   BuyerInquiryThread,
+  BuyerOwnReview,
   InquiryMessage,
   InquiryStatus,
   VendorInquirySummary,
@@ -34,7 +37,20 @@ export type InquiryApiErrorCode =
   | "payload_too_large"
   | "rate_limited"
   | "network"
-  | "server";
+  | "server"
+  | "inquiry_not_completed"
+  | "review_window_closed"
+  | "service_only"
+  | "review_exists"
+  | "self_review_forbidden";
+
+const SERVICE_REVIEW_CONFLICT_CODES: readonly InquiryApiErrorCode[] = [
+  "inquiry_not_completed",
+  "review_window_closed",
+  "service_only",
+  "review_exists",
+  "self_review_forbidden",
+];
 
 export class InquiryApiError extends Error {
   readonly status: number;
@@ -228,6 +244,68 @@ function unwrapThread(data: unknown): unknown {
   return data;
 }
 
+function serviceReviewConflictMessage(code: InquiryApiErrorCode): string {
+  switch (code) {
+    case "inquiry_not_completed":
+      return "Відгук можна залишити лише після підтвердження надання послуги майстром.";
+    case "review_window_closed":
+      return "Термін для відгуку вже минув. Дізнайтеся подробиці у майстра в діалозі.";
+    case "service_only":
+      return "Відгуки доступні лише для послуг. Ця позиція — товар, тож відгук залишити не можна.";
+    case "review_exists":
+      return "Ви вже залишили відгук для цієї послуги. Один відгук на одне звернення.";
+    case "self_review_forbidden":
+      return "Не можна оцінювати власну послугу.";
+    default:
+      return "Не вдалося надіслати відгук. Спробуйте ще раз.";
+  }
+}
+
+function mapReviewStatusToError(
+  status: number,
+  conflictCode: InquiryApiErrorCode | undefined,
+): InquiryApiError {
+  switch (status) {
+    case 409:
+      if (conflictCode) {
+        return new InquiryApiError(
+          409,
+          conflictCode,
+          serviceReviewConflictMessage(conflictCode),
+        );
+      }
+      return new InquiryApiError(
+        409,
+        "conflict",
+        "Не вдалося надіслати відгук: стан діалогу змінився. Оновіть сторінку та спробуйте ще раз.",
+      );
+    case 422:
+      return new InquiryApiError(
+        422,
+        "validation",
+        "Перевірте оцінку та текст відгуку (від 3 до 1000 символів) і спробуйте ще раз.",
+      );
+    case 429:
+      return new InquiryApiError(
+        429,
+        "rate_limited",
+        "Забагато спроб. Зачекайте кілька хвилин і спробуйте ще раз.",
+      );
+    case 404:
+      return new InquiryApiError(
+        404,
+        "not_found",
+        "Відгуки для цього діалогу зараз недоступні. Можливо, сервіс оцінювання вимкнено або посилання застаріло.",
+      );
+    default:
+      return mapStatusToError(status);
+  }
+}
+
+const buyerReviewResponseSchema = z.object({
+  review: buyerOwnReviewSchema,
+});
+
 const buyerPostMessageSchema = z.object({
   message: inquiryMessageSchema,
   thread_status: inquiryStatusSchema,
@@ -394,4 +472,51 @@ export async function updateVendorInquiryStatus(
     { method: "PATCH", body: { status } },
   );
   return parseOrThrow(vendorStatusUpdateSchema, unwrapThread(data));
+}
+
+/**
+ * Submits the buyer's verified-contact service review. On 409 the BFF forwards
+ * an allowlisted conflict code, so the buyer sees an accurate Ukrainian reason
+ * without any raw upstream text ever reaching the browser.
+ */
+export async function submitBuyerServiceReview(input: {
+  rating: number;
+  body: string;
+  display_name?: string;
+}): Promise<BuyerOwnReview> {
+  let response: Response;
+  try {
+    response = await fetch(`${BUYER_API_BASE}/review`, {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw mapStatusToError(0);
+  }
+
+  if (!response.ok) {
+    let conflictCode: InquiryApiErrorCode | undefined;
+    if (response.status === 409) {
+      const data: unknown = await response.json().catch(() => null);
+      const code = asRecord(data)?.["code"];
+      if (
+        typeof code === "string" &&
+        SERVICE_REVIEW_CONFLICT_CODES.includes(code as InquiryApiErrorCode)
+      ) {
+        conflictCode = code as InquiryApiErrorCode;
+      }
+    }
+    throw mapReviewStatusToError(response.status, conflictCode);
+  }
+
+  const data: unknown = await response.json().catch(() => null);
+  const parsed = buyerReviewResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw serverError();
+  }
+  return parsed.data.review;
 }

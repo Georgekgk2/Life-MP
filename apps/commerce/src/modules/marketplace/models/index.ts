@@ -21,3 +21,4 @@ export * from "./product-review.js";
 export * from "./review-moderation-decision.js";
 export * from "./listing-inquiry.js";
 export * from "./inquiry-message.js";
+export * from "./listing-review.js";

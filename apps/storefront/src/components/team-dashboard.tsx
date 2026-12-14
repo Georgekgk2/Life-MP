@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { TeamApplicationsPanel } from "@/components/team-applications-panel";
 import { TeamListingsPanel } from "@/components/team-listings-panel";
+import { TeamServiceReviewsPanel } from "@/components/team-service-reviews-panel";
 import {
   getTeamApplications,
   getTeamListings,
@@ -17,6 +18,7 @@ import { teamRoleLabels, type TeamMe } from "@/schema/team-portal";
 const TABS = [
   { id: "applications", label: "Заявки майстрів" },
   { id: "listings", label: "Вироби та послуги" },
+  { id: "service-reviews", label: "Відгуки про послуги" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -209,8 +211,13 @@ export function TeamDashboard() {
                 onUnauthorized={handleUnauthorized}
                 onChanged={() => void refreshCounts()}
               />
-            ) : (
+            ) : id === "listings" ? (
               <TeamListingsPanel
+                onUnauthorized={handleUnauthorized}
+                onChanged={() => void refreshCounts()}
+              />
+            ) : (
+              <TeamServiceReviewsPanel
                 onUnauthorized={handleUnauthorized}
                 onChanged={() => void refreshCounts()}
               />

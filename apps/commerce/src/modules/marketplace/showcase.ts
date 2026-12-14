@@ -7,6 +7,7 @@ import {
   createApprovedListingSnapshot,
   parseApprovedListingSnapshot,
 } from "./listing-version.js";
+import { isServiceReviewsEnabled } from "./service-reviews.js";
 
 type Row = Record<string, unknown>;
 
@@ -31,7 +32,9 @@ export type ShowcaseListing = {
     summary: string | null;
     location: string | null;
     public_contacts?: PublicContacts;
+    rating_summary?: { average_rating: number; review_count: number } | null;
   };
+  rating_summary: { average_rating: number; review_count: number } | null;
 };
 
 /**
@@ -107,11 +110,46 @@ export async function listShowcaseListings(
   if (rows.length === 0) return [];
 
   const vendorIds = [...new Set(rows.map((row) => row["vendor_id"] as string))];
+  const reviewsEnabled = isServiceReviewsEnabled();
   const [vendors, profiles, presented] = await Promise.all([
     service.listVendors({ id: vendorIds, status: "active" }),
     service.listVendorProfiles({ vendor_id: vendorIds }),
     presentListings(rows, service, { usePublishedSnapshot: true }),
   ]);
+  const listingSummaries: Map<
+    string,
+    { average_rating: number; review_count: number }
+  > = new Map();
+  const vendorSummaries: Map<
+    string,
+    { average_rating: number; review_count: number }
+  > = new Map();
+  if (
+    reviewsEnabled &&
+    typeof service.getApprovedRatingSummariesByListingIds === "function"
+  ) {
+    const listingIds = presented.map((row) => row["id"] as string);
+    const byListing =
+      await service.getApprovedRatingSummariesByListingIds(listingIds);
+    for (const [listingId, summary] of byListing) {
+      listingSummaries.set(listingId, {
+        average_rating: summary.average_rating,
+        review_count: summary.review_count,
+      });
+    }
+    if (typeof service.getApprovedRatingSummaryByVendorId === "function") {
+      for (const vendorId of vendorIds) {
+        const summary =
+          await service.getApprovedRatingSummaryByVendorId(vendorId);
+        if (summary) {
+          vendorSummaries.set(vendorId, {
+            average_rating: summary.average_rating,
+            review_count: summary.review_count,
+          });
+        }
+      }
+    }
+  }
 
   return presented.flatMap((row) => {
     const vendorId = row["vendor_id"] as string;
@@ -141,6 +179,9 @@ export async function listShowcaseListings(
             width,
             height,
           })),
+          rating_summary: reviewsEnabled
+            ? (listingSummaries.get(row["id"] as string) ?? null)
+            : null,
           artisan: {
             handle: vendor["handle"] as string,
             name: vendor["name"] as string,
@@ -148,6 +189,9 @@ export async function listShowcaseListings(
             location: (profile?.["location"] as string | null) ?? null,
             ...(isPublicContacts(contacts)
               ? { public_contacts: contacts }
+              : {}),
+            ...(reviewsEnabled
+              ? { rating_summary: vendorSummaries.get(vendorId) ?? null }
               : {}),
           },
         },

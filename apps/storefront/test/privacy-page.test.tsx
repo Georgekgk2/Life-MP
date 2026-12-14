@@ -76,6 +76,22 @@ describe("PrivacyPage (/privacy)", () => {
     expect(markup).toContain("не зберігаються в базі даних ЛАЙФ");
   });
 
+  it("discloses verified-contact service reviews behind their feature flag", () => {
+    const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
+
+    // Collection: only after confirmed service delivery, moderated before
+    // publication, contacts never published.
+    expect(markup).toContain("Коли функція відгуків для послуг активна");
+    expect(markup).toContain("після підтвердження надання послуги");
+    expect(markup).toContain("публічне ім’я, оцінка від 1 до 5 і текст");
+    expect(markup).toContain("проходять модерацію перед публікацією");
+    expect(markup).toContain("контакти покупця не публікуються");
+    // Retention: stored until deletion on request or by moderation decision.
+    expect(markup).toContain("Відгуки про послуги");
+    expect(markup).toContain("зберігаються до видалення");
+    expect(markup).toContain("за запитом покупця чи рішенням модерації");
+  });
+
   it("renders data retention timelines, user rights, and AI opt-out disclosure", () => {
     const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
 

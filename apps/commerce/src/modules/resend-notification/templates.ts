@@ -302,6 +302,31 @@ export function renderInquiryMessageNotificationEmail(input: {
 export const renderBuyerInquiryReplyEmail =
   renderInquiryMessageNotificationEmail;
 
+/**
+ * Body-free invite after a service inquiry is completed. Carries no tokens:
+ * the buyer opens their saved `/inquiry` link to leave a review.
+ */
+export function renderBuyerServiceCompletedEmail(input: {
+  actionUrl: string;
+  listingTitle?: string | null;
+}): EmailContent {
+  return renderLayout({
+    subject: "ЛАЙФ: поділіться відгуком про послугу",
+    paragraphs: [
+      "Вітаємо!",
+      input.listingTitle
+        ? `Ваше звернення про «${input.listingTitle}» завершено.`
+        : "Ваше звернення завершено.",
+      "Будемо вдячні, якщо ви поділитеся відгуком про послугу за вашим збереженим посиланням на діалог.",
+    ],
+    action: {
+      label: "Відкрити діалог і залишити відгук",
+      url: input.actionUrl,
+    },
+    footer: BUYER_FOOTER,
+  });
+}
+
 function stringField(data: Record<string, unknown>, key: string): string {
   const value = data[key];
   return typeof value === "string" ? value : "";

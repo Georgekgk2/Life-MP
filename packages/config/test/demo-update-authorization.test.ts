@@ -29,7 +29,7 @@ const CONTRACT_P2_GATES = Object.freeze({
 const DEFAULT_RUNNER_SCRIPT = `#!/usr/bin/env node
 // Real promote-public-demo.mjs runner script
 import { execFileSync } from "node:child_process";
-console.log("Starting scoped demo update DEMO-UPDATE-4634787");
+console.log("Starting scoped demo update DEMO-UPDATE-8c2e606");
 execFileSync("ssh", ["medgemma-user@34.139.21.224", "whoami"], { stdio: "inherit" });
 `;
 
@@ -47,11 +47,11 @@ const DEFAULT_COMPOSE_YAML = `services:
   redis:
     image: redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:f8791fcb06c84c66041a9e70e773655735d355b6122da79fc0cff500b84ed01e
+    image: ghcr.io/georgekgk2/life-commerce@sha256:2984acda5f7a68630211071e4b661fa09be22eb8fda7315f9b5ffccc35e9ebc5
     environment:
       NODE_ENV: production
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:3d1fbde67748feb2e48dc9282d4cce20de11d9f39d409c2395f8aa8d649d2363
+    image: ghcr.io/georgekgk2/life-storefront@sha256:564607ce67ce1b34ba90f27a91c1659081f1f08d6da35633948d80f63b2c1b32
     environment:
       NODE_ENV: production
       LIFE_RUNTIME_ENV: public-demo
@@ -107,22 +107,22 @@ function setupFixture(
 
   if (includeGrant) {
     policy["scoped_demo_update"] = {
-      id: "DEMO-UPDATE-4634787",
+      id: "DEMO-UPDATE-8c2e606",
       environment: "public-demo",
       host: "34.139.21.224",
       ssh_user: "medgemma-user",
       public_origin: "https://life-mp.pp.ua",
-      source_commit: "4634787333cb2d784394f7b4991f5f3b1d07da51",
-      release_run_id: 49160989810,
+      source_commit: "8c2e60694c969238cbc2d0428347aa77e650122c",
+      release_run_id: 49181230105,
       compose_path: CONTRACT_COMPOSE_PATH,
       project_name: "life-mp",
       host_deploy_directory: "/opt/life-mp/current/deploy",
-      host_backup_directory: "/var/backups/life-mp/demo-4634787",
+      host_backup_directory: "/var/backups/life-mp/demo-8c2e606",
       images: {
         commerce:
-          "ghcr.io/georgekgk2/life-commerce@sha256:f8791fcb06c84c66041a9e70e773655735d355b6122da79fc0cff500b84ed01e",
+          "ghcr.io/georgekgk2/life-commerce@sha256:2984acda5f7a68630211071e4b661fa09be22eb8fda7315f9b5ffccc35e9ebc5",
         storefront:
-          "ghcr.io/georgekgk2/life-storefront@sha256:3d1fbde67748feb2e48dc9282d4cce20de11d9f39d409c2395f8aa8d649d2363",
+          "ghcr.io/georgekgk2/life-storefront@sha256:564607ce67ce1b34ba90f27a91c1659081f1f08d6da35633948d80f63b2c1b32",
       },
       operations: ["discovery", "promote", "verify", "rollback"],
       runner: {
@@ -143,21 +143,21 @@ function setupFixture(
   );
 }
 
-describe("DEMO-UPDATE-4634787 authorization & containment integration", () => {
+describe("DEMO-UPDATE-8c2e606 authorization & containment integration", () => {
   it("passes scanner and authorization when valid bounded grant is present", () => {
     const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-pass-"));
     try {
       setupFixture(tempDir);
 
       const grant = readDemoUpdateAuthorization(tempDir);
-      expect(grant.id).toBe("DEMO-UPDATE-4634787");
+      expect(grant.id).toBe("DEMO-UPDATE-8c2e606");
       expect(grant.environment).toBe("public-demo");
       expect(grant.host).toBe("34.139.21.224");
       expect(grant.images.commerce).toBe(
-        "ghcr.io/georgekgk2/life-commerce@sha256:f8791fcb06c84c66041a9e70e773655735d355b6122da79fc0cff500b84ed01e",
+        "ghcr.io/georgekgk2/life-commerce@sha256:2984acda5f7a68630211071e4b661fa09be22eb8fda7315f9b5ffccc35e9ebc5",
       );
       expect(grant.images.storefront).toBe(
-        "ghcr.io/georgekgk2/life-storefront@sha256:3d1fbde67748feb2e48dc9282d4cce20de11d9f39d409c2395f8aa8d649d2363",
+        "ghcr.io/georgekgk2/life-storefront@sha256:564607ce67ce1b34ba90f27a91c1659081f1f08d6da35633948d80f63b2c1b32",
       );
 
       const scanResult = scanDeploymentContainment(tempDir);
@@ -414,7 +414,7 @@ describe("DEMO-UPDATE-4634787 authorization & containment integration", () => {
     const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-bad-compose-image-"));
     try {
       const badComposeYaml = DEFAULT_COMPOSE_YAML.replace(
-        "ghcr.io/georgekgk2/life-commerce@sha256:f8791fcb06c84c66041a9e70e773655735d355b6122da79fc0cff500b84ed01e",
+        "ghcr.io/georgekgk2/life-commerce@sha256:2984acda5f7a68630211071e4b661fa09be22eb8fda7315f9b5ffccc35e9ebc5",
         "ghcr.io/georgekgk2/life-commerce:latest",
       );
       setupFixture(tempDir, { composeYaml: badComposeYaml });

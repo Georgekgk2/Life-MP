@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-4634787)** |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-8c2e606)** |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -180,6 +180,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-c6d42d9)** | Виправлення видимості звернення та повідомлення про відгук, PR #214, run 49133667531; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Scoped Demo Update (DEMO-UPDATE-bd21cfd)** | Прибирання фото й товару видаленої позиції та причини автоматичного прапорця для модератора, PR #216, run 49144758999; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Scoped Demo Update (DEMO-UPDATE-4634787)** | Журнал прибирання видаленої позиції, шапка планшета, прапорці модерації по позиції (#220), Dependabot overrides (#221), асистент майстра (#222), run 49160989810; одна адитивна міграція індексу `Migration20261213200000` | **Promoted and verified 14.12.2026** |
+| **Scoped Demo Update (DEMO-UPDATE-8c2e606)** | Чесні застереження «Це мило не лікує…», PR #224, run 49181230105; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

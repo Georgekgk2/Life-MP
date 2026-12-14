@@ -8,9 +8,9 @@ OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
 STATE=/var/backups/life-mp/demo-7d7535e
-PREVIOUS_STATE=/var/backups/life-mp/demo-9e484fc
-ROUTING_STATE=/var/backups/life-mp/demo-3d12005
-CLOUDFLARE_STATE=/var/backups/life-mp/demo-cloudflare
+# Credential checksum anchors live outside backup rotation and must never be
+# deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
+CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
 COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:3dd7950e2306bbc4769de77e81e224a40054cba1395081bd3e9acdb34da4e41e
 STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:fba9ab69b006c1c3b11999a190cba8dbc97c78171d9af7340e6dbb304c2d2d14
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
@@ -35,20 +35,20 @@ for tool in docker jq curl sha256sum base64 flock; do command -v "$tool" >/dev/n
 verify_routing_env() {
   test -f "$DIR/.env.routing" && test ! -L "$DIR/.env.routing" || return 1
   test "$(stat -c '%a' "$DIR/.env.routing")" = 600 || return 1
-  test -f "$ROUTING_STATE/routing-env.sha256" && test ! -L "$ROUTING_STATE/routing-env.sha256" || return 1
-  sha256sum -c "$ROUTING_STATE/routing-env.sha256" >/dev/null || return 1
+  test -f "$CREDENTIAL_ANCHORS/routing-env.sha256" && test ! -L "$CREDENTIAL_ANCHORS/routing-env.sha256" || return 1
+  sha256sum -c "$CREDENTIAL_ANCHORS/routing-env.sha256" >/dev/null || return 1
 }
 verify_openai_env() {
   test -f "$DIR/.env.openai" && test ! -L "$DIR/.env.openai" || return 1
   test "$(stat -c '%a' "$DIR/.env.openai")" = 600 || return 1
-  test -f "$PREVIOUS_STATE/openai-env.sha256" && test ! -L "$PREVIOUS_STATE/openai-env.sha256" || return 1
-  sha256sum -c "$PREVIOUS_STATE/openai-env.sha256" >/dev/null || return 1
+  test -f "$CREDENTIAL_ANCHORS/openai-env.sha256" && test ! -L "$CREDENTIAL_ANCHORS/openai-env.sha256" || return 1
+  sha256sum -c "$CREDENTIAL_ANCHORS/openai-env.sha256" >/dev/null || return 1
 }
 verify_cloudflare_env() {
   test -f "$DIR/.env.cloudflare" && test ! -L "$DIR/.env.cloudflare" || return 1
   test "$(stat -c '%a' "$DIR/.env.cloudflare")" = 600 || return 1
-  test -f "$CLOUDFLARE_STATE/cloudflare-env.sha256" && test ! -L "$CLOUDFLARE_STATE/cloudflare-env.sha256" || return 1
-  sha256sum -c "$CLOUDFLARE_STATE/cloudflare-env.sha256" >/dev/null || return 1
+  test -f "$CREDENTIAL_ANCHORS/cloudflare-env.sha256" && test ! -L "$CREDENTIAL_ANCHORS/cloudflare-env.sha256" || return 1
+  sha256sum -c "$CREDENTIAL_ANCHORS/cloudflare-env.sha256" >/dev/null || return 1
 }
 verify_credentials() {
   verify_openai_env || return 1

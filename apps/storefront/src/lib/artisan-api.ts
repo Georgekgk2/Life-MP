@@ -47,13 +47,126 @@ export type ArtisanApiErrorCode =
 export class ArtisanApiError extends Error {
   readonly status: number;
   readonly code: ArtisanApiErrorCode;
+  readonly resetAt?: string;
+  readonly retryAfterSeconds?: number;
+  readonly vendorDailyLimit?: number;
 
-  constructor(status: number, code: ArtisanApiErrorCode, message: string) {
+  constructor(
+    status: number,
+    code: ArtisanApiErrorCode,
+    message: string,
+    meta?: {
+      resetAt?: string;
+      retryAfterSeconds?: number;
+      vendorDailyLimit?: number;
+    },
+  ) {
     super(message);
     this.name = "ArtisanApiError";
     this.status = status;
     this.code = code;
+    if (meta?.resetAt !== undefined) {
+      this.resetAt = meta.resetAt;
+    }
+    if (meta?.retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = meta.retryAfterSeconds;
+    }
+    if (meta?.vendorDailyLimit !== undefined) {
+      this.vendorDailyLimit = meta.vendorDailyLimit;
+    }
   }
+}
+
+export const IMAGE_GENERATION_LOW_REMAINING_THRESHOLD = 5;
+export const IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT = 30;
+
+export function formatQuotaResetRemaining(
+  input: { resetAt?: string | null; retryAfterSeconds?: number | null },
+  nowMs = Date.now(),
+): string | null {
+  let remainingSeconds: number | null = null;
+  const resetMs = input.resetAt ? Date.parse(input.resetAt) : Number.NaN;
+  if (Number.isFinite(resetMs)) {
+    remainingSeconds = Math.ceil((resetMs - nowMs) / 1000);
+  } else if (
+    typeof input.retryAfterSeconds === "number" &&
+    Number.isFinite(input.retryAfterSeconds)
+  ) {
+    remainingSeconds = input.retryAfterSeconds;
+  }
+  if (
+    remainingSeconds === null ||
+    !Number.isFinite(remainingSeconds) ||
+    remainingSeconds <= 0
+  ) {
+    return null;
+  }
+  if (remainingSeconds < 60) {
+    return "менше 1 хв";
+  }
+  const totalMinutes = Math.ceil(remainingSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) {
+    return `${hours} год ${minutes} хв`;
+  }
+  if (hours > 0) {
+    return `${hours} год`;
+  }
+  return `${minutes} хв`;
+}
+
+export function formatKyivResetTime(resetAtIso?: string | null): string | null {
+  if (!resetAtIso) return null;
+  const resetMs = Date.parse(resetAtIso);
+  if (!Number.isFinite(resetMs)) return null;
+  return new Intl.DateTimeFormat("uk-UA", {
+    timeZone: "Europe/Kyiv",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(resetMs));
+}
+
+export function formatGenerationCountUk(count: number): string {
+  const normalized = Number.isFinite(count) ? Math.trunc(count) : 0;
+  const abs = Math.abs(normalized);
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) {
+    return `${normalized} генерація`;
+  }
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${normalized} генерації`;
+  }
+  return `${normalized} генерацій`;
+}
+
+export function formatImageQuotaExhaustedMessage(
+  input?: {
+    resetAt?: string | null;
+    retryAfterSeconds?: number | null;
+    limit?: number | null;
+  },
+  nowMs = Date.now(),
+): string {
+  const remaining = formatQuotaResetRemaining(
+    {
+      ...(input?.resetAt ? { resetAt: input.resetAt } : {}),
+      ...(input?.retryAfterSeconds
+        ? { retryAfterSeconds: input.retryAfterSeconds }
+        : {}),
+    },
+    nowMs,
+  );
+  if (!remaining) {
+    return "Денний ліміт генерації фото вичерпано. Спробуйте завтра або завантажте власне фото.";
+  }
+  const limit = input?.limit;
+  const limitPart = limit ? ` (${limit} із ${limit})` : "";
+  const kyivTime = formatKyivResetTime(input?.resetAt);
+  const kyivPart = kyivTime ? ` (о ${kyivTime} за київським часом)` : "";
+  return `Денний ліміт генерації фото вичерпано${limitPart}. Ліміт оновиться через ${remaining}${kyivPart}. Поки що ви можете завантажити власне фото.`;
 }
 
 export type VendorRecord = {
@@ -260,7 +373,12 @@ async function mapResponseToError(
     | "image-attach",
 ): Promise<ArtisanApiError> {
   const status = response.status;
-  const body = await safeJson<{ code?: unknown }>(response);
+  const body = await safeJson<{
+    code?: unknown;
+    reset_at?: unknown;
+    retry_after_seconds?: unknown;
+    vendor_daily_limit?: unknown;
+  }>(response);
   const serverCode = typeof body?.code === "string" ? body.code : undefined;
 
   if (context === "image-generation") {
@@ -296,12 +414,53 @@ async function mapResponseToError(
           "validation",
           "Не вдалося згенерувати фото. Перевірте згоду та нотатку й спробуйте ще раз.",
         );
-      case 429:
+      case 429: {
+        const resetAt =
+          typeof body?.reset_at === "string" &&
+          body.reset_at &&
+          Number.isFinite(Date.parse(body.reset_at))
+            ? body.reset_at
+            : undefined;
+        let retryAfterSeconds: number | undefined;
+        if (
+          typeof body?.retry_after_seconds === "number" &&
+          Number.isInteger(body.retry_after_seconds) &&
+          body.retry_after_seconds >= 1 &&
+          body.retry_after_seconds <= 86_400
+        ) {
+          retryAfterSeconds = body.retry_after_seconds;
+        }
+        if (retryAfterSeconds === undefined) {
+          const retryAfterHeader = response.headers.get("retry-after");
+          if (retryAfterHeader && /^\d+$/.test(retryAfterHeader)) {
+            retryAfterSeconds = Math.min(
+              86_400,
+              Math.max(1, Number.parseInt(retryAfterHeader, 10)),
+            );
+          }
+        }
+        const vendorDailyLimit =
+          typeof body?.vendor_daily_limit === "number" &&
+          Number.isInteger(body.vendor_daily_limit) &&
+          body.vendor_daily_limit >= 1 &&
+          body.vendor_daily_limit <= 500
+            ? body.vendor_daily_limit
+            : undefined;
         return new ArtisanApiError(
           429,
           "rate_limited",
-          "Денний ліміт генерації фото вичерпано. Спробуйте завтра або завантажте власне фото.",
+          formatImageQuotaExhaustedMessage({
+            ...(resetAt ? { resetAt } : {}),
+            ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
+            ...(vendorDailyLimit ? { limit: vendorDailyLimit } : {}),
+          }),
+          {
+            ...(resetAt ? { resetAt } : {}),
+            ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
+            ...(vendorDailyLimit ? { vendorDailyLimit } : {}),
+          },
         );
+      }
       case 503:
         return new ArtisanApiError(
           503,

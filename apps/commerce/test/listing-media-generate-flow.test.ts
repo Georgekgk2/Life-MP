@@ -189,6 +189,7 @@ function makeContext(scope: unknown, body: unknown) {
     auth_context: { actor_id: "vendor_user_1", auth_identity_id: "auth_1" },
     scope,
   } as unknown as MedusaRequest;
+  const setHeader = vi.fn();
   const res = {
     status(code: number) {
       statusCode = code;
@@ -198,7 +199,7 @@ function makeContext(scope: unknown, body: unknown) {
       responseBody = payload as Record<string, unknown>;
       return res;
     },
-    setHeader: vi.fn(),
+    setHeader,
     set: vi.fn(function (this: unknown) {
       return res;
     }),
@@ -206,6 +207,7 @@ function makeContext(scope: unknown, body: unknown) {
   return {
     req,
     res,
+    setHeader,
     getStatus: () => statusCode,
     getBody: () => responseBody,
   };
@@ -303,6 +305,8 @@ describe("POST media/generate", () => {
       accountSlot: "cf-1",
       latencyMs: 42,
       remainingVendorDaily: 7,
+      vendorDailyLimit: 30,
+      quotaResetAt: "2026-12-15T00:00:00.000Z",
     });
     const ctx = makeContext(scope, { consent: true, note: "теплий тон" });
 
@@ -312,6 +316,8 @@ describe("POST media/generate", () => {
     const body = ctx.getBody();
     expect(body["model"]).toBe(MODEL);
     expect(body["remaining_vendor_daily"]).toBe(7);
+    expect(body["vendor_daily_limit"]).toBe(30);
+    expect(body["quota_reset_at"]).toBe("2026-12-15T00:00:00.000Z");
     expect(typeof body["expires_at"]).toBe("string");
     const dataUrl = body["preview_data_url"] as string;
     expect(dataUrl.startsWith("data:image/webp;base64,")).toBe(true);
@@ -363,12 +369,41 @@ describe("POST media/generate", () => {
     expect(ctx.getStatus()).toBe(429);
     expect(ctx.getBody()["code"]).toBe("quota_vendor");
     expect(ctx.getBody()["message"]).toContain("денний ліміт");
+    expect(ctx.getBody()["reset_at"]).toMatch(/T00:00:00\.000Z$/);
+    expect(ctx.getBody()["retry_after_seconds"]).toBeGreaterThanOrEqual(1);
+    expect(ctx.getBody()["retry_after_seconds"]).toBeLessThanOrEqual(86_400);
+    expect(ctx.setHeader).toHaveBeenCalledWith(
+      "Retry-After",
+      String(ctx.getBody()["retry_after_seconds"]),
+    );
+    expect(ctx.getBody()).not.toHaveProperty("vendor_daily_limit");
     expect(service.createAuditEvents).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "image_generation.requested",
         payload: expect.objectContaining({ outcome: "quota_vendor" }),
       }),
     );
+  });
+
+  it("passes error quota metadata through on 429", async () => {
+    const { scope } = makeService();
+    mocks.generate.mockRejectedValue(
+      new ImageGenerationError("quota_global", undefined, {
+        resetAt: "2026-12-15T00:00:00.000Z",
+        retryAfterSeconds: 123,
+        vendorDailyLimit: 30,
+      }),
+    );
+    const ctx = makeContext(scope, { consent: true });
+
+    await generateImage(ctx.req, ctx.res);
+
+    expect(ctx.getStatus()).toBe(429);
+    expect(ctx.getBody()["code"]).toBe("quota_global");
+    expect(ctx.getBody()["reset_at"]).toBe("2026-12-15T00:00:00.000Z");
+    expect(ctx.getBody()["retry_after_seconds"]).toBe(123);
+    expect(ctx.getBody()["vendor_daily_limit"]).toBe(30);
+    expect(ctx.setHeader).toHaveBeenCalledWith("Retry-After", "123");
   });
 
   it("returns 503 without generating when image generation is disabled", async () => {

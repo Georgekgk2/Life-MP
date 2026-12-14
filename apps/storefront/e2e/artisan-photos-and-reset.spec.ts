@@ -622,4 +622,258 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
       fullPage: true,
     });
   });
+
+  test("enforces 30/day vendor image generation quota with low-remaining warning, live reset countdown, and 429 rate limit notice", async ({
+    page,
+  }, testInfo) => {
+    let generateCalls = 0;
+    const PREVIEW_DATA_URL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+    const fiveHoursAhead = new Date(Date.now() + 5 * 3600 * 1000).toISOString();
+
+    await mockCabinet(page, baseListing(), {
+      ...ENABLED_UPLOAD,
+      image_generation_enabled: true,
+    });
+
+    await page.route(
+      "**/artisan/api/listings/*/media/generate",
+      async (route) => {
+        generateCalls += 1;
+        if (generateCalls === 1) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              preview_data_url: PREVIEW_DATA_URL,
+              preview_token: "ptok_quota_1",
+              expires_at: "2026-12-14T12:00:00.000Z",
+              model: "workers-ai/@cf/black-forest-labs/flux-1-schnell",
+              remaining_vendor_daily: 5,
+              vendor_daily_limit: 30,
+            }),
+          });
+          return;
+        }
+        if (generateCalls === 2) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              preview_data_url: PREVIEW_DATA_URL,
+              preview_token: "ptok_quota_2",
+              expires_at: "2026-12-14T12:00:00.000Z",
+              model: "workers-ai/@cf/black-forest-labs/flux-1-schnell",
+              remaining_vendor_daily: 0,
+              vendor_daily_limit: 30,
+              quota_reset_at: fiveHoursAhead,
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "rate_limited",
+            reset_at: fiveHoursAhead,
+            retry_after_seconds: 18000,
+          }),
+        });
+      },
+    );
+
+    await openCabinet(page);
+
+    await page
+      .getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Фото позиції" }),
+    ).toBeVisible();
+
+    const consentCheckbox = page.getByLabel(
+      /Дозволяю передавати назву, опис, категорію позиції та нотатку/,
+    );
+    await consentCheckbox.check();
+
+    const generateBtn = page.getByRole("button", { name: "Згенерувати фото" });
+    await expect(generateBtn).toBeEnabled();
+
+    // 1. Generate when 5 of 30 remain -> low-remaining warning
+    await generateBtn.click();
+
+    await expect(
+      page.getByRole("heading", {
+        name: "Попередній перегляд згенерованого фото",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Залишилось спроб на сьогодні: 5 із 30"),
+    ).toBeVisible();
+
+    const quotaWarning = page.locator(
+      ".artisan-photos-generate__quota-warning",
+    );
+    await expect(quotaWarning).toBeVisible();
+    await expect(quotaWarning).toHaveText(
+      "Наближається денний ліміт: залишилось 5 генерацій із 30 на сьогодні.",
+    );
+
+    // 2. Regenerate into 0 remaining with reset in 5 hours
+    const regenerateBtn = page.getByRole("button", {
+      name: "Згенерувати ще раз",
+    });
+    await regenerateBtn.click();
+
+    await expect(
+      page.getByText("Залишилось спроб на сьогодні: 0 із 30"),
+    ).toBeVisible();
+
+    const quotaExhausted = page.locator(
+      ".artisan-photos-generate__quota-exhausted",
+    );
+    await expect(quotaExhausted).toBeVisible();
+    await expect(quotaExhausted).toContainText(
+      "Денний ліміт генерації фото вичерпано (30 із 30)",
+    );
+    await expect(quotaExhausted).toContainText("Ліміт оновиться через");
+
+    // "Згенерувати ще раз" must be disabled, "Додати фото" remains enabled
+    await expect(regenerateBtn).toBeDisabled();
+    const attachBtn = page.getByRole("button", {
+      name: "Додати фото",
+      exact: true,
+    });
+    await expect(attachBtn).toBeEnabled();
+
+    // 3. Clicking «Скасувати» keeps exhausted notice with time-until-reset visible and disables «Згенерувати фото»
+    const cancelBtn = page.getByRole("button", { name: "Скасувати" });
+    await cancelBtn.click();
+
+    await expect(
+      page.getByRole("heading", { name: "Створити фото за допомогою ШІ" }),
+    ).toBeVisible();
+    await expect(quotaExhausted).toBeVisible();
+    await expect(quotaExhausted).toContainText(
+      "Денний ліміт генерації фото вичерпано (30 із 30)",
+    );
+    await expect(quotaExhausted).toContainText("Ліміт оновиться через");
+    await expect(generateBtn).toBeDisabled();
+
+    // 4. Verify a 429 response with reset_at displays the exhausted message with reset countdown
+    // Reload cabinet to start with a fresh modal state
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Майстерня «Глина та Світло»" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Фото позиції" }),
+    ).toBeVisible();
+
+    const freshConsent = page.getByLabel(
+      /Дозволяю передавати назву, опис, категорію позиції та нотатку/,
+    );
+    await freshConsent.check();
+
+    const freshGenerateBtn = page.getByRole("button", {
+      name: "Згенерувати фото",
+    });
+    await expect(freshGenerateBtn).toBeEnabled();
+
+    // Trigger generate -> receives 429 rate_limited
+    await freshGenerateBtn.click();
+
+    const freshQuotaExhausted = page.locator(
+      ".artisan-photos-generate__quota-exhausted",
+    );
+    await expect(freshQuotaExhausted).toBeVisible();
+    await expect(freshQuotaExhausted).toContainText(
+      "Денний ліміт генерації фото вичерпано (30 із 30)",
+    );
+    await expect(freshQuotaExhausted).toContainText("Ліміт оновиться через");
+    await expect(freshGenerateBtn).toBeDisabled();
+
+    // Verify no duplicated generic error
+    await expect(page.locator(".artisan-photos-generate__error")).toHaveCount(
+      0,
+    );
+
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      caret: "initial",
+      path: path.join(
+        screenshotsDir,
+        `artisan-photos-quota-exhausted-${testInfo.project.name}.png`,
+      ),
+      fullPage: true,
+    });
+  });
+
+  test("refreshes remaining reset time at capture and auto-clears the 30th-preview exhausted state after midnight", async ({
+    page,
+  }) => {
+    const PREVIEW_DATA_URL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+    await page.clock.install({ time: new Date("2026-12-14T20:00:00.000Z") });
+
+    await mockCabinet(page, baseListing(), {
+      ...ENABLED_UPLOAD,
+      image_generation_enabled: true,
+    });
+
+    await page.route(
+      "**/artisan/api/listings/*/media/generate",
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            preview_data_url: PREVIEW_DATA_URL,
+            preview_token: "ptok_e2e_9",
+            expires_at: "2026-12-15T00:15:00.000Z",
+            model: "workers-ai/@cf/black-forest-labs/flux-1-schnell",
+            remaining_vendor_daily: 0,
+            vendor_daily_limit: 30,
+            quota_reset_at: "2026-12-15T00:00:00.000Z",
+          }),
+        });
+      },
+    );
+
+    await openCabinet(page);
+
+    await page
+      .getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` })
+      .click();
+    await page
+      .getByLabel(
+        /Дозволяю передавати назву, опис, категорію позиції та нотатку/,
+      )
+      .check();
+
+    // Advance nearly 4 hours after mount before exhausting quota: countdown must read 10 min, not 4 hours.
+    await page.clock.pauseAt(new Date("2026-12-14T23:50:00.000Z"));
+    await page.getByRole("button", { name: "Згенерувати фото" }).click();
+
+    const exhausted = page.locator(".artisan-photos-generate__quota-exhausted");
+    await expect(exhausted).toBeVisible();
+    await expect(exhausted).toContainText("Ліміт оновиться через 10 хв");
+    await expect(exhausted).not.toContainText("4 год");
+
+    const regenerateBtn = page.getByRole("button", {
+      name: "Згенерувати ще раз",
+    });
+    await expect(regenerateBtn).toBeDisabled();
+
+    // Advance past UTC midnight so the 60s interval clears exhausted state while preview is open.
+    await page.clock.fastForward("11:00");
+
+    await expect(exhausted).toHaveCount(0);
+    await expect(regenerateBtn).toBeEnabled();
+  });
 });

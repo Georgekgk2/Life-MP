@@ -4,8 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as generateRoute } from "../app/artisan/api/listings/[id]/media/generate/route";
 import { POST as attachRoute } from "../app/artisan/api/listings/[id]/media/generate/attach/route";
 import {
+  IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT,
+  IMAGE_GENERATION_LOW_REMAINING_THRESHOLD,
   ArtisanApiError,
   attachGeneratedListingPhoto,
+  formatGenerationCountUk,
+  formatImageQuotaExhaustedMessage,
+  formatKyivResetTime,
+  formatQuotaResetRemaining,
   generateListingPhoto,
 } from "../src/lib/artisan-api";
 import { ARTISAN_SESSION_COOKIE } from "../src/lib/artisan-bff";
@@ -123,6 +129,146 @@ describe("artisan listing media schema with generated-photo fields", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("keeps vendor_daily_limit and quota_reset_at when sent", () => {
+    const parsed = artisanGeneratedImagePreviewSchema.parse({
+      ...preview,
+      vendor_daily_limit: 30,
+      quota_reset_at: "2026-12-15T00:00:00.000Z",
+    });
+    expect(parsed.vendor_daily_limit).toBe(30);
+    expect(parsed.quota_reset_at).toBe("2026-12-15T00:00:00.000Z");
+  });
+
+  it("stays backwards compatible without vendor_daily_limit and quota_reset_at", () => {
+    const parsed = artisanGeneratedImagePreviewSchema.parse(preview);
+    expect(parsed.vendor_daily_limit).toBeUndefined();
+    expect(parsed.quota_reset_at).toBeUndefined();
+  });
+
+  it("falls back to undefined on invalid quota fields instead of breaking", () => {
+    const parsed = artisanGeneratedImagePreviewSchema.parse({
+      ...preview,
+      vendor_daily_limit: 0,
+      quota_reset_at: 123,
+    });
+    expect(parsed.vendor_daily_limit).toBeUndefined();
+    expect(parsed.quota_reset_at).toBeUndefined();
+    expect(
+      artisanGeneratedImagePreviewSchema.parse({
+        ...preview,
+        vendor_daily_limit: "30",
+        quota_reset_at: "",
+      }).vendor_daily_limit,
+    ).toBeUndefined();
+    expect(
+      artisanGeneratedImagePreviewSchema.parse({
+        ...preview,
+        vendor_daily_limit: "30",
+        quota_reset_at: "",
+      }).quota_reset_at,
+    ).toBeUndefined();
+  });
+});
+
+describe("image generation quota formatting helpers", () => {
+  const nowMs = Date.parse("2026-12-14T22:00:00.000Z");
+
+  it("exposes the low-remaining threshold and the default daily limit", () => {
+    expect(IMAGE_GENERATION_LOW_REMAINING_THRESHOLD).toBe(5);
+    expect(IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT).toBe(30);
+  });
+
+  it("formats the remaining quota reset time", () => {
+    expect(
+      formatQuotaResetRemaining(
+        { resetAt: new Date(nowMs + 45_000).toISOString() },
+        nowMs,
+      ),
+    ).toBe("менше 1 хв");
+    expect(formatQuotaResetRemaining({ retryAfterSeconds: 45 }, nowMs)).toBe(
+      "менше 1 хв",
+    );
+    expect(
+      formatQuotaResetRemaining(
+        { resetAt: new Date(nowMs + 15 * 60_000).toISOString() },
+        nowMs,
+      ),
+    ).toBe("15 хв");
+    expect(formatQuotaResetRemaining({ retryAfterSeconds: 900 }, nowMs)).toBe(
+      "15 хв",
+    );
+    expect(formatQuotaResetRemaining({ retryAfterSeconds: 7_200 }, nowMs)).toBe(
+      "2 год",
+    );
+    expect(
+      formatQuotaResetRemaining({ retryAfterSeconds: 19_200 }, nowMs),
+    ).toBe("5 год 20 хв");
+    expect(
+      formatQuotaResetRemaining(
+        { resetAt: "not-a-date", retryAfterSeconds: 900 },
+        nowMs,
+      ),
+    ).toBe("15 хв");
+  });
+
+  it("returns null for a missing, invalid or past reset", () => {
+    expect(formatQuotaResetRemaining({}, nowMs)).toBeNull();
+    expect(
+      formatQuotaResetRemaining({ resetAt: "not-a-date" }, nowMs),
+    ).toBeNull();
+    expect(formatQuotaResetRemaining({ resetAt: null }, nowMs)).toBeNull();
+    expect(
+      formatQuotaResetRemaining(
+        { resetAt: new Date(nowMs - 60_000).toISOString() },
+        nowMs,
+      ),
+    ).toBeNull();
+    expect(
+      formatQuotaResetRemaining({ retryAfterSeconds: 0 }, nowMs),
+    ).toBeNull();
+  });
+
+  it("formats the Kyiv reset time", () => {
+    expect(formatKyivResetTime("2026-12-15T00:00:00.000Z")).toBe("02:00");
+    expect(formatKyivResetTime("not-a-date")).toBeNull();
+    expect(formatKyivResetTime(null)).toBeNull();
+    expect(formatKyivResetTime(undefined)).toBeNull();
+    expect(formatKyivResetTime()).toBeNull();
+  });
+
+  it("pluralizes the generation count in Ukrainian", () => {
+    expect(formatGenerationCountUk(1)).toBe("1 генерація");
+    expect(formatGenerationCountUk(2)).toBe("2 генерації");
+    expect(formatGenerationCountUk(4)).toBe("4 генерації");
+    expect(formatGenerationCountUk(5)).toBe("5 генерацій");
+    expect(formatGenerationCountUk(21)).toBe("21 генерація");
+    expect(formatGenerationCountUk(22)).toBe("22 генерації");
+    expect(formatGenerationCountUk(30)).toBe("30 генерацій");
+    expect(formatGenerationCountUk(0)).toBe("0 генерацій");
+    expect(formatGenerationCountUk(11)).toBe("11 генерацій");
+  });
+
+  it("builds the exhausted-quota message with remaining and Kyiv time", () => {
+    expect(
+      formatImageQuotaExhaustedMessage(
+        {
+          resetAt: "2026-12-15T00:00:00.000Z",
+          retryAfterSeconds: 7_200,
+          limit: 30,
+        },
+        Date.parse("2026-12-14T22:00:00.000Z"),
+      ),
+    ).toBe(
+      "Денний ліміт генерації фото вичерпано (30 із 30). Ліміт оновиться через 2 год (о 02:00 за київським часом). Поки що ви можете завантажити власне фото.",
+    );
+    expect(formatImageQuotaExhaustedMessage({}, nowMs)).toBe(
+      "Денний ліміт генерації фото вичерпано. Спробуйте завтра або завантажте власне фото.",
+    );
+    expect(formatImageQuotaExhaustedMessage(undefined, nowMs)).toBe(
+      "Денний ліміт генерації фото вичерпано. Спробуйте завтра або завантажте власне фото.",
+    );
+  });
 });
 
 describe("generateListingPhoto client", () => {
@@ -159,6 +305,73 @@ describe("generateListingPhoto client", () => {
     expect((error as ArtisanApiError).code).toBe("rate_limited");
     expect((error as ArtisanApiError).message).toBe(
       "Денний ліміт генерації фото вичерпано. Спробуйте завтра або завантажте власне фото.",
+    );
+  });
+
+  it("maps a 429 with reset_at to a Ukrainian message with remaining time and Kyiv reset time", async () => {
+    const resetAt = new Date(Date.now() + 19_200_000).toISOString();
+    stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            code: "rate_limited",
+            message: "Too many requests.",
+            reset_at: resetAt,
+            retry_after_seconds: 19_200,
+          }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "19200",
+            },
+          },
+        ),
+    );
+
+    const error = await generateListingPhoto("lst_1", {
+      consent: true,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ArtisanApiError);
+    const apiError = error as ArtisanApiError;
+    expect(apiError.status).toBe(429);
+    expect(apiError.code).toBe("rate_limited");
+    expect(apiError.resetAt).toBe(resetAt);
+    expect(apiError.retryAfterSeconds).toBe(19_200);
+    expect(apiError.message).toContain("Денний ліміт генерації фото вичерпано");
+    expect(apiError.message).toContain("5 год 20 хв");
+    expect(apiError.message).toContain(
+      `(о ${formatKyivResetTime(resetAt)} за київським часом)`,
+    );
+    expect(apiError.message).toContain(
+      "Поки що ви можете завантажити власне фото.",
+    );
+  });
+
+  it("maps a 429 with only Retry-After to a Ukrainian message and exposes retryAfterSeconds", async () => {
+    stubFetch(
+      () =>
+        new Response(JSON.stringify({ code: "rate_limited" }), {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "900",
+          },
+        }),
+    );
+
+    const error = await generateListingPhoto("lst_1", {
+      consent: true,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ArtisanApiError);
+    const apiError = error as ArtisanApiError;
+    expect(apiError.retryAfterSeconds).toBe(900);
+    expect(apiError.resetAt).toBeUndefined();
+    expect(apiError.message).toContain("15 хв");
+    expect(apiError.message).toContain(
+      "Поки що ви можете завантажити власне фото.",
     );
   });
 
@@ -382,6 +595,162 @@ describe("image generation BFF routes", () => {
     expect(response.status).toBe(429);
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toEqual({
+      code: "rate_limited",
+      message: "Too many requests.",
+    });
+  });
+
+  it("forwards sanitized reset_at and retry_after_seconds on 429 and strips raw upstream fields", async () => {
+    stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            code: "quota",
+            message: "vendor vnd_secret daily limit",
+            accountId: "acc_1",
+            reset_at: "2026-12-15T00:00:00.000Z",
+            retry_after_seconds: 7_200,
+          }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "7200",
+            },
+          },
+        ),
+    );
+
+    const response = await generateRoute(
+      jsonRouteRequest("/artisan/api/listings/lst_1/media/generate", {
+        consent: true,
+      }),
+      routeContext("lst_1"),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("7200");
+    const text = await response.text();
+    expect(text).not.toContain("vnd_secret");
+    expect(text).not.toContain("acc_1");
+    expect(JSON.parse(text) as Record<string, unknown>).toEqual({
+      code: "rate_limited",
+      message: "Too many requests.",
+      reset_at: "2026-12-15T00:00:00.000Z",
+      retry_after_seconds: 7_200,
+    });
+  });
+
+  it("forwards a clamped Retry-After header on 429 without body reset metadata", async () => {
+    stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            message: "vendor vnd_secret daily limit",
+            accountId: "acc_1",
+          }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "3600",
+            },
+          },
+        ),
+    );
+
+    const response = await generateRoute(
+      jsonRouteRequest("/artisan/api/listings/lst_1/media/generate", {
+        consent: true,
+      }),
+      routeContext("lst_1"),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("3600");
+    const text = await response.text();
+    expect(text).not.toContain("vnd_secret");
+    expect(JSON.parse(text) as Record<string, unknown>).toEqual({
+      code: "rate_limited",
+      message: "Too many requests.",
+      retry_after_seconds: 3600,
+    });
+  });
+
+  it("forwards validated vendor_daily_limit on 429 and strips out-of-range values", async () => {
+    stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            message: "vendor vnd_secret daily limit",
+            reset_at: "2026-12-15T00:00:00.000Z",
+            retry_after_seconds: 1200,
+            vendor_daily_limit: 45,
+          }),
+          { status: 429, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+
+    const response = await generateRoute(
+      jsonRouteRequest("/artisan/api/listings/lst_1/media/generate", {
+        consent: true,
+      }),
+      routeContext("lst_1"),
+    );
+
+    expect(response.status).toBe(429);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toEqual({
+      code: "rate_limited",
+      message: "Too many requests.",
+      reset_at: "2026-12-15T00:00:00.000Z",
+      retry_after_seconds: 1200,
+      vendor_daily_limit: 45,
+    });
+
+    stubFetch(
+      () =>
+        new Response(JSON.stringify(body), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    await expect(
+      generateListingPhoto("lst_1", { consent: true }),
+    ).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+      vendorDailyLimit: 45,
+      resetAt: "2026-12-15T00:00:00.000Z",
+      retryAfterSeconds: 1200,
+    });
+  });
+
+  it("strips invalid reset_at and retry_after_seconds on 429", async () => {
+    stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            message: "vendor vnd_secret daily limit",
+            reset_at: "not-an-iso-date",
+            retry_after_seconds: 999_999,
+          }),
+          { status: 429, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+
+    const response = await generateRoute(
+      jsonRouteRequest("/artisan/api/listings/lst_1/media/generate", {
+        consent: true,
+      }),
+      routeContext("lst_1"),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBeNull();
+    const text = await response.text();
+    expect(text).not.toContain("vnd_secret");
+    expect(JSON.parse(text) as Record<string, unknown>).toEqual({
       code: "rate_limited",
       message: "Too many requests.",
     });

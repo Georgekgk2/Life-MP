@@ -9,6 +9,10 @@ import {
 } from "react";
 
 import {
+  IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT,
+  IMAGE_GENERATION_LOW_REMAINING_THRESHOLD,
+  formatGenerationCountUk,
+  formatImageQuotaExhaustedMessage,
   ArtisanApiError,
   attachGeneratedListingPhoto,
   deleteListingPhoto,
@@ -83,6 +87,14 @@ export function ListingPhoto({ listingId, photo, alt }: ListingPhotoProps) {
   );
 }
 
+type QuotaState = {
+  remaining: number;
+  limit: number;
+  resetAt?: string;
+  retryAfterSeconds?: number;
+  capturedAtMs: number;
+};
+
 type ArtisanListingPhotosProps = {
   id: string;
   listing: VendorListing;
@@ -125,6 +137,8 @@ export function ArtisanListingPhotos({
   const [aiPreview, setAiPreview] =
     useState<ArtisanGeneratedImagePreview | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [lastQuotaState, setLastQuotaState] = useState<QuotaState | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -144,6 +158,81 @@ export function ArtisanListingPhotos({
   const isFull = photos.length >= limits.max_files;
   const canGenerateAiPhoto =
     editable && Boolean(limits.image_generation_enabled) && !isFull;
+
+  useEffect(() => {
+    if (lastQuotaState?.remaining !== 0) return;
+
+    const interval = setInterval(() => {
+      const current = Date.now();
+      let hasReset = false;
+      if (lastQuotaState.resetAt) {
+        const resetMs = Date.parse(lastQuotaState.resetAt);
+        if (Number.isFinite(resetMs) && resetMs <= current) {
+          hasReset = true;
+        }
+      } else if (typeof lastQuotaState.retryAfterSeconds === "number") {
+        const elapsedSec = (current - lastQuotaState.capturedAtMs) / 1000;
+        if (elapsedSec >= lastQuotaState.retryAfterSeconds) {
+          hasReset = true;
+        }
+      }
+
+      setNowMs(current);
+      if (hasReset) {
+        setLastQuotaState(null);
+      }
+    }, 60_000);
+
+    return () => clearInterval(interval);
+  }, [lastQuotaState]);
+
+  const remaining =
+    lastQuotaState !== null
+      ? lastQuotaState.remaining
+      : aiPreview?.remaining_vendor_daily;
+
+  const dailyLimit =
+    lastQuotaState?.limit ??
+    aiPreview?.vendor_daily_limit ??
+    IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT;
+
+  const quotaResetAt = lastQuotaState?.resetAt ?? aiPreview?.quota_reset_at;
+
+  const adjustedRetrySeconds =
+    typeof lastQuotaState?.retryAfterSeconds === "number" &&
+    typeof lastQuotaState?.capturedAtMs === "number"
+      ? Math.max(
+          0,
+          lastQuotaState.retryAfterSeconds -
+            Math.floor((nowMs - lastQuotaState.capturedAtMs) / 1000),
+        )
+      : lastQuotaState?.retryAfterSeconds;
+
+  const resetHasPassed =
+    Boolean(quotaResetAt && Date.parse(quotaResetAt) <= nowMs) ||
+    (typeof adjustedRetrySeconds === "number" && adjustedRetrySeconds <= 0);
+
+  const isQuotaExhausted = Boolean(
+    (remaining === 0 || aiPreview?.remaining_vendor_daily === 0) &&
+    !resetHasPassed,
+  );
+
+  const isLowRemaining =
+    !isQuotaExhausted &&
+    typeof remaining === "number" &&
+    remaining > 0 &&
+    remaining <= IMAGE_GENERATION_LOW_REMAINING_THRESHOLD;
+
+  const exhaustedMessage = formatImageQuotaExhaustedMessage(
+    {
+      ...(quotaResetAt ? { resetAt: quotaResetAt } : {}),
+      ...(typeof adjustedRetrySeconds === "number"
+        ? { retryAfterSeconds: adjustedRetrySeconds }
+        : {}),
+      limit: dailyLimit,
+    },
+    nowMs,
+  );
 
   function updateBusy(uploadBusy: boolean, aiBusy: boolean) {
     isRunningRef.current = uploadBusy;
@@ -230,7 +319,13 @@ export function ArtisanListingPhotos({
   }
 
   async function handleGeneratePhoto() {
-    if (!canGenerateAiPhoto || !aiConsent || aiGenerating || aiAttaching)
+    if (
+      !canGenerateAiPhoto ||
+      !aiConsent ||
+      aiGenerating ||
+      aiAttaching ||
+      isQuotaExhausted
+    )
       return;
 
     try {
@@ -244,6 +339,17 @@ export function ArtisanListingPhotos({
         ...(trimmedNote ? { note: trimmedNote } : {}),
       });
 
+      const limit =
+        result.vendor_daily_limit ??
+        IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT;
+      const capturedAtMs = Date.now();
+      setNowMs(capturedAtMs);
+      setLastQuotaState({
+        remaining: result.remaining_vendor_daily,
+        limit,
+        capturedAtMs,
+        ...(result.quota_reset_at ? { resetAt: result.quota_reset_at } : {}),
+      });
       setAiPreview(result);
       setAnnouncement(
         "Згенеровано варіант фото. Перегляньте та додайте його до позиції.",
@@ -251,6 +357,24 @@ export function ArtisanListingPhotos({
     } catch (caught) {
       if (caught instanceof ArtisanApiError && caught.status === 401) {
         onSessionExpired();
+        return;
+      }
+      if (caught instanceof ArtisanApiError && caught.status === 429) {
+        const capturedAtMs = Date.now();
+        setNowMs(capturedAtMs);
+        setLastQuotaState((prev) => ({
+          remaining: 0,
+          limit:
+            caught.vendorDailyLimit ??
+            prev?.limit ??
+            IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT,
+          capturedAtMs,
+          ...(caught.resetAt ? { resetAt: caught.resetAt } : {}),
+          ...(typeof caught.retryAfterSeconds === "number"
+            ? { retryAfterSeconds: caught.retryAfterSeconds }
+            : {}),
+        }));
+        setAiError(null);
         return;
       }
       setAiError(
@@ -646,10 +770,30 @@ export function ArtisanListingPhotos({
               </div>
 
               <p className="artisan-photos-generate__remaining">
-                Залишилось спроб на сьогодні: {aiPreview.remaining_vendor_daily}
+                Залишилось спроб на сьогодні: {remaining} із {dailyLimit}
               </p>
 
-              {aiError ? (
+              {isQuotaExhausted ? (
+                <div
+                  className="artisan-photos-generate__quota-exhausted"
+                  role="alert"
+                >
+                  <p>{exhaustedMessage}</p>
+                </div>
+              ) : isLowRemaining && remaining !== undefined ? (
+                <div
+                  className="artisan-photos-generate__quota-warning"
+                  role="status"
+                >
+                  <p>
+                    Наближається денний ліміт: залишилось{" "}
+                    {formatGenerationCountUk(remaining)} із {dailyLimit} на
+                    сьогодні.
+                  </p>
+                </div>
+              ) : null}
+
+              {aiError && !isQuotaExhausted ? (
                 <div
                   className="notice notice--warning artisan-photos-generate__error"
                   role="alert"
@@ -670,11 +814,7 @@ export function ArtisanListingPhotos({
                 <button
                   type="button"
                   className="button button--secondary"
-                  disabled={
-                    aiAttaching ||
-                    aiGenerating ||
-                    aiPreview.remaining_vendor_daily === 0
-                  }
+                  disabled={aiAttaching || aiGenerating || isQuotaExhausted}
                   onClick={() => void handleGeneratePhoto()}
                 >
                   {aiGenerating ? "Генеруємо..." : "Згенерувати ще раз"}
@@ -700,6 +840,26 @@ export function ArtisanListingPhotos({
                   позиції.
                 </p>
               </div>
+
+              {isQuotaExhausted ? (
+                <div
+                  className="artisan-photos-generate__quota-exhausted"
+                  role="alert"
+                >
+                  <p>{exhaustedMessage}</p>
+                </div>
+              ) : isLowRemaining && remaining !== undefined ? (
+                <div
+                  className="artisan-photos-generate__quota-warning"
+                  role="status"
+                >
+                  <p>
+                    Наближається денний ліміт: залишилось{" "}
+                    {formatGenerationCountUk(remaining)} із {dailyLimit} на
+                    сьогодні.
+                  </p>
+                </div>
+              ) : null}
 
               <p className="artisan-photos-generate__privacy">
                 {ARTISAN_AI_IMAGE_GEN_PRIVACY}
@@ -734,7 +894,7 @@ export function ArtisanListingPhotos({
                 />
               </div>
 
-              {aiError ? (
+              {aiError && !isQuotaExhausted ? (
                 <div
                   className="notice notice--warning artisan-photos-generate__error"
                   role="alert"
@@ -746,7 +906,7 @@ export function ArtisanListingPhotos({
               <button
                 type="button"
                 className="button button--secondary artisan-photos-generate__submit"
-                disabled={!aiConsent || aiGenerating}
+                disabled={!aiConsent || aiGenerating || isQuotaExhausted}
                 onClick={() => void handleGeneratePhoto()}
               >
                 {aiGenerating ? (

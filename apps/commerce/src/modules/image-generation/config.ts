@@ -23,6 +23,22 @@ export type ImageModerationConfig = {
 
 export const DEFAULT_FLUX_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 export const DEFAULT_IMAGE_MODERATION_MODEL = "omni-moderation-latest";
+export const DEFAULT_VENDOR_DAILY_LIMIT = 30;
+export const DEFAULT_VENDOR_LOW_REMAINING_THRESHOLD = 5;
+
+export function nextUtcMidnightIso(now: Date = new Date()): string {
+  const next = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  );
+  return next.toISOString();
+}
+
+export function secondsUntilUtcMidnight(now: Date = new Date()): number {
+  return Math.max(
+    1,
+    Math.ceil((Date.parse(nextUtcMidnightIso(now)) - now.getTime()) / 1000),
+  );
+}
 
 const FLUX_MODEL_PATTERN = /^@?[a-zA-Z0-9._/-]{3,120}$/;
 const MAX_ACCOUNT_POOL_SIZE = 50;
@@ -118,7 +134,7 @@ export function readImageGenerationConfig(
     globalDailyLimit: boundedInt(env["IMAGE_GEN_DAILY_LIMIT"], 50, 1, 10_000),
     vendorDailyLimit: boundedInt(
       env["IMAGE_GEN_VENDOR_DAILY_LIMIT"],
-      10,
+      DEFAULT_VENDOR_DAILY_LIMIT,
       1,
       500,
     ),

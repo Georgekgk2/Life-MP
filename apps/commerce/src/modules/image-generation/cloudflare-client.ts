@@ -1,5 +1,7 @@
 import {
+  nextUtcMidnightIso,
   readImageGenerationConfig,
+  secondsUntilUtcMidnight,
   type CloudflareAiAccount,
   type ImageGenerationConfig,
 } from "./config.js";
@@ -38,16 +40,57 @@ const MESSAGE_BY_CODE: Record<ImageGenerationErrorCode, string> = {
   provider_error: "Image generation provider returned an error.",
 };
 
+export type ImageGenerationErrorOptions = {
+  resetAt?: string;
+  retryAfterSeconds?: number;
+  vendorDailyLimit?: number;
+};
+
+const QUOTA_ERROR_CODES: ReadonlySet<ImageGenerationErrorCode> = new Set([
+  "quota_vendor",
+  "quota_global",
+  "provider_exhausted",
+]);
+
 export class ImageGenerationError extends Error {
   readonly code: ImageGenerationErrorCode;
   readonly statusCode: number;
+  readonly resetAt?: string;
+  readonly retryAfterSeconds?: number;
+  readonly vendorDailyLimit?: number;
 
-  constructor(code: ImageGenerationErrorCode, message?: string) {
+  constructor(
+    code: ImageGenerationErrorCode,
+    message?: string,
+    options: ImageGenerationErrorOptions = {},
+  ) {
     super(message ?? MESSAGE_BY_CODE[code]);
     this.name = "ImageGenerationError";
     this.code = code;
     this.statusCode = STATUS_BY_CODE[code];
+    this.resetAt = options.resetAt;
+    this.retryAfterSeconds = options.retryAfterSeconds;
+    this.vendorDailyLimit = options.vendorDailyLimit;
   }
+}
+
+function quotaError(
+  code: ImageGenerationErrorCode,
+  vendorDailyLimit: number,
+): ImageGenerationError {
+  if (!isQuotaErrorCode(code)) {
+    return new ImageGenerationError(code);
+  }
+  const now = new Date();
+  return new ImageGenerationError(code, undefined, {
+    resetAt: nextUtcMidnightIso(now),
+    retryAfterSeconds: secondsUntilUtcMidnight(now),
+    vendorDailyLimit,
+  });
+}
+
+function isQuotaErrorCode(code: ImageGenerationErrorCode): boolean {
+  return QUOTA_ERROR_CODES.has(code);
 }
 
 export type GenerateListingImageInput = {
@@ -63,6 +106,8 @@ export type GenerateListingImageResult = {
   accountSlot: string;
   latencyMs: number;
   remainingVendorDaily: number;
+  vendorDailyLimit: number;
+  quotaResetAt: string;
 };
 
 const CAPACITY_RETRY_DELAY_MS = 400;
@@ -159,8 +204,9 @@ export async function generateListingImageWithPool(
     vendorDailyLimit: config.vendorDailyLimit,
   });
   if (!reservation.ok) {
-    throw new ImageGenerationError(
+    throw quotaError(
       reservation.reason === "global_limit" ? "quota_global" : "quota_vendor",
+      config.vendorDailyLimit,
     );
   }
 
@@ -183,7 +229,7 @@ export async function generateListingImageWithPool(
     } catch {
       // Refund failure must not mask the exhausted-provider outcome.
     }
-    throw new ImageGenerationError("provider_exhausted");
+    throw quotaError("provider_exhausted", config.vendorDailyLimit);
   }
 
   const steps = boundedSteps(input.steps, config.steps);
@@ -294,6 +340,8 @@ export async function generateListingImageWithPool(
         accountSlot: slot,
         latencyMs: Math.max(0, Date.now() - startedAt),
         remainingVendorDaily: reservation.remainingVendorDaily,
+        vendorDailyLimit: config.vendorDailyLimit,
+        quotaResetAt: nextUtcMidnightIso(),
       };
     }
     if (outcome?.kind === "exhausted") {
@@ -310,7 +358,7 @@ export async function generateListingImageWithPool(
     throw new ImageGenerationError("provider_capacity");
   }
   if (exhaustedCount > 0) {
-    throw new ImageGenerationError("provider_exhausted");
+    throw quotaError("provider_exhausted", config.vendorDailyLimit);
   }
   throw new ImageGenerationError("provider_error");
 }

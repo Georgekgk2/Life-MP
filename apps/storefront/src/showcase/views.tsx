@@ -41,7 +41,6 @@ import {
   type ShowcaseArtisan,
   type ShowcaseListing,
 } from "./server";
-import { getListingNotice } from "./listing-notices";
 import styles from "./listing-detail.module.css";
 
 function listingHref({ category_slug, id }: ShowcaseListing) {
@@ -733,7 +732,6 @@ export async function ShowcaseListingView({
 
   const { artisan } = listing;
   const savedPrice = getSavedListingPrice(listing);
-  const notice = getListingNotice(listing);
   const details = [
     ["Формат", formatListingServiceFormats(listing)],
     ["Тривалість", listing.listing_type === "service" ? listing.duration : ""],
@@ -827,25 +825,6 @@ export async function ShowcaseListingView({
               </dl>
             ) : null}
             <p className="showcase-text">{listing.description}</p>
-            {notice ? (
-              <aside className="notice">
-                <p>
-                  {notice.text.split("112")[0]}
-                  {notice.emergencyNumber ? (
-                    <>
-                      <a
-                        aria-label="Зателефонувати 112"
-                        className="text-link"
-                        href="tel:112"
-                      >
-                        112
-                      </a>
-                      .
-                    </>
-                  ) : null}
-                </p>
-              </aside>
-            ) : null}
             <WorkshopContacts contacts={listing.artisan.public_contacts} />
             <div
               id="showcase-inquiry"

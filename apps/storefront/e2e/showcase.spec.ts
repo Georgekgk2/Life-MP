@@ -185,13 +185,9 @@ test.describe("public showcase", () => {
     await expect(page).toHaveTitle("Стати майстром | ЛАЙФ");
   });
 
-  test("massage listings show only a relevant service notice", async ({
-    page,
-  }) => {
+  test("massage listings show no buyer disclaimer", async ({ page }) => {
     await page.goto("/catalog/tilesni-praktyky/lst_massage");
-    await expect(
-      page.getByText(/Масаж не замінює консультацію лікаря/),
-    ).toBeVisible();
+    await expect(page.getByText(/консультацію лікаря/)).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Зателефонувати 112" }),
     ).toHaveCount(0);
@@ -630,11 +626,8 @@ test.describe("public showcase", () => {
     await expect(page.getByText(/У запиті буде зафіксовано 500/)).toBeVisible();
   });
 
-  test("wellness listing carries a health notice", async ({ page }) => {
+  test("wellness listing shows its duration", async ({ page }) => {
     await page.goto("/catalog/tilesni-praktyky/lst_massage");
-    await expect(
-      page.getByText(/Масаж не замінює консультацію лікаря/),
-    ).toBeVisible();
     await expect(page.getByText("60 хвилин")).toBeVisible();
   });
 

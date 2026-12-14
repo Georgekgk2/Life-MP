@@ -11,6 +11,7 @@ import {
   ARTISAN_AI_DRAFT_PRIVACY,
   ARTISAN_AI_IMAGE_GEN_CONSENT,
   ARTISAN_AI_IMAGE_GEN_PRIVACY,
+  ARTISAN_PHOTO_MODERATION_PRIVACY,
 } from "@/components/artisan-ai-disclosure";
 import type { ArtisanListingDraft } from "@/lib/artisan-draft-storage";
 
@@ -85,6 +86,18 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("завантажити власне фото");
     expect(ARTISAN_AI_IMAGE_GEN_CONSENT).toBe(
       "Дозволяю передавати назву, опис, категорію позиції та нотатку до Cloudflare Workers AI для генерації фото.",
+    );
+  });
+
+  it("discloses OpenAI photo moderation and private R2 storage", () => {
+    expect(ARTISAN_PHOTO_MODERATION_PRIVACY).toBe(
+      "Завантажені та згенеровані фото проходять автоматичну дорадчу перевірку безпеки через OpenAI (omni-moderation-latest) і зберігаються у приватному сховищі Cloudflare R2. Детальніше — у Політиці конфіденційності.",
+    );
+    expect(ARTISAN_PHOTO_MODERATION_PRIVACY).toContain(
+      "автоматичну дорадчу перевірку безпеки",
+    );
+    expect(ARTISAN_PHOTO_MODERATION_PRIVACY).toContain(
+      "приватному сховищі Cloudflare R2",
     );
   });
 });

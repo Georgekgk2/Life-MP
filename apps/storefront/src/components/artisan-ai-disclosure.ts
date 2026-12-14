@@ -21,3 +21,6 @@ export const ARTISAN_AI_IMAGE_GEN_PRIVACY =
 
 export const ARTISAN_AI_IMAGE_GEN_CONSENT =
   "Дозволяю передавати назву, опис, категорію позиції та нотатку до Cloudflare Workers AI для генерації фото.";
+
+export const ARTISAN_PHOTO_MODERATION_PRIVACY =
+  "Завантажені та згенеровані фото проходять автоматичну дорадчу перевірку безпеки через OpenAI (omni-moderation-latest) і зберігаються у приватному сховищі Cloudflare R2. Детальніше — у Політиці конфіденційності.";

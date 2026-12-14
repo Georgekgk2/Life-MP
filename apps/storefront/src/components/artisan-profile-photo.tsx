@@ -194,7 +194,7 @@ export function ArtisanProfilePhoto({
             {error}
           </p>
         ) : null}
-        <p className="visually-hidden" role="status" aria-live="polite">
+        <p className="visually-hidden" aria-live="polite">
           {announcement}
         </p>
       </div>

@@ -7,12 +7,12 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-46cfe19
+STATE=/var/backups/life-mp/demo-6ae4c9c
 PREVIOUS_STATE=/var/backups/life-mp/demo-9e484fc
 ROUTING_STATE=/var/backups/life-mp/demo-3d12005
 CLOUDFLARE_STATE=/var/backups/life-mp/demo-cloudflare
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:83175a2aa8632f05a2938ae60881a99eaa64c7ac14ce98611b9b99258f8a6c98
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:763e09479ceff85c6c8edb9bbf106a94509e98a954ae8378327f629c9715ca9d
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:f38a463b5edcb49145ce0c1a2a4cefc13e2427cd5d8b00a743467ad087b8b45d
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:f75a88af32b1953ba7956c936d63ed46fc626792f82edc5651c624f90a64c06f
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
@@ -147,9 +147,7 @@ schema_column() {
 # Declare the migrations this grant introduces as "Name|sha256" entries. The list MAY be empty
 # (release without schema change). Preflight requires the pending set (candidate image minus
 # mikro_orm_migrations) to equal this list exactly, in any order.
-EXPECTED_MIGRATIONS=(
-  "Migration20261214200000|2631c27e78eb712223054c6e7456ee327196016987ea7a04f2e4f7bf348b9cb4"
-)
+EXPECTED_MIGRATIONS=()
 MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
 MIGRATION_RUNNER="life-mp-migrate-${STATE##*demo-}"
 expected_names() {

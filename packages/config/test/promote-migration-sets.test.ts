@@ -39,14 +39,18 @@ describe("migration_sets_match", () => {
   it("empty expected + zero pending is ok", () => expect(run([], [])).toBe(0));
   it("empty expected + one pending fails", () => expect(run([], [A])).toBe(1));
   it("expected {A} + pending {A} is ok", () => expect(run([A], [A])).toBe(0));
-  it("expected {A} + pending {A,B} fails", () => expect(run([A], [A, B])).toBe(1));
-  it("expected {A,B} + pending {B,A} is ok", () => expect(run([A, B], [B, A])).toBe(0));
-  it("expected {A,B} + pending {A} fails", () => expect(run([A, B], [A])).toBe(1));
+  it("expected {A} + pending {A,B} fails", () =>
+    expect(run([A], [A, B])).toBe(1));
+  it("expected {A,B} + pending {B,A} is ok", () =>
+    expect(run([A, B], [B, A])).toBe(0));
+  it("expected {A,B} + pending {A} fails", () =>
+    expect(run([A, B], [A])).toBe(1));
   it("malformed name fails", () => {
     expect(run(["Migration123"], ["Migration123"])).toBe(1);
     expect(run([A], [`${A}.ts`])).toBe(1);
   });
-  it("duplicates on both sides fail", () => expect(run([A, A], [A, A])).toBe(1));
+  it("duplicates on both sides fail", () =>
+    expect(run([A, A], [A, A])).toBe(1));
   it("blank lines and trailing newline are ignored", () => {
     expect(run(`${A}\n\n${B}\n`, `\n${B}\n${A}\n\n`)).toBe(0);
     expect(run("", "\n")).toBe(0);
@@ -55,5 +59,8 @@ describe("migration_sets_match", () => {
     expect(run([A], [`${A} `])).toBe(1);
     expect(run([A], [`${A}\r`])).toBe(1);
   });
-  it("glob-like name fails", () => expect(run(["Migration2026121420000?"], ["Migration2026121420000?"])).toBe(1));
+  it("glob-like name fails", () =>
+    expect(run(["Migration2026121420000?"], ["Migration2026121420000?"])).toBe(
+      1,
+    ));
 });

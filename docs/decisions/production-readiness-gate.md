@@ -813,3 +813,12 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Стан:** promoted and verified 14.12.2026. PR #250 (`d7b0a47`) об’єднано після дев’яти обов’язкових перевірок на `207784d`. `discovery` пройшов; `promote` пройшов (бекап `/var/backups/life-mp/demo-46cfe19` з `BACKUP_COMPLETE`, `MIGRATION_COMPLETE`, `PROMOTION_COMPLETE`); `verify` підтвердив образи, HTTP, GPT-5.4 primary routing, Gemini fallback і квотну таблицю.
 - **Перевірка 14.12.2026 на life-mp.pp.ua.** Запущені образи збігаються з digest вище. БД: `195` міграцій, остання `Migration20261214200000`; 9 колонок `photo_*` у `vendor_profile`. HTTP 200 на `/`, `/catalog`, `/checkout`, `/api/health`, `/privacy`, `/people`, `/artisan/login`, `/team/login`; помилок у журналі `life-mp-commerce` за 10 хв — 0. Не перевірено в браузері: профіль майстра на проді (завантаження, модерація, публічний показ).
 - **Обмеження:** глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.
+
+### DEMO-UPDATE-6ae4c9c — схема ШІ-порад зберігає `profile_photo_missing`, промоція без міграцій
+
+- **Кандидат збірки:** main `6ae4c9c9033b28332363c87f5ff4f1de6dfd1ff5`; PR #252 (storefront-схема `artisanInsightMetricsSchema` більше не відкидає `profile_photo_missing`); GitHub Release Container Images run 49330733318 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:f38a463b5edcb49145ce0c1a2a4cefc13e2427cd5d8b00a743467ad087b8b45d`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:f75a88af32b1953ba7956c936d63ed46fc626792f82edc5651c624f90a64c06f`.
+- **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()` (PR #253): preflight вимагає нуль незастосованих міграцій в образі, крок міграції пропускається, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему.
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-46cfe19`; схему БД не відновлювати.
+- **Стан:** grant підготовлено; promotion ще не виконано. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
+- **Обмеження:** глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

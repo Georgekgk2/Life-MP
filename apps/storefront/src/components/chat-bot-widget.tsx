@@ -232,7 +232,7 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
     setIsSendingAi(true);
 
     try {
-      const response = await fetch("/api/marketplace-assistant", {
+      const response = await fetch("/showcase/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, history, website: aiWebsite }),

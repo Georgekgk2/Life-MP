@@ -14,7 +14,7 @@ describe("PrivacyPage (/privacy)", () => {
   });
 
   it("exports correct page metadata", () => {
-    expect(metadata.title).toBe("Політика конфіденційності | ЛАЙФ");
+    expect(metadata.title).toBe("Політика конфіденційності");
     expect(metadata.description).toBeDefined();
     expect(metadata.description).toContain("Політика конфіденційності");
   });

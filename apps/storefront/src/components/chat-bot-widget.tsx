@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FAQ_TOPICS, type FaqTopic } from "@/data/faq-assistant-data";
@@ -18,6 +18,14 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+type AiSuggestion = {
+  id: string;
+  title: string;
+  category_slug: string;
+  listing_type: "product" | "service";
+  price_uah: number | null;
+};
+
 type Message = {
   id: string;
   sender: "bot" | "user";
@@ -28,18 +36,72 @@ type Message = {
         label: string;
       }
     | undefined;
+  suggestions?: AiSuggestion[] | undefined;
 };
 
-export function ChatBotWidget() {
+const AI_STARTER_QUESTIONS = [
+  "Як замовити в бета-версії?",
+  "Як зв’язатися з майстром?",
+  "Як перевірити статус звернення?",
+  "Які послуги є в каталозі?",
+] as const;
+
+const AI_UNAVAILABLE_TEXT =
+  "ШІ-помічник зараз недоступний. Спробуйте ще раз трохи згодом або скористайтеся демо-довідкою нижче.";
+
+function toAiSuggestions(value: unknown): AiSuggestion[] {
+  if (!Array.isArray(value)) return [];
+
+  const suggestions: AiSuggestion[] = [];
+  for (const item of value) {
+    if (suggestions.length >= 3) break;
+    if (!item || typeof item !== "object") continue;
+
+    const { id, title, category_slug, listing_type, price_uah } = item as {
+      id?: unknown;
+      title?: unknown;
+      category_slug?: unknown;
+      listing_type?: unknown;
+      price_uah?: unknown;
+    };
+    if (
+      typeof id !== "string" ||
+      id === "" ||
+      typeof title !== "string" ||
+      title === "" ||
+      typeof category_slug !== "string" ||
+      category_slug === ""
+    ) {
+      continue;
+    }
+
+    suggestions.push({
+      id,
+      title,
+      category_slug,
+      listing_type: listing_type === "product" ? "product" : "service",
+      price_uah: typeof price_uah === "number" ? price_uah : null,
+    });
+  }
+  return suggestions;
+}
+
+export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
+  const welcomeText = aiEnabled
+    ? "Вітаємо на ЛАЙФ! Я — ШІ-помічник маркетплейсу. Допоможу підібрати вироби чи послуги в каталозі та відповім на запитання про платформу."
+    : "Вітаємо на вітрині ЛАЙФ! Я — помічник демонстраційного режиму. Оберіть тему нижче, щоб швидко дізнатися про платформу, каталог чи майстрів:";
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
       sender: "bot",
-      text: "Вітаємо на вітрині ЛАЙФ! Я — помічник демонстраційного режиму. Оберіть тему нижче, щоб швидко дізнатися про платформу, каталог чи майстрів:",
+      text: welcomeText,
     },
   ]);
+  const [aiInput, setAiInput] = useState("");
+  const [aiWebsite, setAiWebsite] = useState("");
+  const [isSendingAi, setIsSendingAi] = useState(false);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -136,6 +198,8 @@ export function ChatBotWidget() {
   };
 
   const handleReset = () => {
+    setAiInput("");
+    setAiWebsite("");
     setMessages([
       {
         id: "welcome-reset",
@@ -143,6 +207,77 @@ export function ChatBotWidget() {
         text: "Діалог оновлено. Оберіть тему, яка вас цікавить:",
       },
     ]);
+  };
+
+  const sendAiMessage = async (rawMessage: string) => {
+    const message = rawMessage.trim();
+    if (!message || isSendingAi) return;
+
+    const history = messages
+      .filter((msg) => msg.id !== "welcome" && msg.id !== "welcome-reset")
+      .slice(-4)
+      .map((msg) => ({
+        role:
+          msg.sender === "user" ? ("user" as const) : ("assistant" as const),
+        text: msg.text.trim().slice(0, 500),
+      }))
+      .filter((entry) => entry.text.length > 0);
+
+    const userMsg: Message = {
+      id: `user-${Date.now()}`,
+      sender: "user",
+      text: message,
+    };
+    setMessages((prev) => [...prev, userMsg]);
+    setIsSendingAi(true);
+
+    try {
+      const response = await fetch("/api/marketplace-assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, history, website: aiWebsite }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        reply?: unknown;
+        suggestions?: unknown;
+      } | null;
+      if (
+        !response.ok ||
+        !data ||
+        typeof data.reply !== "string" ||
+        data.reply.trim() === ""
+      ) {
+        throw new Error("ai_unavailable");
+      }
+
+      const botMsg: Message = {
+        id: `bot-${Date.now() + 1}`,
+        sender: "bot",
+        text: data.reply,
+        suggestions: toAiSuggestions(data.suggestions),
+      };
+      setMessages((prev) => [...prev, botMsg]);
+    } catch {
+      const botMsg: Message = {
+        id: `bot-${Date.now() + 1}`,
+        sender: "bot",
+        text: AI_UNAVAILABLE_TEXT,
+      };
+      setMessages((prev) => [...prev, botMsg]);
+    } finally {
+      setIsSendingAi(false);
+    }
+  };
+
+  const submitAiInput = () => {
+    const message = aiInput;
+    setAiInput("");
+    void sendAiMessage(message);
+  };
+
+  const handleAiSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitAiInput();
   };
 
   // Do not render floating chatbot on checkout funnel or internal pages to avoid CTA overlap
@@ -180,7 +315,9 @@ export function ChatBotWidget() {
                 <h2 id="faq-assistant-title" className="chatbot-panel__title">
                   Помічник вітрини
                 </h2>
-                <span className="chatbot-panel__badge">Демо-довідка</span>
+                <span className="chatbot-panel__badge">
+                  {aiEnabled ? "ШІ-помічник · Бета" : "Демо-довідка"}
+                </span>
               </div>
             </div>
             <button
@@ -194,6 +331,14 @@ export function ChatBotWidget() {
             </button>
           </header>
 
+          {aiEnabled && (
+            <p className="chatbot-ai-disclaimer">
+              Бета: ШІ-помічник працює на відкритих моделях і може помилятися —
+              перевіряйте ціну та умови на сторінці позиції. Контакти тут не
+              надаються.
+            </p>
+          )}
+
           {/* Messages body */}
           <div
             className="chatbot-panel__body"
@@ -206,7 +351,15 @@ export function ChatBotWidget() {
                 className={`chatbot-msg chatbot-msg--${msg.sender}`}
               >
                 <div className="chatbot-msg__bubble">
-                  <p className="chatbot-msg__text">{msg.text}</p>
+                  <p
+                    className={`chatbot-msg__text${
+                      aiEnabled && msg.sender === "bot"
+                        ? " chatbot-ai-reply"
+                        : ""
+                    }`}
+                  >
+                    {msg.text}
+                  </p>
                   {msg.link && (
                     <div className="chatbot-msg__action">
                       <Link
@@ -218,11 +371,90 @@ export function ChatBotWidget() {
                       </Link>
                     </div>
                   )}
+                  {msg.suggestions && msg.suggestions.length > 0 && (
+                    <div className="chatbot-ai-suggestions">
+                      {msg.suggestions.map((suggestion) => (
+                        <Link
+                          key={suggestion.id}
+                          href={`/catalog/${suggestion.category_slug}/${suggestion.id}`}
+                          onClick={() => setIsOpen(false)}
+                          className="chatbot-ai-suggestion"
+                        >
+                          <span className="chatbot-ai-suggestion__title">
+                            {suggestion.title}
+                          </span>
+                          {suggestion.price_uah !== null && (
+                            <span className="chatbot-ai-suggestion__price">
+                              {`${suggestion.price_uah} грн`}
+                            </span>
+                          )}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
             <div ref={messagesEndRef} />
           </div>
+
+          {aiEnabled && (
+            <div
+              className="chatbot-ai-starters"
+              aria-label="Поширені запитання ШІ-помічнику"
+            >
+              {AI_STARTER_QUESTIONS.map((question) => (
+                <button
+                  key={question}
+                  type="button"
+                  disabled={isSendingAi}
+                  onClick={() => void sendAiMessage(question)}
+                  className="chatbot-pill-btn chatbot-ai-starter-chip"
+                >
+                  {question}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {aiEnabled && (
+            <form className="chatbot-ai-form" onSubmit={handleAiSubmit}>
+              <input
+                type="text"
+                name="website"
+                value={aiWebsite}
+                onChange={(event) => setAiWebsite(event.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="chatbot-ai-honeypot"
+              />
+              <textarea
+                id="chatbot-ai-input"
+                name="message"
+                className="chatbot-ai-form__input"
+                value={aiInput}
+                onChange={(event) => setAiInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    submitAiInput();
+                  }
+                }}
+                maxLength={500}
+                rows={2}
+                placeholder="Напишіть запитання…"
+                aria-label="Запитання ШІ-помічнику"
+              />
+              <button
+                type="submit"
+                className="chatbot-ai-form__submit"
+                disabled={isSendingAi || aiInput.trim() === ""}
+              >
+                {isSendingAi ? "Шукаємо відповідь…" : "Надіслати"}
+              </button>
+            </form>
+          )}
 
           {/* Quick FAQ Pills */}
           <div className="chatbot-panel__pills">
@@ -251,7 +483,9 @@ export function ChatBotWidget() {
               🔄 Очистити діалог
             </button>
             <span className="chatbot-panel__disclaimer">
-              Демо-довідка • Без збору ПД у чаті
+              {aiEnabled
+                ? "ШІ-помічник · Бета • Без збору ПД у чаті"
+                : "Демо-довідка • Без збору ПД у чаті"}
             </span>
           </footer>
         </div>

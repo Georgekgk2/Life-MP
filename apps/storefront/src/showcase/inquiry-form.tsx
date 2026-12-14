@@ -7,6 +7,7 @@ import {
   useTransition,
   type FormEvent,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { normalizeBuyerContact } from "@life/types";
 import { formatHryvnia } from "@/formatters";
@@ -483,7 +484,8 @@ export function InquiryForm({
         <p className="showcase-reply-channel__privacy">
           Контакт і повідомлення надсилаються майстру та команді ЛАЙФ
           електронною поштою. Повідомлення у вибраному месенджері автоматично не
-          надсилається.
+          надсилається. Детальніше —{" "}
+          <Link href="/privacy">Політика конфіденційності</Link>.
         </p>
       </fieldset>
       <div className="form-group">

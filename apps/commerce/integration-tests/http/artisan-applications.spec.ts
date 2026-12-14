@@ -111,7 +111,7 @@ medusaIntegrationTestRunner({
         );
         expect(response.data.artisan_application.status).toBe("pending");
         expect(response.data.artisan_application.privacy_policy_version).toBe(
-          "2026-12-08-v1",
+          "2026-12-14-v2",
         );
         expect(
           response.data.artisan_application.privacy_consent_accepted_at,
@@ -151,7 +151,7 @@ medusaIntegrationTestRunner({
           application_id: response.data.artisan_application.id,
           accepted_terms: true,
           accepted_privacy_policy: true,
-          privacy_policy_version: "2026-12-08-v1",
+          privacy_policy_version: "2026-12-14-v2",
         });
       });
 

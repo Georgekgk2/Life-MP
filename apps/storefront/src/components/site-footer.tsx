@@ -15,6 +15,7 @@ const footerNavigation: readonly NavigationItem[] = [
   { href: "/partners", label: "Партнери" },
   { href: "/artisan/register", label: "Реєстрація кабінету майстра" },
   { href: "/artisan/login", label: "Вхід для майстрів" },
+  { href: "/privacy", label: "Політика конфіденційності" },
 ];
 
 const showcaseFooterPaths = [
@@ -22,6 +23,7 @@ const showcaseFooterPaths = [
   "/people",
   "/artisan/register",
   "/artisan/login",
+  "/privacy",
 ];
 
 export function SiteFooter({

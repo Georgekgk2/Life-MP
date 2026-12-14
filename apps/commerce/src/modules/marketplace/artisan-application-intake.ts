@@ -12,7 +12,7 @@ import type {
   ArtisanApplicationWithConsentResult,
 } from "../../types/service-types.js";
 
-export const ARTISAN_PRIVACY_NOTICE_VERSION = "2026-12-08-v1";
+export const ARTISAN_PRIVACY_NOTICE_VERSION = "2026-12-14-v2";
 
 const SOCIAL_HANDLE_RE = /^@[A-Za-z0-9._-]{2,64}$/;
 const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;

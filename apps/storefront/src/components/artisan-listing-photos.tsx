@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from "react";
+import Link from "next/link";
 
 import {
   IMAGE_GENERATION_DEFAULT_VENDOR_DAILY_LIMIT,
@@ -36,6 +37,7 @@ import type {
 import {
   ARTISAN_AI_IMAGE_GEN_CONSENT,
   ARTISAN_AI_IMAGE_GEN_PRIVACY,
+  ARTISAN_PHOTO_MODERATION_PRIVACY,
 } from "./artisan-ai-disclosure";
 
 type UploadItem = {
@@ -158,6 +160,8 @@ export function ArtisanListingPhotos({
   const isFull = photos.length >= limits.max_files;
   const canGenerateAiPhoto =
     editable && Boolean(limits.image_generation_enabled) && !isFull;
+  const photoModerationPrivacyIntro =
+    ARTISAN_PHOTO_MODERATION_PRIVACY.split("Детальніше — у ")[0];
 
   useEffect(() => {
     if (lastQuotaState?.remaining !== 0) return;
@@ -554,10 +558,16 @@ export function ArtisanListingPhotos({
       </div>
 
       {editable ? (
-        <p className="artisan-photos__hint">
-          JPEG, PNG або WebP, до {formatMegabytes(limits.max_bytes)} кожне.
-          Перше фото стане обкладинкою.
-        </p>
+        <>
+          <p className="artisan-photos__hint">
+            JPEG, PNG або WebP, до {formatMegabytes(limits.max_bytes)} кожне.
+            Перше фото стане обкладинкою.
+          </p>
+          <p className="artisan-photos__hint">
+            {photoModerationPrivacyIntro}Детальніше — у{" "}
+            <Link href="/privacy">Політиці конфіденційності</Link>.
+          </p>
+        </>
       ) : null}
 
       {photos.length > 0 ? (

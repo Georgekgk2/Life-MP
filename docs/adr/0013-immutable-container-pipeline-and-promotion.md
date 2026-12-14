@@ -185,6 +185,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-88a8026)** | `/privacy` (#231), Inquiry Chat (#232), Verified-Contact Service Reviews (#233), Proactive Artisan AI Insights & Widget (#234), Public OpenRouter AI Widget (#235), run 49280607647; три адитивні міграції `Migration20261214140000`, `Migration20261214160000`, `Migration20261214180000` | **Promoted and verified 14.12.2026 (BFF path fixed in 1b90975)** |
 | **Scoped Demo Update (DEMO-UPDATE-1b90975)** | Hotfix публічного ШІ-асистента: BFF перенесено на `/showcase/api/assistant` (PR #237) та виправлено `<title>` `/privacy`, run 49292834904; без міграції чи зміни ключів | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-46cfe19)** | Фото профілю майстра з модерацією (PR #249), run 49316341367; одна адитивна міграція `Migration20261214200000` (nullable `photo_*` у `vendor_profile`) | **Promoted and verified 14.12.2026** |
+| **Scoped Demo Update (DEMO-UPDATE-6ae4c9c)** | Storefront-схема ШІ-порад зберігає `profile_photo_missing` (PR #252), run 49330733318; без міграцій (`EXPECTED_MIGRATIONS=()`, PR #253) | **Pending promotion** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

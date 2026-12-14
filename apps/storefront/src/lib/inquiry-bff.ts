@@ -13,6 +13,7 @@ import {
 } from "@/lib/artisan-bff";
 import {
   buyerInquiryThreadSchema,
+  buyerOwnReviewSchema,
   inquiryMessageSchema,
   inquiryStatusSchema,
 } from "@/schema/inquiry-chat";
@@ -31,6 +32,7 @@ export const BUYER_THREAD_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 1 year
 
 const EXCHANGE_MAX_BODY_BYTES = 4 * 1024;
 const MESSAGE_MAX_BODY_BYTES = 8 * 1024;
+const REVIEW_MAX_BODY_BYTES = 4 * 1024;
 // The token is echoed into an upstream header, so control characters or
 // whitespace from a forged cookie must never reach that header.
 const BUYER_THREAD_TOKEN_REGEX = /^[!-~]{20,128}$/;
@@ -48,6 +50,29 @@ export const buyerInquiryMessageSchema = z
     body: z.string().trim().min(1).max(2000),
   })
   .strict();
+
+export const buyerInquiryReviewSchema = z
+  .object({
+    rating: z.number().int().min(1).max(5),
+    body: z.string().trim().min(3).max(1000),
+    display_name: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+
+export const SERVICE_REVIEW_CONFLICT_CODES = [
+  "inquiry_not_completed",
+  "review_window_closed",
+  "service_only",
+  "review_exists",
+  "self_review_forbidden",
+] as const;
+
+export type ServiceReviewConflictCode =
+  (typeof SERVICE_REVIEW_CONFLICT_CODES)[number];
+
+const buyerReviewCreatedResponseSchema = z.object({
+  review: buyerOwnReviewSchema,
+});
 
 const buyerThreadEnvelopeSchema = z.object({
   thread: buyerInquiryThreadSchema,
@@ -68,6 +93,16 @@ export function isInquiryChatEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   return env["INQUIRY_CHAT_ENABLED"] === "true";
+}
+
+/**
+ * Verified-contact service reviews ride on top of the inquiry dialogue, so
+ * they require both flags. Read at request time like the chat gate above.
+ */
+export function isServiceReviewsEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env["SERVICE_REVIEWS_ENABLED"] === "true" && isInquiryChatEnabled(env);
 }
 
 export function inquiryJson(body: unknown, status = 200): NextResponse {
@@ -426,4 +461,94 @@ export async function handleBuyerInquiryThreadMessage(
     );
   }
   return inquiryErrorResponse(502);
+}
+
+/**
+ * Reads an allowlisted conflict code out of an upstream 409 body. Anything
+ * else (unknown code, raw upstream message, malformed JSON) collapses to the
+ * generic conflict response so raw upstream text can never leak through.
+ */
+function extractServiceReviewConflictCode(
+  data: unknown,
+): ServiceReviewConflictCode | null {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const code = data["code"];
+  return typeof code === "string" &&
+    (SERVICE_REVIEW_CONFLICT_CODES as readonly string[]).includes(code)
+    ? (code as ServiceReviewConflictCode)
+    : null;
+}
+
+/**
+ * POST /inquiry/api/review — submits the buyer's verified-contact service
+ * review. The thread token stays in the httpOnly cookie and is forwarded to
+ * Commerce only in the dedicated header; the review body is re-validated
+ * here so oversized or malformed payloads never reach upstream.
+ */
+export async function handleBuyerInquiryReview(
+  request: NextRequest,
+): Promise<NextResponse> {
+  if (!isServiceReviewsEnabled()) {
+    return disabledResponse();
+  }
+  const crossSite = rejectCrossSiteRequest(request);
+  if (crossSite) {
+    return crossSite;
+  }
+  const token = getBuyerThreadToken(request);
+  if (!token) {
+    return disabledResponse();
+  }
+
+  const parsedBody = await readBoundedJson(
+    request,
+    REVIEW_MAX_BODY_BYTES,
+    buyerInquiryReviewSchema,
+  );
+  if (parsedBody instanceof NextResponse) {
+    return parsedBody;
+  }
+
+  const backend = getCommerceBackendUrl();
+  if (!backend) {
+    return inquiryErrorResponse(503);
+  }
+
+  const upstream = await fetchCommerce(
+    `${backend}/public/inquiry/thread/review`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Buyer-Thread-Token": token,
+        ...buildForwardedIpHeaders(request),
+      },
+      body: JSON.stringify(parsedBody),
+    },
+  );
+  if (!upstream) {
+    return inquiryErrorResponse(503);
+  }
+  if (!upstream.ok) {
+    if (upstream.status === 409) {
+      const conflictCode = extractServiceReviewConflictCode(
+        await safeParseJson<unknown>(upstream),
+      );
+      if (conflictCode) {
+        return inquiryJson({ code: conflictCode }, 409);
+      }
+    }
+    return inquiryErrorResponse(upstream.status);
+  }
+
+  const parsed = buyerReviewCreatedResponseSchema.safeParse(
+    await safeParseJson<unknown>(upstream),
+  );
+  if (!parsed.success) {
+    return inquiryErrorResponse(502);
+  }
+
+  return inquiryJson({ review: parsed.data.review }, 201);
 }

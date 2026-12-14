@@ -66,7 +66,20 @@ import {
   ReviewModerationDecision,
   ListingInquiry,
   InquiryMessage,
+  ListingReview,
 } from "./models/index.js";
+import {
+  computeRatingSummary,
+  isServiceReviewsEnabled,
+  prefillServiceReviewComplianceReasons,
+  SERVICE_REVIEW_WINDOW_DAYS,
+  ServiceReviewError,
+  serviceReviewNotFoundError,
+  toAdminServiceReview,
+  toBuyerOwnReview,
+  toPublicServiceReview,
+  type RatingSummary,
+} from "./service-reviews.js";
 import {
   canTransitionInquiryStatus,
   generateBuyerThreadToken,
@@ -86,8 +99,13 @@ import {
 import type {
   CreatePersistedListingInquiryInput,
   CreatePersistedListingInquiryResult,
+  BuyerInquiryReviewState,
   GetBuyerInquiryThreadInput,
+  ListAdminServiceReviewsInput,
+  ListPublicListingReviewsInput,
   ListVendorInquiriesInput,
+  ModerateServiceReviewInput,
+  SubmitServiceReviewInput,
   PostBuyerInquiryMessageInput,
   PostInquiryMessageResult,
   PostVendorInquiryMessageInput,
@@ -120,6 +138,7 @@ class MarketplaceModuleService extends MedusaService({
   ReviewModerationDecision,
   ListingInquiry,
   InquiryMessage,
+  ListingReview,
 }) {
   protected async ensureApprovedSnapshot(
     listing: Record<string, unknown>,
@@ -1921,12 +1940,33 @@ class MarketplaceModuleService extends MedusaService({
     );
     await this.flushInquiryManager(sharedContext);
     const messages = await this.fetchInquiryMessages(manager, row["id"]);
+    const isCompletedTransition =
+      to === "completed" && (from === "new" || from === "in_progress");
     return {
       inquiry: this.vendorInquirySummaryFromMessages(
         { ...row, status: to, completed_at: completedAt },
         listingInfo,
         messages,
       ),
+      completed_transition: isCompletedTransition
+        ? {
+            from_status: from,
+            buyer_contact_channel:
+              typeof row["buyer_contact_channel"] === "string"
+                ? row["buyer_contact_channel"]
+                : null,
+            buyer_contact_value:
+              typeof row["buyer_contact_value"] === "string"
+                ? row["buyer_contact_value"]
+                : null,
+            listing_title:
+              typeof listingInfo?.["listing_title"] === "string"
+                ? listingInfo["listing_title"]
+                : typeof listingInfo?.["title"] === "string"
+                  ? listingInfo["title"]
+                  : null,
+          }
+        : null,
     };
   }
 
@@ -1987,11 +2027,18 @@ class MarketplaceModuleService extends MedusaService({
       manager,
       row["listing_id"],
     );
-    return toBuyerInquiryThread(
+    const thread = toBuyerInquiryThread(
       { ...row, buyer_last_read_at: now },
       listingInfo,
       messages,
     );
+    if (isServiceReviewsEnabled()) {
+      thread["review_state"] = await this.getServiceReviewStateForInquiryRow(
+        manager,
+        row,
+      );
+    }
+    return thread;
   }
 
   @InjectManager()
@@ -2059,6 +2106,509 @@ class MarketplaceModuleService extends MedusaService({
       inquiry: { ...row, last_message_at: now, buyer_last_read_at: now },
       status,
       thread_status: status,
+    };
+  }
+
+  protected isServiceReviewUniqueViolation(error: unknown): boolean {
+    if (
+      isUniqueConstraintViolation(error, [
+        "UQ_listing_review_active_inquiry_id",
+      ])
+    ) {
+      return true;
+    }
+    let current: unknown = error;
+    const seen = new Set<unknown>();
+    while (current && typeof current === "object" && !seen.has(current)) {
+      seen.add(current);
+      const candidate = current as {
+        code?: unknown;
+        cause?: unknown;
+        original?: unknown;
+      };
+      if (candidate.code === "23505") return true;
+      current = candidate.cause ?? candidate.original;
+    }
+    return false;
+  }
+
+  protected serviceReviewWindowClosed(
+    completedAt: unknown,
+    now: Date = new Date(),
+  ): boolean {
+    if (!completedAt) return true;
+    const time =
+      completedAt instanceof Date
+        ? completedAt.getTime()
+        : new Date(String(completedAt)).getTime();
+    if (!Number.isFinite(time)) return true;
+    return (
+      now.getTime() - time > SERVICE_REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000
+    );
+  }
+
+  protected async computeServiceReviewState(
+    manager: EntityManager,
+    row: Record<string, unknown>,
+  ): Promise<BuyerInquiryReviewState> {
+    if (!isServiceReviewsEnabled()) {
+      return {
+        enabled: false,
+        eligible: false,
+        reason: "disabled",
+        existing_review: null,
+      };
+    }
+    const existingRows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_review"
+       WHERE "inquiry_id" = ? AND "deleted_at" IS NULL
+       ORDER BY "created_at" DESC LIMIT 1`,
+      [String(row["id"])],
+    );
+    const existing = existingRows[0] ?? null;
+    const existing_review = existing ? toBuyerOwnReview(existing) : null;
+    if (row["status"] !== "completed") {
+      return {
+        enabled: true,
+        eligible: false,
+        reason: "not_completed",
+        existing_review,
+      };
+    }
+    const listingInfo = await this.fetchInquiryListingInfo(
+      manager,
+      row["listing_id"],
+    );
+    if (!listingInfo || listingInfo["listing_type"] !== "service") {
+      return {
+        enabled: true,
+        eligible: false,
+        reason: "not_service",
+        existing_review,
+      };
+    }
+    if (existing) {
+      return {
+        enabled: true,
+        eligible: false,
+        reason: "already_submitted",
+        existing_review,
+      };
+    }
+    if (this.serviceReviewWindowClosed(row["completed_at"])) {
+      return {
+        enabled: true,
+        eligible: false,
+        reason: "window_closed",
+        existing_review,
+      };
+    }
+    return { enabled: true, eligible: true, reason: "ok", existing_review };
+  }
+
+  @InjectManager()
+  async getBuyerInquiryReviewState(
+    inquiryId: string,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<BuyerInquiryReviewState> {
+    const manager = this.inquiryManager(sharedContext);
+    if (!isServiceReviewsEnabled()) {
+      return {
+        enabled: false,
+        eligible: false,
+        reason: "disabled",
+        existing_review: null,
+      };
+    }
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_inquiry"
+       WHERE "id" = ? AND "deleted_at" IS NULL LIMIT 1`,
+      [inquiryId],
+    );
+    if (!row) throw inquiryNotFoundError();
+    return await this.computeServiceReviewState(manager, row);
+  }
+
+  /** State by inquiry row already resolved (used inside the buyer thread). */
+  protected async getServiceReviewStateForInquiryRow(
+    manager: EntityManager,
+    row: Record<string, unknown>,
+  ): Promise<BuyerInquiryReviewState> {
+    if (!isServiceReviewsEnabled()) {
+      return {
+        enabled: false,
+        eligible: false,
+        reason: "disabled",
+        existing_review: null,
+      };
+    }
+    return await this.computeServiceReviewState(manager, row);
+  }
+
+  @InjectManager()
+  async submitServiceReview(
+    input: SubmitServiceReviewInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ review: Record<string, unknown> }> {
+    return await this.submitServiceReview_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async submitServiceReview_(
+    input: SubmitServiceReviewInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ review: Record<string, unknown> }> {
+    if (!isServiceReviewsEnabled()) {
+      throw new ServiceReviewError(
+        503,
+        "service_reviews_disabled",
+        "Відгуки про послуги тимчасово недоступні.",
+      );
+    }
+    const manager = this.inquiryManager(sharedContext);
+    const row = await this.fetchInquiryByTokenHash(
+      manager,
+      hashBuyerThreadToken(input.rawToken),
+      true,
+    );
+    if (!row || this.isInquiryTokenExpired(row)) {
+      throw inquiryNotFoundError();
+    }
+    if (row["status"] !== "completed") {
+      throw new ServiceReviewError(
+        409,
+        "inquiry_not_completed",
+        "Відгук можна залишити лише після завершення звернення.",
+      );
+    }
+    const listingInfo = await this.fetchInquiryListingInfo(
+      manager,
+      row["listing_id"],
+    );
+    if (!listingInfo || listingInfo["listing_type"] !== "service") {
+      throw new ServiceReviewError(
+        409,
+        "service_only",
+        "Відгуки доступні лише для послуг.",
+      );
+    }
+    if (this.serviceReviewWindowClosed(row["completed_at"])) {
+      throw new ServiceReviewError(
+        409,
+        "review_window_closed",
+        "Вікно для відгуку завершено.",
+      );
+    }
+    if (
+      row["buyer_contact_channel"] === "email" &&
+      typeof row["buyer_contact_value"] === "string" &&
+      Array.isArray(input.vendorMemberEmails)
+    ) {
+      const buyerEmail = row["buyer_contact_value"].trim().toLowerCase();
+      const memberEmails = input.vendorMemberEmails
+        .filter((value): value is string => typeof value === "string")
+        .map((value) => value.trim().toLowerCase());
+      if (buyerEmail && memberEmails.includes(buyerEmail)) {
+        throw new ServiceReviewError(
+          409,
+          "self_review_forbidden",
+          "Не можна залишати відгук про власну послугу.",
+        );
+      }
+    }
+    const existingRows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT "id" FROM "listing_review"
+       WHERE "inquiry_id" = ? AND "deleted_at" IS NULL LIMIT 1`,
+      [String(row["id"])],
+    );
+    if (existingRows.length > 0) {
+      throw new ServiceReviewError(
+        409,
+        "review_exists",
+        "Відгук для цього звернення вже надіслано.",
+      );
+    }
+    const body = sanitizeInquiryMessageBody(input.body);
+    const flags = prefillServiceReviewComplianceReasons(body);
+    const displayNameRaw =
+      input.displayName != null
+        ? sanitizeInquiryMessageBody(String(input.displayName))
+        : "";
+    const author_display_name =
+      displayNameRaw ||
+      (typeof row["buyer_name"] === "string" && row["buyer_name"].trim()
+        ? String(row["buyer_name"]).trim().slice(0, 80)
+        : "Покупець");
+    let created: Record<string, unknown>;
+    try {
+      created = (await this.createListingReviews(
+        {
+          listing_id: String(row["listing_id"]),
+          vendor_id: String(row["vendor_id"] ?? ""),
+          inquiry_id: String(row["id"]),
+          rating: input.rating,
+          body,
+          author_display_name,
+          moderation_status: "pending",
+          moderation_reason: flags.length > 0 ? flags.join("; ") : null,
+          compliance_flags:
+            flags.length > 0
+              ? (flags as unknown as Record<string, unknown>)
+              : null,
+          published_at: null,
+          moderated_by: null,
+          moderated_at: null,
+        },
+        sharedContext,
+      )) as unknown as Record<string, unknown>;
+    } catch (error) {
+      if (this.isServiceReviewUniqueViolation(error)) {
+        throw new ServiceReviewError(
+          409,
+          "review_exists",
+          "Відгук для цього звернення вже надіслано.",
+        );
+      }
+      throw error;
+    }
+    await this.createAuditEvents(
+      {
+        actor_id: "public",
+        actor_type: "public_visitor",
+        action: "service_review.submitted",
+        tenant_id: (row["vendor_id"] as string) ?? null,
+        listing_id: (row["listing_id"] as string) ?? null,
+        payload: {
+          review_id: created["id"] ?? null,
+          listing_id: String(row["listing_id"]),
+          rating: input.rating,
+          flagged: flags.length > 0,
+        },
+      },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    return { review: toBuyerOwnReview(created) as Record<string, unknown> };
+  }
+
+  @InjectManager()
+  async listPublicListingReviews(
+    input: ListPublicListingReviewsInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    reviews: Record<string, unknown>[];
+    rating_summary: RatingSummary | null;
+  }> {
+    const manager = this.inquiryManager(sharedContext);
+    const limit =
+      typeof input.limit === "number" && Number.isFinite(input.limit)
+        ? Math.max(1, Math.min(100, Math.trunc(input.limit)))
+        : 20;
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_review"
+       WHERE "listing_id" = ? AND "moderation_status" = 'approved'
+         AND "deleted_at" IS NULL
+       ORDER BY "published_at" DESC LIMIT ?`,
+      [input.listingId, limit],
+    );
+    const ratingRows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT "rating" FROM "listing_review"
+       WHERE "listing_id" = ? AND "moderation_status" = 'approved'
+         AND "deleted_at" IS NULL`,
+      [input.listingId],
+    );
+    const ratings = ratingRows
+      .map((item) => Number(item["rating"]))
+      .filter((value) => Number.isFinite(value));
+    return {
+      reviews: rows.map(
+        (row) => toPublicServiceReview(row) as Record<string, unknown>,
+      ),
+      rating_summary: computeRatingSummary(ratings),
+    };
+  }
+
+  @InjectManager()
+  async getApprovedRatingSummariesByListingIds(
+    listingIds: string[],
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Map<string, RatingSummary>> {
+    const result = new Map<string, RatingSummary>();
+    if (!listingIds || listingIds.length === 0) return result;
+    const manager = this.inquiryManager(sharedContext);
+    const placeholders = listingIds.map(() => "?").join(", ");
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT "listing_id", "rating" FROM "listing_review"
+       WHERE "listing_id" IN (${placeholders})
+         AND "moderation_status" = 'approved' AND "deleted_at" IS NULL`,
+      listingIds,
+    );
+    const grouped = new Map<string, number[]>();
+    for (const rowItem of rows) {
+      const key = String(rowItem["listing_id"] ?? "");
+      const rating = Number(rowItem["rating"]);
+      if (!key || !Number.isFinite(rating)) continue;
+      const list = grouped.get(key) ?? [];
+      list.push(rating);
+      grouped.set(key, list);
+    }
+    for (const [key, ratings] of grouped) {
+      const summary = computeRatingSummary(ratings);
+      if (summary) result.set(key, summary);
+    }
+    return result;
+  }
+
+  @InjectManager()
+  async getApprovedRatingSummaryByVendorId(
+    vendorId: string,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<RatingSummary | null> {
+    const manager = this.inquiryManager(sharedContext);
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT "rating" FROM "listing_review"
+       WHERE "vendor_id" = ? AND "moderation_status" = 'approved'
+         AND "deleted_at" IS NULL`,
+      [vendorId],
+    );
+    const ratings = rows
+      .map((item) => Number(item["rating"]))
+      .filter((value) => Number.isFinite(value));
+    return computeRatingSummary(ratings);
+  }
+
+  @InjectManager()
+  async listAdminServiceReviews(
+    input: ListAdminServiceReviewsInput = {},
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>[]> {
+    const manager = this.inquiryManager(sharedContext);
+    const status = input.status ?? "pending";
+    const limit =
+      typeof input.limit === "number" && Number.isFinite(input.limit)
+        ? Math.max(1, Math.min(100, Math.trunc(input.limit)))
+        : 50;
+    const order =
+      status === "pending"
+        ? 'ORDER BY review."created_at" ASC'
+        : 'ORDER BY review."created_at" DESC';
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT review.*, listing."title" AS "listing_title",
+              vendor."name" AS "vendor_name"
+       FROM "listing_review" AS review
+       LEFT JOIN "catalog_listing" AS listing
+         ON listing."id" = review."listing_id"
+       LEFT JOIN "vendor" AS vendor ON vendor."id" = review."vendor_id"
+       WHERE review."moderation_status" = ? AND review."deleted_at" IS NULL
+       ${order} LIMIT ?`,
+      [status, limit],
+    );
+    return rows.map((rowItem) =>
+      toAdminServiceReview(
+        rowItem,
+        typeof rowItem["listing_title"] === "string"
+          ? rowItem["listing_title"]
+          : null,
+        typeof rowItem["vendor_name"] === "string"
+          ? rowItem["vendor_name"]
+          : null,
+      ),
+    );
+  }
+
+  @InjectManager()
+  async moderateServiceReview(
+    input: ModerateServiceReviewInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ review: Record<string, unknown> }> {
+    return await this.moderateServiceReview_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async moderateServiceReview_(
+    input: ModerateServiceReviewInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ review: Record<string, unknown> }> {
+    const manager = this.inquiryManager(sharedContext);
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_review"
+       WHERE "id" = ? AND "deleted_at" IS NULL FOR UPDATE`,
+      [input.reviewId],
+    );
+    if (!row) throw serviceReviewNotFoundError();
+    const vendorId =
+      typeof row["vendor_id"] === "string" ? row["vendor_id"] : null;
+    if (vendorId) {
+      const members = (await this.listVendorMembers(
+        { vendor_id: vendorId, active: true },
+        undefined,
+        sharedContext,
+      )) as unknown as Record<string, unknown>[];
+      const isMember = (members ?? []).some(
+        (member) =>
+          member["auth_identity_id"] === input.actorId ||
+          member["id"] === input.actorId,
+      );
+      if (isMember) {
+        throw new ServiceReviewError(
+          403,
+          "conflict_of_interest",
+          "Рецензент не може moderувати відгук власної майстерні.",
+        );
+      }
+    }
+    if (row["moderation_status"] !== "pending") {
+      throw new ServiceReviewError(
+        409,
+        "review_already_moderated",
+        "Відгук уже модеровано.",
+      );
+    }
+    const now = new Date();
+    const rationale = sanitizeInquiryMessageBody(input.rationale);
+    const updated = (await this.updateListingReviews(
+      {
+        id: input.reviewId,
+        moderation_status: input.targetStatus,
+        moderation_reason: rationale,
+        moderated_by: input.actorId,
+        moderated_at: now,
+        published_at: input.targetStatus === "approved" ? now : null,
+      },
+      sharedContext,
+    )) as unknown as Record<string, unknown>;
+    const merged: Record<string, unknown> = {
+      ...row,
+      moderation_status: input.targetStatus,
+      moderation_reason: rationale,
+      moderated_by: input.actorId,
+      moderated_at: now,
+      published_at: input.targetStatus === "approved" ? now : null,
+      ...(updated && typeof updated === "object" && "id" in updated
+        ? updated
+        : {}),
+    };
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "staff",
+        action: "service_review.moderated",
+        tenant_id: vendorId,
+        listing_id:
+          typeof row["listing_id"] === "string" ? row["listing_id"] : null,
+        payload: {
+          review_id: input.reviewId,
+          target_status: input.targetStatus,
+        },
+      },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    return {
+      review: toAdminServiceReview(merged, null, null) as Record<
+        string,
+        unknown
+      >,
     };
   }
 

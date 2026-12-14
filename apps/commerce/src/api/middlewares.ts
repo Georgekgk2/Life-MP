@@ -156,8 +156,16 @@ export function redactInquiryLogBody(
   const sanitized: Record<string, unknown> = {};
   if ("token" in body) sanitized["token"] = "[REDACTED]";
   if ("body" in body) sanitized["body"] = "[REDACTED]";
+  if ("display_name" in body) sanitized["display_name"] = "[REDACTED]";
+  if ("rationale" in body) sanitized["rationale"] = "[REDACTED]";
   if (typeof body["status"] === "string") {
     sanitized["status"] = body["status"];
+  }
+  if (typeof body["target_status"] === "string") {
+    sanitized["target_status"] = body["target_status"];
+  }
+  if (typeof body["rating"] === "number") {
+    sanitized["rating"] = body["rating"];
   }
   return sanitized;
 }
@@ -628,8 +636,21 @@ export default defineMiddlewares({
         ) => {
           assertAdminMarketplaceAccess(req);
           if (req.body && typeof req.body === "object") {
-            (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
-              sanitizeLogPayload(req.body as Record<string, unknown>);
+            const rawUrl = req.originalUrl || req.path || req.url || "";
+            const cleanPath = rawUrl.split("?")[0]?.replace(/\/+$/, "") ?? "";
+            if (cleanPath.startsWith("/admin/marketplace/listing-reviews")) {
+              (
+                req as unknown as { sanitizedLogBody: unknown }
+              ).sanitizedLogBody = redactInquiryLogBody(
+                req.body as Record<string, unknown>,
+              );
+            } else {
+              (
+                req as unknown as { sanitizedLogBody: unknown }
+              ).sanitizedLogBody = sanitizeLogPayload(
+                req.body as Record<string, unknown>,
+              );
+            }
           }
           next();
         },

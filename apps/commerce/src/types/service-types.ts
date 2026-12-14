@@ -219,6 +219,59 @@ export type PostInquiryMessageResult = {
 
 export type UpdateVendorInquiryStatusResult = {
   inquiry: Record<string, unknown>;
+  /** Present on the actual transition into `completed` (email invite hook). */
+  completed_transition?: {
+    from_status: string;
+    buyer_contact_channel: string | null;
+    buyer_contact_value: string | null;
+    listing_title: string | null;
+  } | null;
+};
+
+export type ServiceReviewStateReason =
+  | "ok"
+  | "disabled"
+  | "not_completed"
+  | "window_closed"
+  | "not_service"
+  | "already_submitted";
+
+export type BuyerInquiryReviewState = {
+  enabled: boolean;
+  eligible: boolean;
+  reason: ServiceReviewStateReason;
+  existing_review: Record<string, unknown> | null;
+};
+
+export type SubmitServiceReviewInput = {
+  rawToken: string;
+  rating: number;
+  body: string;
+  displayName?: string | null;
+  vendorMemberEmails?: string[];
+};
+
+export type ModerateServiceReviewInput = {
+  reviewId: string;
+  actorId: string;
+  targetStatus: "approved" | "hidden";
+  rationale: string;
+};
+
+export type ListPublicListingReviewsInput = {
+  listingId: string;
+  limit?: number;
+};
+
+export type ListAdminServiceReviewsInput = {
+  status?: "pending" | "approved" | "hidden";
+  limit?: number;
+};
+
+export type RatingSummaryValue = {
+  average_rating: number;
+  review_count: number;
+  breakdown: { 1: number; 2: number; 3: number; 4: number; 5: number };
 };
 
 export type MarketplaceServiceType = {
@@ -257,6 +310,40 @@ export type MarketplaceServiceType = {
   postBuyerInquiryMessage: (
     input: PostBuyerInquiryMessageInput,
   ) => Promise<PostInquiryMessageResult>;
+  createListingReviews: (
+    data: Record<string, unknown>,
+    sharedContext?: unknown,
+  ) => Promise<Record<string, unknown>>;
+  listListingReviews: (
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
+  updateListingReviews: (
+    data: Record<string, unknown>,
+    sharedContext?: unknown,
+  ) => Promise<Record<string, unknown>>;
+  getBuyerInquiryReviewState: (
+    inquiryId: string,
+  ) => Promise<BuyerInquiryReviewState>;
+  submitServiceReview: (
+    input: SubmitServiceReviewInput,
+  ) => Promise<{ review: Record<string, unknown> }>;
+  listPublicListingReviews: (input: ListPublicListingReviewsInput) => Promise<{
+    reviews: Record<string, unknown>[];
+    rating_summary: RatingSummaryValue | null;
+  }>;
+  getApprovedRatingSummariesByListingIds: (
+    listingIds: string[],
+  ) => Promise<Map<string, RatingSummaryValue>>;
+  getApprovedRatingSummaryByVendorId: (
+    vendorId: string,
+  ) => Promise<RatingSummaryValue | null>;
+  listAdminServiceReviews: (
+    input?: ListAdminServiceReviewsInput,
+  ) => Promise<Record<string, unknown>[]>;
+  moderateServiceReview: (
+    input: ModerateServiceReviewInput,
+  ) => Promise<{ review: Record<string, unknown> }>;
   createListingInquiries: (
     data: Record<string, unknown>,
     sharedContext?: unknown,

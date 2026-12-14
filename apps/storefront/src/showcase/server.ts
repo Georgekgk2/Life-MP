@@ -12,6 +12,12 @@ import {
   normalizeArtisanListingDetails,
 } from "@/schema/artisan-cabinet";
 import {
+  publicServiceReviewSchema,
+  ratingSummarySchema,
+  type PublicServiceReview,
+  type RatingSummary,
+} from "@/schema/inquiry-chat";
+import {
   vendorCategoryOptions,
   vendorCategorySlugSchema,
 } from "@/schema/vendor-product";
@@ -30,6 +36,7 @@ const showcaseListingSchema = z.object({
   price_uah: z.number().nullable().catch(null),
   duration: z.string().nullable().catch(null),
   media: z.array(artisanListingMediaSchema).catch([]),
+  rating_summary: ratingSummarySchema.nullable().catch(null),
   artisan: z.object({
     public_contacts: z
       .custom<PublicContacts>(isPublicContacts)
@@ -39,17 +46,45 @@ const showcaseListingSchema = z.object({
     name: z.string().min(1),
     summary: z.string().nullable().catch(null),
     location: z.string().nullable().catch(null),
+    rating_summary: ratingSummarySchema.nullable().catch(null),
   }),
 });
 
-function parseListing(raw: unknown) {
-  const parsed = showcaseListingSchema.safeParse(raw);
-  return parsed.success
-    ? { ...parsed.data, ...normalizeArtisanListingDetails(raw) }
-    : null;
+function toRatingSummary(value: unknown): RatingSummary | null {
+  const parsed = ratingSummarySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
-export type ShowcaseListing = NonNullable<ReturnType<typeof parseListing>>;
+function parseListing(raw: unknown) {
+  const parsed = showcaseListingSchema.safeParse(raw);
+  if (!parsed.success) {
+    return null;
+  }
+  const ratingSummary = toRatingSummary(parsed.data.rating_summary);
+  const artisanRatingSummary =
+    toRatingSummary(parsed.data.artisan.rating_summary) ?? ratingSummary;
+  return {
+    ...parsed.data,
+    ...normalizeArtisanListingDetails(raw),
+    rating_summary: ratingSummary,
+    artisan: {
+      ...parsed.data.artisan,
+      rating_summary: artisanRatingSummary,
+    },
+  };
+}
+
+type ParsedShowcaseListing = NonNullable<ReturnType<typeof parseListing>>;
+
+export type ShowcaseListing = Omit<
+  ParsedShowcaseListing,
+  "rating_summary" | "artisan"
+> & {
+  rating_summary?: RatingSummary | null;
+  artisan: Omit<ParsedShowcaseListing["artisan"], "rating_summary"> & {
+    rating_summary?: RatingSummary | null;
+  };
+};
 export type ShowcaseArtisan = ShowcaseListing["artisan"];
 
 /** `null` means that the catalog could not be loaded. */
@@ -72,6 +107,55 @@ export const getShowcaseListings = cache(
       .filter((listing) => listing !== null);
   },
 );
+
+/**
+ * Public verified-contact service reviews for one listing. Fail-open by
+ * design: returns `null` when the feature is off or anything upstream goes
+ * wrong, so a reviews outage can never take the listing page down with it.
+ */
+export async function fetchPublicListingServiceReviews(
+  listingId: string,
+): Promise<{
+  reviews: PublicServiceReview[];
+  rating_summary: RatingSummary | null;
+} | null> {
+  if (
+    process.env["SERVICE_REVIEWS_ENABLED"] !== "true" ||
+    process.env["INQUIRY_CHAT_ENABLED"] !== "true"
+  ) {
+    return null;
+  }
+  const backend = getCommerceBackendUrl();
+  if (!backend) {
+    return null;
+  }
+
+  const response = await fetchCommerce(
+    `${backend}/public/showcase/listings/${encodeURIComponent(listingId)}/reviews`,
+    { method: "GET" },
+    5_000,
+  );
+  if (!response?.ok) {
+    return null;
+  }
+
+  const body = await safeParseJson<{
+    reviews?: unknown;
+    rating_summary?: unknown;
+  }>(response);
+  if (!Array.isArray(body?.reviews)) {
+    return null;
+  }
+
+  const reviews = body.reviews.flatMap((item) => {
+    const parsed = publicServiceReviewSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+  return {
+    reviews,
+    rating_summary: toRatingSummary(body.rating_summary),
+  };
+}
 
 export function getCategoryLabel(slug: string): string | null {
   return (

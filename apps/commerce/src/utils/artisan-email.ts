@@ -8,6 +8,7 @@ import {
 import { sendResendEmail } from "../modules/resend-notification/resend-client.js";
 import {
   renderBuyerInquiryThreadEmail,
+  renderBuyerServiceCompletedEmail,
   renderInquiryEmail,
   renderInquiryMessageNotificationEmail,
   renderPasswordResetEmail,
@@ -147,7 +148,7 @@ async function isNonVendorIdentity(
   return Boolean(metadata["user_id"] || metadata["customer_id"]);
 }
 
-async function listVendorMemberEmails(
+export async function listVendorMemberEmails(
   container: ContainerScope,
   vendorId: string,
 ): Promise<string[]> {
@@ -545,4 +546,37 @@ export async function notifyBuyerOfVendorReply(
   } catch (error) {
     logEmailFailure("inquiry-vendor-reply", error);
   }
+}
+
+/**
+ * Body-free invite to review a completed service. Sent directly through
+ * Resend in the background (best-effort, never blocks the caller) with no
+ * token: the buyer uses their saved `/inquiry` link.
+ */
+export function notifyBuyerServiceCompleted(input: {
+  buyerEmail: string;
+  listingTitle?: string | null;
+  storefrontBaseUrl?: string;
+  inquiryId: string;
+}): EmailOutcome {
+  if (!isDeliverableEmail(input.buyerEmail)) return "skipped";
+  const config = readArtisanEmailConfig();
+  if (!config) return "skipped";
+  const base = (input.storefrontBaseUrl ?? config.storefrontUrl).replace(
+    /\/+$/,
+    "",
+  );
+  runInBackground("inquiry-completed", () =>
+    sendResendEmail({
+      apiKey: config.apiKey,
+      from: config.from,
+      to: input.buyerEmail,
+      ...renderBuyerServiceCompletedEmail({
+        actionUrl: `${base}/inquiry`,
+        listingTitle: input.listingTitle ?? null,
+      }),
+      idempotencyKey: `inquiry-completed/${input.inquiryId}`,
+    }),
+  );
+  return "queued";
 }

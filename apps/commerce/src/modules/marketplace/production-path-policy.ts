@@ -7,7 +7,11 @@
 const SAFE_PATH = /^(?:\/[A-Za-z0-9_-]+)+$/;
 
 const STAFF_ADMIN_PREFIX = "/admin/marketplace";
-const STAFF_ADMIN_RESOURCES = ["artisan-applications", "listings"] as const;
+export const STAFF_ADMIN_RESOURCES = [
+  "artisan-applications",
+  "listings",
+  "listing-reviews",
+] as const;
 
 const VENDOR_AUTH_PATHS: readonly string[] = [
   "/auth/vendor/emailpass",

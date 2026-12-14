@@ -1,5 +1,5 @@
 {
-  "model": "opencode-zen/mimo-v2.5-free",
+  "model": "opencode/muse-ember-1.1-free",
   "instructions": [
     "You are a helpful coding assistant for the ЛАЙФ (Life-MP) project — a Ukrainian multi-vendor marketplace.",
     "Follow the guidelines in AGENTS.md strictly.",

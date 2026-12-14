@@ -184,7 +184,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-3355e20)** | Адмінка React 19 (#225), Workers AI FLUX пул на 4 акаунти Cloudflare та дорадча `omni-moderation-latest` (#227), квота вендора 30/день (#228), run 49237570507; одна адитивна міграція `Migration20261214100000`, попередньо встановлений `.env.cloudflare` (4 акаунти, ліміти 200/30) | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-88a8026)** | `/privacy` (#231), Inquiry Chat (#232), Verified-Contact Service Reviews (#233), Proactive Artisan AI Insights & Widget (#234), Public OpenRouter AI Widget (#235), run 49280607647; три адитивні міграції `Migration20261214140000`, `Migration20261214160000`, `Migration20261214180000` | **Promoted and verified 14.12.2026 (BFF path fixed in 1b90975)** |
 | **Scoped Demo Update (DEMO-UPDATE-1b90975)** | Hotfix публічного ШІ-асистента: BFF перенесено на `/showcase/api/assistant` (PR #237) та виправлено `<title>` `/privacy`, run 49292834904; без міграції чи зміни ключів | **Promoted and verified 14.12.2026** |
-| **Scoped Demo Update (DEMO-UPDATE-46cfe19)** | Фото профілю майстра з модерацією (PR #249), run 49316341367; одна адитивна міграція `Migration20261214200000` (nullable `photo_*` у `vendor_profile`) | **Pending promotion** |
+| **Scoped Demo Update (DEMO-UPDATE-46cfe19)** | Фото профілю майстра з модерацією (PR #249), run 49316341367; одна адитивна міграція `Migration20261214200000` (nullable `photo_*` у `vendor_profile`) | **Promoted and verified 14.12.2026** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

@@ -159,11 +159,18 @@ expected_names() {
 # BEGIN PURE migration_sets_match (extracted by packages/config/test; keep free of docker/psql/globals)
 # $1 = expected names, $2 = pending names (newline separated, may be empty). Order-independent.
 migration_sets_match() {
-  local line
-  for line in $(printf '%s\n%s\n' "$1" "$2"); do
-    [[ "$line" =~ ^Migration[0-9]{14}$ ]] || return 1
+  local list line sorted unique
+  for list in "$1" "$2"; do
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ -z "$line" ]]; then continue; fi
+      [[ "$line" =~ ^Migration[0-9]{14}$ ]] || return 1
+    done <<< "$list"
+    # Duplicates inside either list are rejected explicitly.
+    sorted=$(printf '%s\n' "$list" | sed '/^$/d' | LC_ALL=C sort)
+    unique=$(printf '%s\n' "$list" | sed '/^$/d' | LC_ALL=C sort -u)
+    [[ "$sorted" == "$unique" ]] || return 1
   done
-  test "$(printf '%s\n' "$1" | sed '/^$/d' | LC_ALL=C sort)" = "$(printf '%s\n' "$2" | sed '/^$/d' | LC_ALL=C sort)" || return 1
+  [[ "$(printf '%s\n' "$1" | sed '/^$/d' | LC_ALL=C sort)" == "$(printf '%s\n' "$2" | sed '/^$/d' | LC_ALL=C sort)" ]] || return 1
 }
 # END PURE migration_sets_match
 migration_recorded() {

@@ -22,10 +22,11 @@ function extractFunction(): string {
   return m[1];
 }
 
-function run(expected: string[], pending: string[]): number {
-  const script = `set -u\n${extractFunction()}\nmigration_sets_match "$1" "$2"`;
+function run(expected: string[] | string, pending: string[] | string): number {
+  const j = (v: string[] | string) => (Array.isArray(v) ? v.join("\n") : v);
+  const script = `set -Eeuo pipefail\n${extractFunction()}\nmigration_sets_match "$1" "$2"`;
   try {
-    execFileSync("bash", ["-c", script, "bash", expected.join("\n"), pending.join("\n")], {
+    execFileSync("bash", ["-c", script, "bash", j(expected), j(pending)], {
       stdio: "pipe",
     });
     return 0;
@@ -36,13 +37,23 @@ function run(expected: string[], pending: string[]): number {
 
 describe("migration_sets_match", () => {
   it("empty expected + zero pending is ok", () => expect(run([], [])).toBe(0));
-  it("empty expected + one pending fails", () => expect(run([], [A])).not.toBe(0));
+  it("empty expected + one pending fails", () => expect(run([], [A])).toBe(1));
   it("expected {A} + pending {A} is ok", () => expect(run([A], [A])).toBe(0));
-  it("expected {A} + pending {A,B} fails", () => expect(run([A], [A, B])).not.toBe(0));
+  it("expected {A} + pending {A,B} fails", () => expect(run([A], [A, B])).toBe(1));
   it("expected {A,B} + pending {B,A} is ok", () => expect(run([A, B], [B, A])).toBe(0));
-  it("expected {A,B} + pending {A} fails", () => expect(run([A, B], [A])).not.toBe(0));
+  it("expected {A,B} + pending {A} fails", () => expect(run([A, B], [A])).toBe(1));
   it("malformed name fails", () => {
-    expect(run(["Migration123"], ["Migration123"])).not.toBe(0);
-    expect(run([A], [`${A}.ts`])).not.toBe(0);
+    expect(run(["Migration123"], ["Migration123"])).toBe(1);
+    expect(run([A], [`${A}.ts`])).toBe(1);
   });
+  it("duplicates on both sides fail", () => expect(run([A, A], [A, A])).toBe(1));
+  it("blank lines and trailing newline are ignored", () => {
+    expect(run(`${A}\n\n${B}\n`, `\n${B}\n${A}\n\n`)).toBe(0);
+    expect(run("", "\n")).toBe(0);
+  });
+  it("trailing space or CR fails", () => {
+    expect(run([A], [`${A} `])).toBe(1);
+    expect(run([A], [`${A}\r`])).toBe(1);
+  });
+  it("glob-like name fails", () => expect(run(["Migration2026121420000?"], ["Migration2026121420000?"])).toBe(1));
 });

@@ -109,6 +109,11 @@
    ```
    CLI локально валідує походження (provenance) образів та відповідність хешів політиці `scoped_demo_update` перед виконанням будь-яких дій на сервері.
 
+4. **Міграції гранту (`EXPECTED_MIGRATIONS`):**
+   - У `infra/scripts/promote-public-demo.sh` масив `EXPECTED_MIGRATIONS=( "MigrationYYYYMMDDHHMMSS|<sha256 файлу .ts у candidate-образі>" ... )` перелічує міграції, які впроваджує саме цей грант. Preflight обчислює pending (файли `Migration*.ts` у candidate-образі мінус `mikro_orm_migrations`) і вимагає точного збігу з цим списком (порядок не важливий) та збігу sha256 кожного файлу. Після зміни скрипта оновіть `remote_script.sha256` у `infra/deployment-policy.json`.
+   - Порожній `EXPECTED_MIGRATIONS=()` означає реліз без схемних змін: preflight вимагає нуль pending, bounded-міграція не запускається, маркери `MIGRATION_STARTED`/`MIGRATION_COMPLETE` не створюються, натомість пишеться `$STATE/NO_MIGRATION`. Застосунки все одно зупиняються після бекапу, а `verify_schema` перевіряє кумулятивні постумови.
+   - Оператор зобов'язаний перевіряти код виходу раннера. Не передавайте `verify` через `| tail` чи інший pipe без `set -o pipefail`; перевіряйте `$?` (або `${PIPESTATUS[0]}`) одразу після команди.
+
 ---
 
 ## 6. Захист стану, відкат та межі ізоляції

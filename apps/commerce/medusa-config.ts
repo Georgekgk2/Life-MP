@@ -1,5 +1,9 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils";
 import { buildFileModules } from "./src/modules/marketplace/media-storage.js";
+import {
+  reactRouterJsonEsbuildShim,
+  reactRouterJsonShim,
+} from "./admin-vite.js";
 import { resendNotificationModules } from "./src/modules/resend-notification/config.js";
 
 export const MARKETPLACE_MODULE = "marketplace";
@@ -68,6 +72,37 @@ export default defineConfig({
     disable:
       process.env["MEDUSA_DISABLE_ADMIN"] === "true" ||
       process.env["DISABLE_MEDUSA_ADMIN"] === "true",
+    vite: (config) => ({
+      ...config,
+      plugins: [...(config.plugins ?? []), reactRouterJsonShim()],
+      // esbuild 0.28 (pinned globally in pnpm-workspace.yaml) refuses to lower
+      // nested object-rest destructuring (e.g. dashboard's
+      // `({ field: { onChange, value, ...field } })`) to Vite 6's default
+      // build targets (chrome87/edge88/es2020/firefox78/safari14):
+      // "Transforming destructuring ... is not supported yet" from
+      // vite:esbuild-transpile. Raise the target to es2022 so that syntax
+      // stays native; this keeps vite on the same esbuild 0.28.2 as the rest
+      // of the workspace instead of the Trivy-flagged vite>esbuild 0.25.12.
+      build: {
+        ...config.build,
+        target: "es2022",
+      },
+      esbuild: {
+        ...config.esbuild,
+        target: "es2022",
+      },
+      optimizeDeps: {
+        ...config.optimizeDeps,
+        esbuildOptions: {
+          ...config.optimizeDeps?.esbuildOptions,
+          target: "es2022",
+          plugins: [
+            ...(config.optimizeDeps?.esbuildOptions?.plugins ?? []),
+            reactRouterJsonEsbuildShim(),
+          ],
+        },
+      },
+    }),
   },
   modules: [
     {

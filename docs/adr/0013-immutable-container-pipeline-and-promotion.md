@@ -186,6 +186,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-1b90975)** | Hotfix публічного ШІ-асистента: BFF перенесено на `/showcase/api/assistant` (PR #237) та виправлено `<title>` `/privacy`, run 49292834904; без міграції чи зміни ключів | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-46cfe19)** | Фото профілю майстра з модерацією (PR #249), run 49316341367; одна адитивна міграція `Migration20261214200000` (nullable `photo_*` у `vendor_profile`) | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-6ae4c9c)** | Storefront-схема ШІ-порад зберігає `profile_photo_missing` (PR #252), run 49330733318; без міграцій (`EXPECTED_MIGRATIONS=()`, PR #253) | **Promoted and verified 14.12.2026** |
+| **Scoped Demo Update (DEMO-UPDATE-7d7535e)** | Видалено автоматичні застереження покупцю на сторінках позицій (PR #257), run 49365888041; без міграцій | **Pending promotion** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

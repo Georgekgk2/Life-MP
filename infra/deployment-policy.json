@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-6ae4c9c",
+    "id": "DEMO-UPDATE-7d7535e",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "6ae4c9c9033b28332363c87f5ff4f1de6dfd1ff5",
-    "release_run_id": 49330733318,
+    "source_commit": "7d7535e459e9c4e2a4e9016114f4bfcfa7320ba3",
+    "release_run_id": 49365888041,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-6ae4c9c",
+    "host_backup_directory": "/var/backups/life-mp/demo-7d7535e",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:f38a463b5edcb49145ce0c1a2a4cefc13e2427cd5d8b00a743467ad087b8b45d",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:f75a88af32b1953ba7956c936d63ed46fc626792f82edc5651c624f90a64c06f"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:3dd7950e2306bbc4769de77e81e224a40054cba1395081bd3e9acdb34da4e41e",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:fba9ab69b006c1c3b11999a190cba8dbc97c78171d9af7340e6dbb304c2d2d14"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "d6c3e95b2b0c985623375a5392ee244cd2fb689ec30b62c84d47e09d2586925c"
+      "sha256": "f518a99ff6d3b1ec90a350078495fc225cc2339f1e21f1d1ecabc47df93d6da0"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-6ae4c9c runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-7d7535e runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

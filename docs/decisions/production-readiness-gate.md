@@ -824,3 +824,12 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Перевірка 14.12.2026 на life-mp.pp.ua.** Запущені образи збігаються з digest вище. БД без змін: `195` міграцій, остання `Migration20261214200000`. HTTP 200 на `/`, `/catalog`, `/checkout`, `/artisan/login`, `/people/olena`, `/people/marko`; помилок у журналах `life-mp-commerce` і `life-mp-storefront` за ~10 хв після запуску — 0. Не перевірено: поле `profile_photo_missing` у живій відповіді `/artisan/api/ai/insights` (потрібна сесія майстра) та ручний огляд у браузері.
 - **Після промоції (14.12.2026):** під час ручного прибирання диска каталог доказів `demo-6ae4c9c.preflight.*` помилково видалено; `demo-6ae4c9c` з бекапом і маркерами збережено, передумови відкату перевірено. Деталі — `docs/runbooks/disaster-recovery.md` §3.4.
 - **Обмеження:** глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.
+
+### DEMO-UPDATE-7d7535e — без автоматичних застережень покупцю, промоція без міграцій
+
+- **Кандидат збірки:** main `7d7535e459e9c4e2a4e9016114f4bfcfa7320ba3`; PR #257 (видалено автоматичні застереження на сторінках позицій і в діалозі модератора; рішення власника 14.12.2026); GitHub Release Container Images run 49365888041 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:3dd7950e2306bbc4769de77e81e224a40054cba1395081bd3e9acdb34da4e41e`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:fba9ab69b006c1c3b11999a190cba8dbc97c78171d9af7340e6dbb304c2d2d14`.
+- **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()`: preflight вимагає нуль незастосованих міграцій в образі, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему.
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-6ae4c9c`; схему БД не відновлювати.
+- **Стан:** grant підготовлено; promotion ще не виконано. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
+- **Обмеження:** глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

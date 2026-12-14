@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-88a8026`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-1b90975`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -793,3 +793,12 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Стан:** PR #236 (`1094a84`) об’єднано після дев’яти обов’язкових перевірок. Promotion виконано 14.12.2026 близько 14:24 за Києвом.
 - **Перевірка 14.12.2026 на life-mp.pp.ua.** Cosign offline-перевірка й `verify` пройшли на обох digest-ах; резервна копія `/var/backups/life-mp/demo-88a8026` має `BACKUP_COMPLETE` і `sha256sum -c` OK. Лічильники міграцій до й після трьох міграцій: `191 21 5 15` → `194 21 5 15`; `/`, `/catalog`, `/checkout`, `/privacy`, `/inquiry`, `/team/login`, `/artisan/login`, `/artisan/cabinet` → `200`, `/team/api/listings` та `/artisan/api/ai/insights` → `401`; `0` помилок у логах `life-mp-commerce` за 5 хв. Прямий виклик `POST /api/public/marketplace-assistant` (Commerce, OpenRouter) повернув `200` із реальними позиціями каталогу й `openai_daily_usage = 0`. Знайдено дефект проксі Caddy: `/api/*` маршрутизується в Commerce, тому Storefront BFF `/api/marketplace-assistant` повернув `404` — у цьому PR маршрут перенесено на `/showcase/api/assistant` (плюс прибрано дубль `| ЛАЙФ` у `<title>` `/privacy`).
 - **Обмеження:** глобальні deployment gates і runner не змінюються; ключі та налаштування провайдерів не змінюються.
+
+### DEMO-UPDATE-1b90975 — hotfix публічного ШІ-асистента: BFF на `/showcase/api/assistant` та `<title>` `/privacy`
+
+- **Кандидат збірки:** main `1b90975904787ad051478e682b885d70f8de9125`; PR #237 (публічний AI assistant BFF перенесено на `/showcase/api/assistant`, щоб Caddy маршрутизував його до storefront, та виправлено `<title>` `/privacy`); GitHub Release Container Images workflow run 49292834904.
+- **Незмінні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:4dbd438f4c881de50ecd6f4413a264e9e22eab13815493f25be2177c4fdd4064`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:9c50f8547daad876c03daea09caf109c7971a0f153b70780d23c5eec0c0a7c7b`.
+- **Схема та секрети:** міграцій немає — між `88a8026` і `1b90975` schema не змінювалася; схема БД така сама, як після `DEMO-UPDATE-88a8026`; ключі й налаштування провайдерів не змінюються.
+- **Відкат:** лише застосунків — commerce і storefront повертаються разом до попередніх immutable digest; схему БД не відновлювати.
+- **Стан:** Merged; promotion pending — PR #237 об’єднано в `main` (`1b90975`); production promotion і live-перевірка очікуються.
+- **Обмеження:** глобальні deployment gates, runner, routing і credential-файли не змінюються.

@@ -34,6 +34,9 @@ export function parseApprovedListingSnapshot(
     return null;
   }
   const snapshot = parsed as Record<string, unknown>;
+  // Media entries may carry optional source/moderation fields (newer
+  // snapshots) or omit them entirely (older snapshots); both parse here and
+  // the public projection below strips those fields either way.
   return Array.isArray(snapshot["media"])
     ? (snapshot as ApprovedListingSnapshot)
     : null;
@@ -61,6 +64,14 @@ export function createApprovedListingSnapshot(
         size_bytes: entry["size_bytes"],
         position: entry["position"],
         created_at: entry["created_at"],
+        // Optional for backwards compatibility with snapshots taken before
+        // generated/moderated media existed; defaults mirror the DB columns.
+        source: entry["source"] ?? "upload",
+        generation_model: entry["generation_model"] ?? null,
+        moderation_status: entry["moderation_status"] ?? "ok",
+        moderation_categories: entry["moderation_categories"] ?? null,
+        moderation_advisory: entry["moderation_advisory"] ?? null,
+        moderated_at: entry["moderated_at"] ?? null,
       })),
   };
 }
@@ -80,6 +91,8 @@ export function publicApprovedListingSnapshot(
     ...Object.fromEntries(
       listingVersionFields.map((field) => [field, snapshot[field] ?? null]),
     ),
+    // Strictly public projection: source/generation/moderation fields and
+    // storage keys are never copied into the public snapshot.
     media: snapshot.media.map((entry) => ({
       id: entry["id"],
       width: entry["width"],

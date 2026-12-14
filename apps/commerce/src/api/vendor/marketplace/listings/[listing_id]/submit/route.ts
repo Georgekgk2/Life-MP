@@ -86,6 +86,57 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     return;
   }
 
+  // Hard-flag gate: only severe non-sexual harm (`hard`) holds auto-approve
+  // for manual review. `ok`, advisory `flagged`, and fail-open `unavailable`
+  // proceed normally. A missing/unreadable media list is treated as no hard
+  // flag, matching the advisory fail-open contract for moderation.
+  const HARD_IMAGE_REASON =
+    "Фото позиції потребує ручної перевірки модератора.";
+  const hardFlaggedMedia = await (async () => {
+    try {
+      const mediaService = req.scope.resolve(
+        MARKETPLACE_MODULE,
+      ) as MarketplaceServiceType;
+      const mediaRows =
+        typeof mediaService.listListingMedias === "function"
+          ? await mediaService.listListingMedias({ listing_id: listing.id })
+          : [];
+      return mediaRows.filter((media) => media["moderation_status"] === "hard");
+    } catch (error) {
+      console.warn(
+        `[auto-approve] media moderation check failed: ${autoApproveLogCode(error)}`,
+      );
+      return [];
+    }
+  })();
+  if (hardFlaggedMedia.length > 0) {
+    try {
+      const marketplaceService = req.scope.resolve(MARKETPLACE_MODULE) as {
+        createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
+      };
+      await marketplaceService.createAuditEvents({
+        actor_id: "system:auto-approve",
+        actor_type: "staff_user",
+        action: "auto_moderation_flagged",
+        tenant_id: membership.vendor_id,
+        listing_id: listing.id,
+        payload: { reasons: [HARD_IMAGE_REASON] },
+      });
+    } catch (error) {
+      console.warn(
+        `[auto-approve] audit flag failed: ${autoApproveLogCode(error)}`,
+      );
+    }
+    notifyStaffModerationWarning(req.scope, {
+      listingId: listing.id,
+      title,
+      reasons: [HARD_IMAGE_REASON],
+      submittedKey,
+    });
+    res.status(200).json({ listing: serializeListingFields(result) });
+    return;
+  }
+
   const categorySlug =
     result["category_slug"] ?? listingRecord["category_slug"];
   const priceVariants = parseCompliancePriceVariants(

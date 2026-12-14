@@ -257,6 +257,12 @@ export function sanitizeUpstreamErrorResponse(status: number): NextResponse {
   if (status === 503) {
     return backendUnavailableResponse();
   }
+  if (status === 504) {
+    return NextResponse.json(
+      { code: "gateway_timeout", message: "Upstream request timed out." },
+      { status: 504 },
+    );
+  }
 
   return NextResponse.json(
     { code: "server", message: "Upstream request failed." },
@@ -264,7 +270,7 @@ export function sanitizeUpstreamErrorResponse(status: number): NextResponse {
   );
 }
 
-function resolveAuthorizedUpstream(
+export function resolveAuthorizedUpstream(
   request: NextRequest,
 ): { backend: string; headers: Record<string, string> } | NextResponse {
   const token = request.cookies.get(ARTISAN_SESSION_COOKIE)?.value;
@@ -352,7 +358,7 @@ export async function proxyAuthorizedCommerceRequest(
  * Reads a request body into memory, giving up as soon as it exceeds
  * `maxBytes`. `Content-Length` alone is not trusted: chunked requests omit it.
  */
-async function readBodyWithLimit(
+export async function readBodyWithLimit(
   request: Request,
   maxBytes: number,
 ): Promise<Blob | "too_large" | "unreadable"> {

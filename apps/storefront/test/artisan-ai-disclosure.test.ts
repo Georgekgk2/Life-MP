@@ -9,6 +9,8 @@ import {
   ARTISAN_AI_ASSISTANT_PROFILE_CONSENT,
   ARTISAN_AI_DRAFT_CONSENT,
   ARTISAN_AI_DRAFT_PRIVACY,
+  ARTISAN_AI_IMAGE_GEN_CONSENT,
+  ARTISAN_AI_IMAGE_GEN_PRIVACY,
 } from "@/components/artisan-ai-disclosure";
 import type { ArtisanListingDraft } from "@/lib/artisan-draft-storage";
 
@@ -63,6 +65,26 @@ describe("artisan AI provider disclosures", () => {
     );
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
       "Чернетка не публікується автоматично",
+    );
+  });
+
+  it("discloses Cloudflare Workers AI transfer for generated photos", () => {
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("«Згенерувати фото»");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("Cloudflare Workers AI");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("(США)");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("назва, опис і категорія");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
+      "контакти в ній автоматично приховуються",
+    );
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
+      "Ваші власні фото не надсилаються Cloudflare",
+    );
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("не зберігає запити");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("не навчає моделі");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("необов’язкова");
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("завантажити власне фото");
+    expect(ARTISAN_AI_IMAGE_GEN_CONSENT).toBe(
+      "Дозволяю передавати назву, опис, категорію позиції та нотатку до Cloudflare Workers AI для генерації фото.",
     );
   });
 });

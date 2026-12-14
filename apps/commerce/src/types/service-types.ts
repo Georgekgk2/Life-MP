@@ -119,6 +119,14 @@ export type ListingMediaAttachInput = {
   width: number;
   height: number;
   sizeBytes: number;
+  source?: "upload" | "generated";
+  generationModel?: string | null;
+  moderationStatus?: "ok" | "flagged" | "hard" | "unavailable";
+  moderationCategories?:
+    | import("../modules/image-generation/image-moderation.js").ImageModerationCategoryScore[]
+    | null;
+  moderationAdvisory?: string | null;
+  moderatedAt?: string | Date | null;
 };
 
 export type ListingMediaDetachInput = {

@@ -45,6 +45,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const [presentedListing] = await presentListings(
     [listing],
     req.scope.resolve(MARKETPLACE_MODULE) as MarketplaceServiceType,
+    { mediaAudience: "vendor" },
   );
   res
     .status(200)
@@ -115,6 +116,7 @@ export async function PATCH(req: MedusaRequest, res: MedusaResponse) {
   const [presentedListing] = await presentListings(
     [updatedListing],
     marketplaceService,
+    { mediaAudience: "vendor" },
   );
   res.status(200).json({ listing: presentedListing });
 }

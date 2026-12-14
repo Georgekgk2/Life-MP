@@ -1,10 +1,12 @@
 import { z } from "zod";
 import {
+  artisanGeneratedImagePreviewSchema,
   artisanListingExtrasSchema,
   artisanListingMediaSchema,
   artisanMediaUploadSchema,
   artisanServiceFormatSchema,
   normalizeArtisanListingDetails,
+  type ArtisanGeneratedImagePreview,
   type ArtisanListingDecision,
   type ArtisanListingDetails,
   type ArtisanListingInput,
@@ -21,6 +23,10 @@ import type { ArtisanListingDraft } from "@/lib/artisan-draft-storage";
 const REQUEST_TIMEOUT_MS = 10_000;
 // A photo of several megabytes needs time on a slow mobile connection.
 const UPLOAD_TIMEOUT_MS = 120_000;
+// The BFF waits up to 60s for FLUX generation; allow headroom on top.
+const IMAGE_GENERATION_TIMEOUT_MS = 70_000;
+// The BFF waits up to 30s for attach; allow headroom on slow connections.
+const IMAGE_ATTACH_TIMEOUT_MS = 60_000;
 const ARTISAN_API_BASE = "/artisan/api";
 
 export type ArtisanApiErrorCode =
@@ -244,11 +250,131 @@ function mapMediaError(status: number): ArtisanApiError | null {
 async function mapResponseToError(
   response: Response,
   context:
-    "register" | "login" | "session" | "cabinet" | "media" | "password-reset",
+    | "register"
+    | "login"
+    | "session"
+    | "cabinet"
+    | "media"
+    | "password-reset"
+    | "image-generation"
+    | "image-attach",
 ): Promise<ArtisanApiError> {
   const status = response.status;
   const body = await safeJson<{ code?: unknown }>(response);
   const serverCode = typeof body?.code === "string" ? body.code : undefined;
+
+  if (context === "image-generation") {
+    switch (status) {
+      case 401:
+        return new ArtisanApiError(
+          401,
+          "unauthorized",
+          "Сесія завершилася або ви ще не увійшли в кабінет майстра.",
+        );
+      case 403:
+        return new ArtisanApiError(
+          403,
+          "forbidden",
+          "У вас немає доступу до кабінету майстра. Увійдіть під обліковим записом майстерні.",
+        );
+      case 404:
+        return new ArtisanApiError(
+          404,
+          "not_found",
+          "Позицію не знайдено. Оновіть сторінку та спробуйте ще раз.",
+        );
+      case 409:
+        return new ArtisanApiError(
+          status,
+          "conflict",
+          "Не вдалося згенерувати фото: стан позиції змінився. Оновіть сторінку та спробуйте ще раз.",
+        );
+      case 400:
+      case 422:
+        return new ArtisanApiError(
+          status,
+          "validation",
+          "Не вдалося згенерувати фото. Перевірте згоду та нотатку й спробуйте ще раз.",
+        );
+      case 429:
+        return new ArtisanApiError(
+          429,
+          "rate_limited",
+          "Денний ліміт генерації фото вичерпано. Спробуйте завтра або завантажте власне фото.",
+        );
+      case 503:
+        return new ArtisanApiError(
+          503,
+          "media_unavailable",
+          "Генерація фото тимчасово недоступна. Спробуйте трохи згодом або завантажте власне фото.",
+        );
+      case 504:
+        return new ArtisanApiError(
+          504,
+          "server",
+          "Генерація фото зайняла забагато часу. Спробуйте ще раз або завантажте власне фото.",
+        );
+      default:
+        break;
+    }
+  }
+
+  if (context === "image-attach") {
+    switch (status) {
+      case 401:
+        return new ArtisanApiError(
+          401,
+          "unauthorized",
+          "Сесія завершилася або ви ще не увійшли в кабінет майстра.",
+        );
+      case 403:
+        return new ArtisanApiError(
+          403,
+          "forbidden",
+          "У вас немає доступу до кабінету майстра. Увійдіть під обліковим записом майстерні.",
+        );
+      case 404:
+        return new ArtisanApiError(
+          404,
+          "not_found",
+          "Позицію не знайдено. Оновіть сторінку та спробуйте ще раз.",
+        );
+      case 400:
+      case 409:
+      case 422:
+        return new ArtisanApiError(
+          status,
+          "invalid_token",
+          "Термін дії попереднього перегляду минув. Згенеруйте фото ще раз.",
+        );
+      case 413:
+        return new ArtisanApiError(
+          413,
+          "payload_too_large",
+          "Згенероване фото завелике. Спробуйте згенерувати фото ще раз.",
+        );
+      case 429:
+        return new ArtisanApiError(
+          429,
+          "rate_limited",
+          "Забагато спроб. Будь ласка, зачекайте кілька хвилин і спробуйте знову.",
+        );
+      case 503:
+        return new ArtisanApiError(
+          503,
+          "media_unavailable",
+          "Не вдалося зберегти згенероване фото: сховище тимчасово недоступне. Спробуйте трохи згодом.",
+        );
+      case 504:
+        return new ArtisanApiError(
+          504,
+          "server",
+          "Збереження згенерованого фото зайняло забагато часу. Спробуйте ще раз.",
+        );
+      default:
+        break;
+    }
+  }
 
   if (status === 429) {
     return new ArtisanApiError(
@@ -970,6 +1096,75 @@ export async function uploadListingPhoto(
 
   if (!res.ok) {
     throw await mapResponseToError(res, "media");
+  }
+
+  const data = await safeJson<{ media?: unknown }>(res);
+  const media = artisanListingMediaSchema.safeParse(data?.media);
+  if (!media.success) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
+  }
+
+  return media.data;
+}
+
+export type { ArtisanGeneratedImagePreview };
+
+export async function generateListingPhoto(
+  listingId: string,
+  input: { consent: true; note?: string },
+): Promise<ArtisanGeneratedImagePreview> {
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/listings/${encodeURIComponent(listingId)}/media/generate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        input.note ? { consent: true, note: input.note } : { consent: true },
+      ),
+    },
+    IMAGE_GENERATION_TIMEOUT_MS,
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "image-generation");
+  }
+
+  const data = await safeJson<unknown>(res);
+  const preview = artisanGeneratedImagePreviewSchema.safeParse(data);
+  if (!preview.success) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
+  }
+
+  return preview.data;
+}
+
+export async function attachGeneratedListingPhoto(
+  listingId: string,
+  input: { preview_data_url: string; preview_token: string },
+): Promise<ArtisanListingMedia> {
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/listings/${encodeURIComponent(listingId)}/media/generate/attach`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        preview_data_url: input.preview_data_url,
+        preview_token: input.preview_token,
+      }),
+    },
+    IMAGE_ATTACH_TIMEOUT_MS,
+  );
+
+  if (!res.ok) {
+    throw await mapResponseToError(res, "image-attach");
   }
 
   const data = await safeJson<{ media?: unknown }>(res);

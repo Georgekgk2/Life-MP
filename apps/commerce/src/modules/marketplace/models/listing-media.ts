@@ -13,4 +13,10 @@ export const ListingMedia = model.define("listing_media", {
   height: model.number(),
   size_bytes: model.number(),
   position: model.number(),
+  source: model.text().default("upload"),
+  generation_model: model.text().nullable(),
+  moderation_status: model.text().default("ok"),
+  moderation_categories: model.json().nullable(),
+  moderation_advisory: model.text().nullable(),
+  moderated_at: model.dateTime().nullable(),
 });

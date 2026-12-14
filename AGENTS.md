@@ -48,7 +48,7 @@
 
 - Food products: display ingredients, allergens, nutrition facts, storage conditions, best before date, producer info
 - Medical claims: require legal review before publishing
-- Psychological services: include emergency contact disclaimer
+- Psychological services: no automatic buyer disclaimer on listings (owner decision 2026-12-14). Claims of treatment or guaranteed results are still blocked by moderation.
 - Advertising: comply with Ukrainian advertising laws for medical services
 - Privacy: comply with Ukrainian data protection regulations
 

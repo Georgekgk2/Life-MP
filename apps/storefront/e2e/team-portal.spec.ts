@@ -549,8 +549,8 @@ test.describe("Team Moderation Portal E2E", () => {
     await returnBtn.click();
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByText("Додаткове застереження покупцю не показується."),
-    ).toBeVisible();
+      dialog.getByRole("complementary", { name: "Застереження для покупця" }),
+    ).toHaveCount(0);
     await expect(
       dialog.getByRole("heading", { name: "Повернути на доопрацювання?" }),
     ).toBeVisible();
@@ -596,11 +596,7 @@ test.describe("Team Moderation Portal E2E", () => {
     });
     await cardServiceReturn.click();
     await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByText(
-        "Практика з метафоричними картами допомагає подивитися на свій запит з іншого боку. Вона не є психологічною чи медичною допомогою.",
-      ),
-    ).toBeVisible();
+    await expect(dialog.getByText(/метафоричн/i)).toHaveCount(0);
     await expect(
       dialog.getByRole("link", { name: "Зателефонувати 112" }),
     ).toHaveCount(0);

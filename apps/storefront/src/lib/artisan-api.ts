@@ -188,6 +188,7 @@ export type VendorProfileRecord = {
   display_name: string;
   summary: string | null;
   location: string | null;
+  photo?: { id: string; width: number | null; height: number | null } | null;
 };
 
 export type VendorMembershipRecord = {
@@ -1434,6 +1435,47 @@ export async function attachGeneratedListingPhoto(
   }
 
   return media.data;
+}
+
+async function readProfileResponse(
+  res: Response,
+): Promise<ArtisanProfileResponse> {
+  const data = await safeJson<ArtisanProfileResponse>(res);
+  if (!data?.vendor || !data?.profile || !data?.membership) {
+    throw new ArtisanApiError(
+      500,
+      "server",
+      "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+    );
+  }
+  return data;
+}
+
+export async function uploadProfilePhoto(
+  photo: File,
+): Promise<ArtisanProfileResponse> {
+  const body = new FormData();
+  body.append("file", photo);
+
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/profile/photo`,
+    { method: "POST", body },
+    UPLOAD_TIMEOUT_MS,
+  );
+  if (!res.ok) {
+    throw await mapResponseToError(res, "media");
+  }
+  return readProfileResponse(res);
+}
+
+export async function deleteProfilePhoto(): Promise<ArtisanProfileResponse> {
+  const res = await fetchWithTimeout(`${getArtisanApiBase()}/profile/photo`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    throw await mapResponseToError(res, "media");
+  }
+  return readProfileResponse(res);
 }
 
 export async function deleteListingPhoto(

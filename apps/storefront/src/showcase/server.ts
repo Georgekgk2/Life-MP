@@ -53,6 +53,14 @@ const showcaseListingSchema = z.object({
     name: z.string().min(1),
     summary: z.string().nullable().catch(null),
     location: z.string().nullable().catch(null),
+    photo: z
+      .object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+        width: z.number().nullable().catch(null),
+        height: z.number().nullable().catch(null),
+      })
+      .nullable()
+      .catch(null),
     rating_summary: ratingSummarySchema.nullable().catch(null),
   }),
 });
@@ -88,8 +96,12 @@ export type ShowcaseListing = Omit<
   "rating_summary" | "artisan"
 > & {
   rating_summary?: RatingSummary | null;
-  artisan: Omit<ParsedShowcaseListing["artisan"], "rating_summary"> & {
+  artisan: Omit<
+    ParsedShowcaseListing["artisan"],
+    "rating_summary" | "photo"
+  > & {
     rating_summary?: RatingSummary | null;
+    photo?: ParsedShowcaseListing["artisan"]["photo"];
   };
 };
 export type ShowcaseArtisan = ShowcaseListing["artisan"];

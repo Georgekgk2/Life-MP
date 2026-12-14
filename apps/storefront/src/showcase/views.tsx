@@ -28,6 +28,10 @@ import {
   normalizeCatalogSearchTerm,
 } from "./catalog-navigation";
 
+import {
+  getArtisanInitials,
+  getPublicArtisanPhotoUrl,
+} from "@/lib/profile-photo";
 import { InquiryForm } from "./inquiry-form";
 import { ListingGallery } from "./listing-gallery";
 import {
@@ -403,6 +407,34 @@ function DemoPeopleSection({ people }: { people: readonly Person[] }) {
   );
 }
 
+/** Profile photo, or neutral initials. Never a listing photo. */
+function ArtisanAvatar({ artisan }: { artisan: ShowcaseArtisan }) {
+  const profileLink = `/people/${artisan.handle}`;
+  return (
+    <Link
+      href={profileLink}
+      className="card__visual card__visual-link person-card__visual"
+      tabIndex={-1}
+      aria-hidden="true"
+    >
+      {artisan.photo ? (
+        <img
+          className="card__image"
+          src={getPublicArtisanPhotoUrl(artisan.handle, artisan.photo.id)}
+          alt=""
+          width={artisan.photo.width ?? undefined}
+          height={artisan.photo.height ?? undefined}
+          loading="lazy"
+        />
+      ) : (
+        <span className="card__visual-label">
+          {getArtisanInitials(artisan.name)}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 function ArtisanCard({
   artisan,
   listings,
@@ -410,24 +442,9 @@ function ArtisanCard({
   artisan: ShowcaseArtisan;
   listings: ShowcaseListing[];
 }) {
-  const photo = listings.find(({ media }) => media.length > 0);
   return (
     <article className="card person-card">
-      {photo ? (
-        <Link
-          href={`/people/${artisan.handle}`}
-          className="card__visual card__visual-link"
-          tabIndex={-1}
-          aria-hidden="true"
-        >
-          <img
-            className="card__image"
-            src={photoSrc(photo, photo.media[0]!.id)}
-            alt=""
-            loading="lazy"
-          />
-        </Link>
-      ) : null}
+      <ArtisanAvatar artisan={artisan} />
       <div className="card__content">
         {artisan.location ? (
           <p className="card__eyebrow">{artisan.location}</p>
@@ -896,6 +913,27 @@ export async function ShowcaseArtisanView({ handle }: { handle: string }) {
         {entry ? (
           <>
             <div className="page-intro">
+              <div className="artisan-profile-photo__preview">
+                {entry.artisan.photo ? (
+                  <img
+                    className="artisan-profile-photo__image"
+                    src={getPublicArtisanPhotoUrl(
+                      entry.artisan.handle,
+                      entry.artisan.photo.id,
+                    )}
+                    alt={`Фото майстра: ${entry.artisan.name}`}
+                    width={entry.artisan.photo.width ?? undefined}
+                    height={entry.artisan.photo.height ?? undefined}
+                  />
+                ) : (
+                  <span
+                    className="artisan-profile-photo__placeholder"
+                    aria-hidden="true"
+                  >
+                    {getArtisanInitials(entry.artisan.name)}
+                  </span>
+                )}
+              </div>
               <p className="page-intro__eyebrow">
                 {entry.artisan.location ?? "Майстер"}
               </p>

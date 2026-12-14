@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-3355e20)** |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-88a8026)** |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -182,6 +182,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-4634787)** | Журнал прибирання видаленої позиції, шапка планшета, прапорці модерації по позиції (#220), Dependabot overrides (#221), асистент майстра (#222), run 49160989810; одна адитивна міграція індексу `Migration20261213200000` | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-8c2e606)** | Чесні застереження «Це мило не лікує…», PR #224, run 49181230105; без міграції чи зміни ключів | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-3355e20)** | Адмінка React 19 (#225), Workers AI FLUX пул на 4 акаунти Cloudflare та дорадча `omni-moderation-latest` (#227), квота вендора 30/день (#228), run 49237570507; одна адитивна міграція `Migration20261214100000`, попередньо встановлений `.env.cloudflare` (4 акаунти, ліміти 200/30) | **Promoted and verified 14.12.2026** |
+| **Scoped Demo Update (DEMO-UPDATE-88a8026)** | `/privacy` (#231), Inquiry Chat (#232), Verified-Contact Service Reviews (#233), Proactive Artisan AI Insights & Widget (#234), Public OpenRouter AI Widget (#235), run 49280607647; три адитивні міграції `Migration20261214140000`, `Migration20261214160000`, `Migration20261214180000` | **Merged; promotion pending** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

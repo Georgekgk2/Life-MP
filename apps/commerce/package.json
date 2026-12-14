@@ -35,7 +35,7 @@
     "@medusajs/cli": "2.18.0",
     "@medusajs/core-flows": "2.18.0",
     "@medusajs/dashboard": "2.18.0",
-    "@medusajs/draft-order": "2.18.0",
+    "@medusajs/draft-order": "2.23.2",
     "@medusajs/event-bus-redis": "2.18.0",
     "@medusajs/framework": "2.18.0",
     "@medusajs/medusa": "2.18.0",
@@ -46,7 +46,7 @@
     "react-dom": "19.2.8",
     "react-router-dom": "7.18.7",
     "sharp": "0.35.6",
-    "tsx": "^4.19.3",
+    "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -56,15 +56,15 @@
     "@mikro-orm/migrations": "^6.4.11",
     "@swc/core": "1.15.46",
     "@swc/jest": "0.2.39",
-    "@types/jest": "^29.5.14",
+    "@types/jest": "^30.0.0",
     "@types/jsonwebtoken": "9.0.10",
     "@types/multer": "2.3.0",
     "@types/node": "22.19.1",
     "@types/pg": "^8.11.11",
-    "jest": "30.4.2",
+    "jest": "30.5.2",
     "jsonwebtoken": "9.0.3",
     "ts-node": "^10.9.2",
-    "tsx": "^4.19.3"
+    "tsx": "^4.23.15"
   },
   "engines": {
     "node": ">=22"

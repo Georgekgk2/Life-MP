@@ -475,6 +475,8 @@ export const artisanGeneratedImagePreviewSchema = z.object({
   expires_at: z.string().min(1),
   model: z.string().min(1),
   remaining_vendor_daily: z.number().int().min(0),
+  vendor_daily_limit: z.number().int().positive().optional().catch(undefined),
+  quota_reset_at: z.string().min(1).optional().catch(undefined),
 });
 
 export type ArtisanGeneratedImagePreview = z.infer<

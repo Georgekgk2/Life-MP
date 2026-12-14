@@ -6,7 +6,9 @@ import {
   generateListingImageWithPool,
   imageGenerationEnabled,
   ImageGenerationError,
+  nextUtcMidnightIso,
   resolvePreviewTokenSecret,
+  secondsUntilUtcMidnight,
   signPreviewToken,
   type ImageGenerationErrorCode,
 } from "../../../../../../../modules/image-generation/index.js";
@@ -160,6 +162,23 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     } catch (error) {
       if (error instanceof ImageGenerationError) {
         await recordAudit(error.code);
+        if (error.statusCode === 429) {
+          const resetAt = error.resetAt ?? nextUtcMidnightIso();
+          const retryAfterSeconds =
+            error.retryAfterSeconds ?? secondsUntilUtcMidnight();
+          res.setHeader?.("Retry-After", String(retryAfterSeconds));
+          res.status(error.statusCode).json({
+            code: error.code,
+            type: "image_generation_error",
+            message: UKRAINIAN_MESSAGE_BY_CODE[error.code],
+            reset_at: resetAt,
+            retry_after_seconds: retryAfterSeconds,
+            ...(error.vendorDailyLimit !== undefined
+              ? { vendor_daily_limit: error.vendorDailyLimit }
+              : {}),
+          });
+          return;
+        }
         res.status(error.statusCode).json({
           code: error.code,
           type: "image_generation_error",
@@ -196,6 +215,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       expires_at: signed.expiresAt,
       model: result.model,
       remaining_vendor_daily: result.remainingVendorDaily,
+      vendor_daily_limit: result.vendorDailyLimit,
+      quota_reset_at: result.quotaResetAt,
     });
   });
 }

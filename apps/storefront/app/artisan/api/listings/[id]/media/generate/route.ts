@@ -96,13 +96,69 @@ export async function POST(
 
   if (!upstreamRes.ok) {
     const status = upstreamRes.status;
-    const retryAfter = upstreamRes.headers.get("retry-after");
-    void upstreamRes.body?.cancel().catch(() => undefined);
-    const response = sanitizeUpstreamErrorResponse(status);
-    if (status === 429 && retryAfter && /^\d+$/.test(retryAfter)) {
-      response.headers.set("Retry-After", retryAfter);
+    if (status === 429) {
+      const data = await safeParseJson<unknown>(upstreamRes);
+      let resetAt: string | undefined;
+      let retryAfterSeconds: number | undefined;
+      let vendorDailyLimit: number | undefined;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        const record = data as Record<string, unknown>;
+        const rawResetAt = record["reset_at"];
+        if (
+          typeof rawResetAt === "string" &&
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(rawResetAt)
+        ) {
+          resetAt = rawResetAt;
+        }
+        const rawRetryAfterSeconds = record["retry_after_seconds"];
+        if (
+          typeof rawRetryAfterSeconds === "number" &&
+          Number.isInteger(rawRetryAfterSeconds) &&
+          rawRetryAfterSeconds >= 1 &&
+          rawRetryAfterSeconds <= 86_400
+        ) {
+          retryAfterSeconds = rawRetryAfterSeconds;
+        }
+        const rawVendorDailyLimit = record["vendor_daily_limit"];
+        if (
+          typeof rawVendorDailyLimit === "number" &&
+          Number.isInteger(rawVendorDailyLimit) &&
+          rawVendorDailyLimit >= 1 &&
+          rawVendorDailyLimit <= 500
+        ) {
+          vendorDailyLimit = rawVendorDailyLimit;
+        }
+      }
+      const retryAfterHeader = upstreamRes.headers.get("retry-after");
+      if (
+        retryAfterSeconds === undefined &&
+        retryAfterHeader &&
+        /^\d+$/.test(retryAfterHeader)
+      ) {
+        retryAfterSeconds = Math.min(
+          86_400,
+          Math.max(1, Number.parseInt(retryAfterHeader, 10)),
+        );
+      }
+      const response = NextResponse.json(
+        {
+          code: "rate_limited",
+          message: "Too many requests.",
+          ...(resetAt ? { reset_at: resetAt } : {}),
+          ...(retryAfterSeconds
+            ? { retry_after_seconds: retryAfterSeconds }
+            : {}),
+          ...(vendorDailyLimit ? { vendor_daily_limit: vendorDailyLimit } : {}),
+        },
+        { status: 429 },
+      );
+      if (retryAfterSeconds) {
+        response.headers.set("Retry-After", String(retryAfterSeconds));
+      }
+      return response;
     }
-    return response;
+    void upstreamRes.body?.cancel().catch(() => undefined);
+    return sanitizeUpstreamErrorResponse(status);
   }
 
   const data = await safeParseJson<unknown>(upstreamRes);

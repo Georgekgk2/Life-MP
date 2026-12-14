@@ -4985,6 +4985,42 @@
     font-weight: var(--weight-medium);
   }
 
+  .artisan-photos-generate__quota-warning {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-width) solid rgb(215 138 34 / 28%);
+    border-radius: var(--radius-sm);
+    background: rgb(255 248 237 / 95%);
+    color: #7d4905;
+    font-size: var(--text-xs);
+    line-height: var(--leading-normal);
+  }
+
+  .artisan-photos-generate__quota-warning p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .artisan-photos-generate__quota-exhausted {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-width) solid rgb(185 101 69 / 35%);
+    border-radius: var(--radius-sm);
+    background: rgb(254 243 238 / 95%);
+    color: #78351f;
+    font-size: var(--text-xs);
+    line-height: var(--leading-normal);
+  }
+
+  .artisan-photos-generate__quota-exhausted p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
   .artisan-photos-generate__preview-actions {
     display: flex;
     flex-wrap: wrap;

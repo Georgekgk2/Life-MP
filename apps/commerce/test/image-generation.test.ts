@@ -3,15 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FLUX_MODEL,
   DEFAULT_IMAGE_MODERATION_MODEL,
+  DEFAULT_VENDOR_DAILY_LIMIT,
+  DEFAULT_VENDOR_LOW_REMAINING_THRESHOLD,
   ImageGenerationError,
   buildFluxPrompt,
   createInMemoryImageGenerationQuotaStore,
   generateListingImageWithPool,
   imageGenerationEnabled,
   moderateListingImage,
+  nextUtcMidnightIso,
   readImageGenerationConfig,
   readImageModerationConfig,
   resolvePreviewTokenSecret,
+  secondsUntilUtcMidnight,
   signPreviewToken,
   verifyPreviewToken,
   type ImageGenerationConfig,
@@ -29,7 +33,7 @@ function makeConfig(
     model: DEFAULT_FLUX_MODEL,
     steps: 4,
     globalDailyLimit: 50,
-    vendorDailyLimit: 10,
+    vendorDailyLimit: DEFAULT_VENDOR_DAILY_LIMIT,
     timeoutMs: 45_000,
     accounts: slots.map((slot) => ({
       slot,
@@ -97,6 +101,17 @@ async function captureGenerationError(
   return error as ImageGenerationError;
 }
 
+function expectQuotaMetadata(
+  error: ImageGenerationError,
+  vendorDailyLimit: number,
+): void {
+  expect(error.vendorDailyLimit).toBe(vendorDailyLimit);
+  expect(error.resetAt).toMatch(/T00:00:00\.000Z$/);
+  expect(typeof error.retryAfterSeconds).toBe("number");
+  expect(error.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+  expect(error.retryAfterSeconds).toBeLessThanOrEqual(86_400);
+}
+
 describe("readImageGenerationConfig", () => {
   it("returns safe defaults for an empty environment", () => {
     const config = readImageGenerationConfig({});
@@ -104,7 +119,9 @@ describe("readImageGenerationConfig", () => {
     expect(config.model).toBe(DEFAULT_FLUX_MODEL);
     expect(config.steps).toBe(4);
     expect(config.globalDailyLimit).toBe(50);
-    expect(config.vendorDailyLimit).toBe(10);
+    expect(config.vendorDailyLimit).toBe(30);
+    expect(DEFAULT_VENDOR_DAILY_LIMIT).toBe(30);
+    expect(DEFAULT_VENDOR_LOW_REMAINING_THRESHOLD).toBe(5);
     expect(config.timeoutMs).toBe(45_000);
     expect(config.accounts).toEqual([]);
     expect(imageGenerationEnabled({})).toBe(false);
@@ -189,7 +206,7 @@ describe("readImageGenerationConfig", () => {
     expect(config.model).toBe(DEFAULT_FLUX_MODEL);
     expect(config.steps).toBe(4);
     expect(config.globalDailyLimit).toBe(50);
-    expect(config.vendorDailyLimit).toBe(10);
+    expect(config.vendorDailyLimit).toBe(30);
     expect(config.timeoutMs).toBe(45_000);
 
     const custom = readImageGenerationConfig({
@@ -210,6 +227,26 @@ describe("readImageGenerationConfig", () => {
     expect(imageGenerationEnabled({ IMAGE_GENERATION_ENABLED: "true" })).toBe(
       false,
     );
+  });
+});
+
+describe("UTC midnight reset helpers", () => {
+  it("returns the next UTC midnight mid-day", () => {
+    const now = new Date("2026-12-14T18:30:00.000Z");
+    expect(nextUtcMidnightIso(now)).toBe("2026-12-15T00:00:00.000Z");
+    expect(secondsUntilUtcMidnight(now)).toBe(19_800);
+  });
+
+  it("returns one second when one second before midnight", () => {
+    const now = new Date("2026-12-14T23:59:59.000Z");
+    expect(nextUtcMidnightIso(now)).toBe("2026-12-15T00:00:00.000Z");
+    expect(secondsUntilUtcMidnight(now)).toBe(1);
+  });
+
+  it("returns the following midnight at exact midnight", () => {
+    const now = new Date("2026-12-14T00:00:00.000Z");
+    expect(nextUtcMidnightIso(now)).toBe("2026-12-15T00:00:00.000Z");
+    expect(secondsUntilUtcMidnight(now)).toBe(86_400);
   });
 });
 
@@ -262,6 +299,8 @@ describe("generateListingImageWithPool round-robin", () => {
       slotsUsed.push(result.accountSlot);
       expect(result.imageBuffer.toString("utf8")).toBe("fake-jpeg-bytes");
       expect(result.latencyMs).toBeGreaterThanOrEqual(0);
+      expect(result.vendorDailyLimit).toBe(30);
+      expect(result.quotaResetAt).toMatch(/T00:00:00\.000Z$/);
     }
 
     expect(slotsUsed).toEqual(["cf-1", "cf-2", "cf-3", "cf-1"]);
@@ -294,6 +333,20 @@ describe("generateListingImageWithPool round-robin", () => {
       { config: makeConfig(["cf-1"]), quota, fetchImpl },
     );
     expect(result.imageBuffer.toString("utf8")).toBe("binary-jpeg");
+  });
+
+  it("returns vendorDailyLimit and quotaResetAt from config", async () => {
+    const quota = createInMemoryImageGenerationQuotaStore();
+    const { fetchImpl } = createFetchMock(() => successJsonResponse());
+    const config = makeConfig(["cf-1"], { vendorDailyLimit: 7 });
+    const before = nextUtcMidnightIso();
+    const result = await generateListingImageWithPool(
+      { vendorId: "vendor-1", listingId: "listing-1", prompt: "a vase" },
+      { config, quota, fetchImpl },
+    );
+    const after = nextUtcMidnightIso();
+    expect(result.vendorDailyLimit).toBe(7);
+    expect([before, after]).toContain(result.quotaResetAt);
   });
 
   it("throws disabled without calling the provider", async () => {
@@ -426,6 +479,7 @@ describe("generateListingImageWithPool provider errors", () => {
       code: "provider_exhausted",
       statusCode: 429,
     });
+    expectQuotaMetadata(error, 1);
     expect(calls).toHaveLength(2);
     await expect(
       quota.reserveGeneration({
@@ -454,6 +508,7 @@ describe("generateListingImageWithPool quota", () => {
       generateListingImageWithPool(input, { config, quota, fetchImpl }),
     );
     expect(error).toMatchObject({ code: "quota_global", statusCode: 429 });
+    expectQuotaMetadata(error, 30);
     expect(calls).toHaveLength(2);
   });
 
@@ -475,6 +530,7 @@ describe("generateListingImageWithPool quota", () => {
       ),
     );
     expect(error).toMatchObject({ code: "quota_vendor", statusCode: 429 });
+    expectQuotaMetadata(error, 1);
 
     const otherVendor = await generateListingImageWithPool(
       { vendorId: "vendor-b", listingId: "listing-3", prompt: "a vase" },
@@ -502,6 +558,7 @@ describe("generateListingImageWithPool quota", () => {
       code: "provider_exhausted",
       statusCode: 429,
     });
+    expectQuotaMetadata(error, 1);
     expect(calls).toHaveLength(0);
     await expect(
       quota.reserveGeneration({

@@ -350,7 +350,7 @@ jobs:
           sha256sum -c checksums.txt
 
       - name: Fail-Closed Trivy Vulnerability Scan (Commerce Archive)
-        uses: aquasecurity/trivy-action@c03d123cb480c08c69b054af418ea5e69fe6e57e # master
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
         with:
           input: "/tmp/release-artifacts/commerce.tar"
           format: "table"
@@ -362,7 +362,7 @@ jobs:
           TRIVY_NO_PROGRESS: "true"
 
       - name: Fail-Closed Trivy Vulnerability Scan (Storefront Archive)
-        uses: aquasecurity/trivy-action@c03d123cb480c08c69b054af418ea5e69fe6e57e # master
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
         with:
           input: "/tmp/release-artifacts/storefront.tar"
           format: "table"

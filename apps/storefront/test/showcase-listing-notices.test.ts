@@ -62,12 +62,14 @@ describe("contextual listing notices", () => {
     "МАК карти",
     "МАК — карти",
     "МАК-картки",
-  ])("recognizes psychological service text %s", (title) => {
-    expect(getListingNotice(listing({ title }))).toMatchObject({
-      kind: "card-based-practice",
-      emergencyNumber: "112",
-    });
-  });
+  ])(
+    "recognizes metaphorical card practice without an emergency number: %s",
+    (title) => {
+      expect(getListingNotice(listing({ title }))).toMatchObject({
+        kind: "card-based-practice",
+      });
+    },
+  );
 
   it("recognizes request-based work with metaphorical cards without labeling the whole service psychological", () => {
     expect(
@@ -79,10 +81,7 @@ describe("contextual listing notices", () => {
       ),
     ).toMatchObject({
       kind: "card-based-practice",
-      emergencyNumber: "112",
-      text: expect.stringContaining(
-        "У цій практиці використовують метафоричні карти",
-      ),
+      text: expect.stringContaining("не є психологічною чи медичною допомогою"),
     });
   });
 
@@ -103,7 +102,9 @@ describe("contextual listing notices", () => {
   ])("matches the request-based card phrasing %s", (description) => {
     expect(
       getListingNotice(listing({ title: "Майстерня", description })),
-    ).toMatchObject({ kind: "card-based-practice", emergencyNumber: "112" });
+    ).toMatchObject({
+      kind: "card-based-practice",
+    });
   });
 
   it("does not match explicitly excluded request-based card work", () => {
@@ -139,6 +140,27 @@ describe("contextual listing notices", () => {
               free: false,
             },
           ],
+        }),
+      ),
+    ).toMatchObject({ kind: "psychological-service", emergencyNumber: "112" });
+  });
+
+  it.each([
+    "МАК-картки",
+    "Метафоричні асоціативні карти",
+    "Робота з запитом через метафоричні карти",
+  ])("never adds an emergency number to card practice: %s", (title) => {
+    const notice = getListingNotice(listing({ title }));
+    expect(notice?.kind).toBe("card-based-practice");
+    expect(notice).not.toHaveProperty("emergencyNumber");
+    expect(notice?.text).not.toContain("112");
+  });
+
+  it("keeps the emergency number when card work is described as psychological", () => {
+    expect(
+      getListingNotice(
+        listing({
+          title: "Психологічна консультація з МАК-картами",
         }),
       ),
     ).toMatchObject({ kind: "psychological-service", emergencyNumber: "112" });

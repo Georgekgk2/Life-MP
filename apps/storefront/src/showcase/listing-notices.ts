@@ -101,8 +101,9 @@ export function getListingNotice(
   ) {
     return {
       kind: "card-based-practice",
-      text: "У цій практиці використовують метафоричні карти. Якщо ви або хтось поруч у безпосередній небезпеці, телефонуйте 112.",
-      emergencyNumber: "112",
+      // Self-discovery card sessions are not psychological services, so no
+      // emergency number here; explicit psychological wording still gets 112 above.
+      text: "Практика з метафоричними картами допомагає подивитися на свій запит з іншого боку. Вона не є психологічною чи медичною допомогою.",
     };
   }
 

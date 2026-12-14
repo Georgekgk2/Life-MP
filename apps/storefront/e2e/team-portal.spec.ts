@@ -598,12 +598,12 @@ test.describe("Team Moderation Portal E2E", () => {
     await expect(dialog).toBeVisible();
     await expect(
       dialog.getByText(
-        "У цій практиці використовують метафоричні карти. Якщо ви або хтось поруч у безпосередній небезпеці, телефонуйте",
+        "Практика з метафоричними картами допомагає подивитися на свій запит з іншого боку. Вона не є психологічною чи медичною допомогою.",
       ),
     ).toBeVisible();
     await expect(
       dialog.getByRole("link", { name: "Зателефонувати 112" }),
-    ).toHaveAttribute("href", "tel:112");
+    ).toHaveCount(0);
     await dialog.getByRole("button", { name: "Скасувати" }).click();
     await expect(dialog).not.toBeVisible();
 

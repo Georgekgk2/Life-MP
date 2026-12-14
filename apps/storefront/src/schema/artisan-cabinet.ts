@@ -521,7 +521,7 @@ export const artisanInsightMetricsSchema = z
       summary_missing: z.boolean().catch(false),
       location_missing: z.boolean().catch(false),
       public_contacts_missing: z.boolean().catch(false),
-      profile_photo_missing: z.boolean().catch(false),
+      profile_photo_missing: z.boolean().optional(),
     }),
     listings: z
       .object({

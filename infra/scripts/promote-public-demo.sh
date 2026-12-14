@@ -143,12 +143,36 @@ psql_scalar() {
 schema_column() {
   psql_scalar <<< "SELECT data_type||':'||is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='catalog_listing' AND column_name='approved_snapshot'"
 }
-# Bounded additive schema step for Migration20261214200000 (workshop profile photo
-# columns on vendor_profile); never a schema rollback.
-MIGRATION=Migration20261214200000
-MIGRATION_SHA256=2631c27e78eb712223054c6e7456ee327196016987ea7a04f2e4f7bf348b9cb4
+# Bounded additive schema step; never a schema rollback.
+# Declare the migrations this grant introduces as "Name|sha256" entries. The list MAY be empty
+# (release without schema change). Preflight requires the pending set (candidate image minus
+# mikro_orm_migrations) to equal this list exactly, in any order.
+EXPECTED_MIGRATIONS=(
+  "Migration20261214200000|2631c27e78eb712223054c6e7456ee327196016987ea7a04f2e4f7bf348b9cb4"
+)
 MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
-MIGRATION_RUNNER=life-mp-migrate-46cfe19
+MIGRATION_RUNNER="life-mp-migrate-${STATE##*demo-}"
+expected_names() {
+  local entry
+  for entry in ${EXPECTED_MIGRATIONS[@]+"${EXPECTED_MIGRATIONS[@]}"}; do printf '%s\n' "${entry%%|*}"; done
+}
+# BEGIN PURE migration_sets_match (extracted by packages/config/test; keep free of docker/psql/globals)
+# $1 = expected names, $2 = pending names (newline separated, may be empty). Order-independent.
+migration_sets_match() {
+  local list line sorted unique
+  for list in "$1" "$2"; do
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ -z "$line" ]]; then continue; fi
+      [[ "$line" =~ ^Migration[0-9]{14}$ ]] || return 1
+    done <<< "$list"
+    # Duplicates inside either list are rejected explicitly.
+    sorted=$(printf '%s\n' "$list" | sed '/^$/d' | LC_ALL=C sort)
+    unique=$(printf '%s\n' "$list" | sed '/^$/d' | LC_ALL=C sort -u)
+    [[ "$sorted" == "$unique" ]] || return 1
+  done
+  [[ "$(printf '%s\n' "$1" | sed '/^$/d' | LC_ALL=C sort)" == "$(printf '%s\n' "$2" | sed '/^$/d' | LC_ALL=C sort)" ]] || return 1
+}
+# END PURE migration_sets_match
 migration_recorded() {
   psql_scalar <<< "SELECT count(*) FROM mikro_orm_migrations WHERE name='$1'"
 }
@@ -169,18 +193,21 @@ migration_preflight() {
   (cd "$STATE" && sha256sum -c CHECKSUMS.sha256 >/dev/null) || return 1
   docker exec -i life-mp-postgres pg_restore -l < "$STATE/database.dump" >/dev/null || return 1
   docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$COMMERCE" | grep -Fxq "$COMMERCE" || return 1
-  test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/$MIGRATION.ts" | awk '{print $1}')" = "$MIGRATION_SHA256" || return 1
+  local entry expected_sha
+  for entry in ${EXPECTED_MIGRATIONS[@]+"${EXPECTED_MIGRATIONS[@]}"}; do
+    name=${entry%%|*}; expected_sha=${entry#*|}
+    [[ "$name" =~ ^Migration[0-9]{14}$ && "$expected_sha" =~ ^[a-f0-9]{64}$ ]] || return 1
+    test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/$name.ts" | awk '{print $1}')" = "$expected_sha" || return 1
+  done
   test "$(schema_column)" = 'jsonb:YES' || return 1
   test "$(migration_recorded Migration20261214180000)" = 1 || return 1
-  test "$(photo_schema_columns)" = 0 || return 1
-  test "$(migration_recorded "$MIGRATION")" = 0 || return 1
   listed=$(candidate_image_file ls -1 "$MIGRATION_SOURCE") || return 1
   applied=$(psql_scalar <<< "SELECT name FROM mikro_orm_migrations") || return 1
   while IFS= read -r name; do
     [[ "$name" =~ ^Migration[0-9]{14}\.ts$ ]] || return 1
     grep -Fxq "${name%.ts}" <<< "$applied" || pending+=("${name%.ts}")
   done <<< "$listed"
-  test "${#pending[@]}" = 1 && test "${pending[0]}" = "$MIGRATION" || return 1
+  migration_sets_match "$(expected_names)" "$(printf '%s\n' ${pending[@]+"${pending[@]}"})" || return 1
   test -z "$(docker ps -a --filter "name=^/$MIGRATION_RUNNER$" --format '{{.Names}}')" || return 1
 }
 run_bounded_migration() {
@@ -200,7 +227,7 @@ verify_migration_result() {
   read -r -a before < "$STATE/migration.before.txt" || return 1
   read -r -a after <<< "$(migration_counts)" || return 1
   test "${#before[@]}" = 4 && test "${#after[@]}" = 4 || return 1
-  test "${after[0]}" = "$(( before[0] + 1 ))" || return 1
+  test "${after[0]}" = "$(( before[0] + ${#EXPECTED_MIGRATIONS[@]} ))" || return 1
   test "${after[1]}" = "${before[1]}" && test "${after[2]}" = "${before[2]}" || return 1
   # after[3] (catalog_listing rows) is evidence only.
   printf '%s\n' "${after[*]}" > "$STATE/migration.after.txt" || return 1
@@ -233,8 +260,12 @@ verify_schema() {
   test "$(migration_recorded Migration20261214160000)" = 1 || return 1
   test "$(migration_recorded Migration20261214180000)" = 1 || return 1
   test "$(release_88a8026_tables_count)" = 4 || return 1
-  test "$(migration_recorded "$MIGRATION")" = 1 || return 1
+  test "$(migration_recorded Migration20261214200000)" = 1 || return 1
   test "$(photo_schema_columns)" = 9 || return 1
+  local expected
+  while IFS= read -r expected; do
+    test -z "$expected" || test "$(migration_recorded "$expected")" = 1 || return 1
+  done <<< "$(expected_names)"
 }
 start_apps() {
   compose "$DIR/docker-compose.prod.yml" stop --timeout 30 storefront || return 1
@@ -495,14 +526,21 @@ fi
 MUTATED=1
 compose "$DIR/docker-compose.prod.yml" stop --timeout 30 storefront commerce
 apps_stopped || exit 1
-migration_counts > "$STATE/migration.before.txt"
-# Irreversible schema marker: this release ID may not resume or migrate again.
-touch "$STATE/MIGRATION_STARTED"
-if ! run_bounded_migration || ! verify_migration_result; then
-  echo 'STOP: bounded migration failed or did not verify; prior pair recovery requested; no DB restore/prune.' >&2
-  exit 1
+if (( ${#EXPECTED_MIGRATIONS[@]} == 0 )); then
+  # No schema change in this grant: preflight proved zero pending migrations. Record NO_MIGRATION
+  # (not MIGRATION_STARTED/COMPLETE) and verify the cumulative schema instead of running a migrator.
+  touch "$STATE/NO_MIGRATION"
+  verify_schema || { echo 'STOP: schema postconditions failed; prior pair recovery requested; no DB restore/prune.' >&2; exit 1; }
+else
+  migration_counts > "$STATE/migration.before.txt"
+  # Irreversible schema marker: this release ID may not resume or migrate again.
+  touch "$STATE/MIGRATION_STARTED"
+  if ! run_bounded_migration || ! verify_migration_result; then
+    echo 'STOP: bounded migration failed or did not verify; prior pair recovery requested; no DB restore/prune.' >&2
+    exit 1
+  fi
+  touch "$STATE/MIGRATION_COMPLETE"
 fi
-touch "$STATE/MIGRATION_COMPLETE"
 cmp -s docker-compose.prod.yml "$STATE/compose.before.yml"
 sha256sum -c "$STATE/environment.sha256" >/dev/null
 verify_credentials

@@ -6,7 +6,7 @@ import type {
 } from "@medusajs/framework/http";
 
 export type RateLimiterOptions = {
-  method?: "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "ANY";
   maxRequests: number;
   windowMs: number;
   globalMaxRequests?: number;
@@ -191,7 +191,7 @@ export function createPublicIntakeRateLimiter(options: RateLimiterOptions) {
     res: MedusaResponse,
     next: MedusaNextFunction,
   ) {
-    if (req.method !== (options.method ?? "POST")) {
+    if (options.method !== "ANY" && req.method !== (options.method ?? "POST")) {
       return next();
     }
 
@@ -251,6 +251,24 @@ export const profileUpdateRateLimiter = createPublicIntakeRateLimiter({
   globalMaxRequests: 300,
   windowMs: 60_000,
   rejectionMessage: "Забагато оновлень профілю. Спробуйте за хвилину.",
+});
+
+/** Buyer thread tokens are bearer secrets; limit guessing and posting by IP. */
+export const inquiryChatRateLimiter = createPublicIntakeRateLimiter({
+  method: "POST",
+  maxRequests: 20,
+  globalMaxRequests: 600,
+  windowMs: 15 * 60 * 1000,
+  rejectionMessage: "Забагато запитів. Будь ласка, спробуйте пізніше.",
+});
+
+/** Separate budget for 15-second buyer thread polling so reading is never throttled by POST caps. */
+export const inquiryChatReadRateLimiter = createPublicIntakeRateLimiter({
+  method: "GET",
+  maxRequests: 180,
+  globalMaxRequests: 3600,
+  windowMs: 15 * 60 * 1000,
+  rejectionMessage: "Забагато запитів. Будь ласка, спробуйте пізніше.",
 });
 
 /** Each accepted inquiry sends real emails, so the limits are tight. */

@@ -5,8 +5,15 @@ import {
   checkShowcaseQuote,
   ShowcaseInquiryWithQuoteInput,
 } from "../../../../../../modules/marketplace/showcase-inquiry-quote.js";
+import {
+  isInquiryChatEnabled,
+  InquiryChatError,
+} from "../../../../../../modules/marketplace/inquiry-chat.js";
 import type { MarketplaceServiceType } from "../../../../../../types/service-types.js";
-import { sendListingInquiry } from "../../../../../../utils/artisan-email.js";
+import {
+  notifyPersistedInquiryCreated,
+  sendListingInquiry,
+} from "../../../../../../utils/artisan-email.js";
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const parsed = ShowcaseInquiryWithQuoteInput.safeParse(req.body);
@@ -51,6 +58,60 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         ? "Ціна або варіант змінилися. Перевірте актуальну ціну й надішліть запит ще раз."
         : "Обраний варіант більше недоступний. Оновіть сторінку й оберіть варіант ще раз.",
     });
+    return;
+  }
+
+  if (isInquiryChatEnabled()) {
+    try {
+      const persisted = await service.createPersistedListingInquiry({
+        listingId: listing.id,
+        vendorId,
+        buyerName: name,
+        buyerContactChannel: reply_contact ? reply_contact.channel : "email",
+        buyerContactValue: reply_contact ? reply_contact.value : (email ?? ""),
+        quoteVariantIndex: checked.quote.variant_index,
+        quoteLabel: checked.quote.label,
+        quotePriceUah: checked.quote.price_uah,
+        message,
+      });
+      try {
+        await notifyPersistedInquiryCreated(req.scope, {
+          inquiryId: String(persisted.inquiry?.["id"] ?? ""),
+          listingId: listing.id,
+          listingPath: `/catalog/${listing.category_slug}/${listing.id}`,
+          listingTitle: listing.title,
+          workshopName: listing.artisan.name,
+          vendorId,
+          name,
+          email,
+          ...(reply_contact ? { reply_contact } : {}),
+          buyerContactChannel: reply_contact ? reply_contact.channel : "email",
+          buyerContactValue: reply_contact
+            ? reply_contact.value
+            : (email ?? ""),
+          message,
+          quote: checked.quote,
+          rawToken: persisted.rawToken,
+        });
+      } catch {
+        console.warn("[showcase] inquiry notification failed");
+      }
+      res.status(202).json({
+        status: "sent",
+        thread_url: `/inquiry#t=${persisted.rawToken}`,
+      });
+    } catch (error) {
+      if (error instanceof InquiryChatError) {
+        res
+          .status(error.statusCode)
+          .json({ type: error.code, code: error.code, message: error.message });
+        return;
+      }
+      res.status(503).json({
+        type: "inquiry_not_sent",
+        message: "Не вдалося надіслати запит. Спробуйте пізніше.",
+      });
+    }
     return;
   }
 

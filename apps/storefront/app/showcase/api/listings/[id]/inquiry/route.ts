@@ -59,6 +59,26 @@ export async function POST(
     INQUIRY_TIMEOUT_MS,
   );
   if (!response) return backendUnavailableResponse();
+  if (response.status === 202) {
+    // When the inquiry chat is enabled Commerce also returns a fragment link
+    // to the buyer's dialogue. Only a same-site fragment URL in the exact
+    // expected shape is passed through; anything else is dropped silently.
+    const data = await safeParseJson<unknown>(response);
+    const threadUrl =
+      data && typeof data === "object" && "thread_url" in data
+        ? (data as { thread_url?: unknown }).thread_url
+        : undefined;
+    if (
+      typeof threadUrl === "string" &&
+      /^\/inquiry#t=[A-Za-z0-9_-]{20,128}$/.test(threadUrl)
+    ) {
+      return NextResponse.json(
+        { status: "sent", thread_url: threadUrl },
+        { status: 202, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.json({ status: "sent" }, { status: 202 });
+  }
   if (response.ok)
     return NextResponse.json({ status: "sent" }, { status: 202 });
   if (response.status === 409) {

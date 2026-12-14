@@ -1,0 +1,682 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import {
+  fetchVendorInquiries,
+  fetchVendorInquiryThread,
+  postVendorInquiryMessage,
+  updateVendorInquiryStatus,
+  InquiryApiError,
+  type InquiryStatus,
+  type VendorInquirySummary,
+  type VendorInquiryThread,
+  type InquiryMessage,
+} from "@/lib/inquiry-api";
+
+const CHANNEL_LABELS: Record<string, string> = {
+  email: "Електронна пошта",
+  phone: "Телефон",
+  telegram: "Telegram",
+  viber: "Viber",
+  whatsapp: "WhatsApp",
+  messenger: "Messenger",
+};
+
+const STATUS_FILTERS: Array<{
+  value: "all" | InquiryStatus;
+  label: string;
+}> = [
+  { value: "all", label: "Усі" },
+  { value: "new", label: "Нові" },
+  { value: "in_progress", label: "У роботі" },
+  { value: "completed", label: "Послугу надано" },
+  { value: "archived", label: "Архів" },
+];
+
+function formatTimestamp(iso: string): string {
+  try {
+    const date = new Date(iso);
+    return new Intl.DateTimeFormat("uk-UA", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
+  } catch {
+    return iso;
+  }
+}
+
+export function ArtisanInquiriesPanel({
+  onChatEnabledChange,
+  onUnreadCountChange,
+}: {
+  onChatEnabledChange?: (enabled: boolean) => void;
+  onUnreadCountChange?: (count: number) => void;
+} = {}) {
+  const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
+  const [inquiries, setInquiries] = useState<VendorInquirySummary[]>([]);
+  const [statusFilter, setStatusFilter] = useState<"all" | InquiryStatus>(
+    "all",
+  );
+  const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(
+    null,
+  );
+  const [activeThread, setActiveThread] = useState<VendorInquiryThread | null>(
+    null,
+  );
+  const [isLoadingList, setIsLoadingList] = useState(true);
+  const [isLoadingThread, setIsLoadingThread] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [replyBody, setReplyBody] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [threadError, setThreadError] = useState<string | null>(null);
+  const [confirmingArchive, setConfirmingArchive] = useState(false);
+
+  // Load inquiries list on mount
+  const loadInquiries = useCallback(async () => {
+    setIsLoadingList(true);
+    setErrorMessage(null);
+    try {
+      const data = await fetchVendorInquiries();
+      setChatEnabled(data.chat_enabled);
+      onChatEnabledChange?.(data.chat_enabled);
+
+      if (data.chat_enabled) {
+        setInquiries(data.inquiries);
+        const totalUnread = data.inquiries.reduce(
+          (sum, i) => sum + i.unread_count,
+          0,
+        );
+        onUnreadCountChange?.(totalUnread);
+      }
+    } catch (err: unknown) {
+      if (err instanceof InquiryApiError) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("Не вдалося завантажити звернення.");
+      }
+    } finally {
+      setIsLoadingList(false);
+    }
+  }, [onChatEnabledChange, onUnreadCountChange]);
+
+  useEffect(() => {
+    void loadInquiries();
+  }, [loadInquiries]);
+
+  // Open thread detail view
+  async function handleOpenThread(inquiryId: string) {
+    setSelectedInquiryId(inquiryId);
+    setIsLoadingThread(true);
+    setThreadError(null);
+    setConfirmingArchive(false);
+    setReplyBody("");
+
+    // Clear unread count locally
+    setInquiries((prev) => {
+      const next = prev.map((item) =>
+        item.id === inquiryId ? { ...item, unread_count: 0 } : item,
+      );
+      const totalUnread = next.reduce((sum, i) => sum + i.unread_count, 0);
+      onUnreadCountChange?.(totalUnread);
+      return next;
+    });
+
+    try {
+      const thread = await fetchVendorInquiryThread(inquiryId);
+      setActiveThread(thread);
+    } catch (err: unknown) {
+      if (err instanceof InquiryApiError) {
+        setThreadError(err.message);
+      } else {
+        setThreadError("Не вдалося завантажити діалог.");
+      }
+    } finally {
+      setIsLoadingThread(false);
+    }
+  }
+
+  // Back to inquiries list
+  function handleBackToList() {
+    setSelectedInquiryId(null);
+    setActiveThread(null);
+    setThreadError(null);
+    setConfirmingArchive(false);
+  }
+
+  // Artisan reply submit
+  async function handleReplySubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selectedInquiryId || !replyBody.trim() || isSending) return;
+
+    setIsSending(true);
+    setThreadError(null);
+
+    try {
+      const result = await postVendorInquiryMessage(
+        selectedInquiryId,
+        replyBody.trim(),
+      );
+      setActiveThread((prev) => {
+        if (!prev) return null;
+        const exists = prev.messages.some((m) => m.id === result.message.id);
+        const newMessages: InquiryMessage[] = exists
+          ? prev.messages
+          : [...prev.messages, result.message];
+        return {
+          ...prev,
+          status: result.status,
+          messages: newMessages,
+          last_message_at: result.message.created_at,
+        };
+      });
+
+      // Update list summary as well
+      setInquiries((prev) =>
+        prev.map((item) =>
+          item.id === selectedInquiryId
+            ? {
+                ...item,
+                status: result.status,
+                last_message_at: result.message.created_at,
+                latest_message_preview: result.message.body,
+              }
+            : item,
+        ),
+      );
+
+      setReplyBody("");
+    } catch (err: unknown) {
+      if (err instanceof InquiryApiError) {
+        setThreadError(err.message);
+      } else {
+        setThreadError("Не вдалося надіслати відповідь.");
+      }
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  // Status updates: «Послугу надано» (completed) or «В архів» (archived)
+  async function handleStatusChange(
+    newStatus: "in_progress" | "completed" | "archived",
+  ) {
+    if (!selectedInquiryId || isUpdatingStatus) return;
+
+    setIsUpdatingStatus(true);
+    setThreadError(null);
+
+    try {
+      const result = await updateVendorInquiryStatus(
+        selectedInquiryId,
+        newStatus,
+      );
+
+      setActiveThread((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: result.status,
+              completed_at: result.completed_at,
+            }
+          : null,
+      );
+
+      setInquiries((prev) =>
+        prev.map((item) =>
+          item.id === selectedInquiryId
+            ? {
+                ...item,
+                status: result.status,
+                completed_at: result.completed_at,
+              }
+            : item,
+        ),
+      );
+
+      setConfirmingArchive(false);
+    } catch (err: unknown) {
+      if (err instanceof InquiryApiError) {
+        setThreadError(err.message);
+      } else {
+        setThreadError("Не вдалося оновити статус звернення.");
+      }
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  }
+
+  // If chat is disabled, render nothing (graceful kill-switch)
+  if (chatEnabled === false) {
+    return null;
+  }
+
+  if (isLoadingList && chatEnabled === null) {
+    return (
+      <section
+        id="artisan-inquiries-section"
+        className="artisan-cabinet__workspace"
+        aria-labelledby="artisan-inquiries-heading"
+      >
+        <div className="artisan-inquiries__loading">
+          <span
+            className="artisan-photos-generate__spinner"
+            aria-hidden="true"
+          />
+          <p>Завантажуємо звернення...</p>
+        </div>
+      </section>
+    );
+  }
+
+  const filteredInquiries = inquiries.filter((inquiry) =>
+    statusFilter === "all" ? true : inquiry.status === statusFilter,
+  );
+
+  const totalUnreadCount = inquiries.reduce(
+    (acc, curr) => acc + curr.unread_count,
+    0,
+  );
+
+  return (
+    <section
+      id="artisan-inquiries-section"
+      className="artisan-cabinet__workspace artisan-inquiries"
+      aria-labelledby="artisan-inquiries-heading"
+    >
+      {/* Detail Thread View */}
+      {selectedInquiryId ? (
+        <div className="artisan-inquiries__thread-view">
+          <div className="artisan-inquiries__thread-nav">
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              onClick={handleBackToList}
+            >
+              ← До списку звернень
+            </button>
+          </div>
+
+          {isLoadingThread || !activeThread ? (
+            <div className="artisan-inquiries__loading">
+              <span
+                className="artisan-photos-generate__spinner"
+                aria-hidden="true"
+              />
+              <p>Завантаження діалогу...</p>
+            </div>
+          ) : (
+            <div className="artisan-inquiries__thread-content">
+              {/* Thread Info & Actions Header */}
+              <header className="artisan-inquiries__thread-header">
+                <div className="artisan-inquiries__buyer-card">
+                  <div className="artisan-inquiries__buyer-title-row">
+                    <h3 className="artisan-inquiries__buyer-name">
+                      {activeThread.buyer_name}
+                    </h3>
+                    <div className="artisan-inquiries__status-badge-wrap">
+                      {activeThread.status === "completed" ? (
+                        <span className="inquiry-status-badge inquiry-status-badge--completed">
+                          Послугу надано
+                        </span>
+                      ) : activeThread.status === "archived" ? (
+                        <span className="inquiry-status-badge inquiry-status-badge--archived">
+                          В архіві
+                        </span>
+                      ) : activeThread.status === "in_progress" ? (
+                        <span className="inquiry-status-badge inquiry-status-badge--progress">
+                          У роботі
+                        </span>
+                      ) : (
+                        <span className="inquiry-status-badge inquiry-status-badge--new">
+                          Нове
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="artisan-inquiries__buyer-meta">
+                    <p className="artisan-inquiries__buyer-contact">
+                      Контакт (
+                      {CHANNEL_LABELS[activeThread.buyer_contact_channel] ||
+                        activeThread.buyer_contact_channel}
+                      ): <strong>{activeThread.buyer_contact_value}</strong>
+                    </p>
+                    <p className="artisan-inquiries__listing-title">
+                      Позиція: <strong>{activeThread.listing_title}</strong>
+                    </p>
+                    {activeThread.quote_label ||
+                    activeThread.quote_price_uah !== null ? (
+                      <p className="artisan-inquiries__quote">
+                        Варіант:{" "}
+                        <strong>
+                          {activeThread.quote_label
+                            ? activeThread.quote_label
+                            : "Основний"}
+                          {activeThread.quote_price_uah !== null
+                            ? ` · ${activeThread.quote_price_uah} ₴`
+                            : ""}
+                        </strong>
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Status Action Buttons */}
+                <div className="artisan-inquiries__actions-bar">
+                  {(activeThread.status === "new" ||
+                    activeThread.status === "in_progress") && (
+                    <button
+                      type="button"
+                      className="button button--primary button--sm"
+                      onClick={() => handleStatusChange("completed")}
+                      disabled={isUpdatingStatus}
+                    >
+                      Послугу надано
+                    </button>
+                  )}
+
+                  {activeThread.status !== "archived" && !confirmingArchive && (
+                    <button
+                      type="button"
+                      className="button button--ghost button--sm"
+                      onClick={() => setConfirmingArchive(true)}
+                      disabled={isUpdatingStatus}
+                    >
+                      В архів
+                    </button>
+                  )}
+
+                  {confirmingArchive && (
+                    <div
+                      className="artisan-inquiries__confirm-box"
+                      role="alert"
+                    >
+                      <span>Перенести в архів?</span>
+                      <button
+                        type="button"
+                        className="button button--danger button--sm"
+                        onClick={() => handleStatusChange("archived")}
+                        disabled={isUpdatingStatus}
+                      >
+                        Так, в архів
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--secondary button--sm"
+                        onClick={() => setConfirmingArchive(false)}
+                        disabled={isUpdatingStatus}
+                      >
+                        Скасувати
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </header>
+
+              {threadError ? (
+                <div className="notice notice--critical my-3" role="alert">
+                  <p>{threadError}</p>
+                </div>
+              ) : null}
+
+              {/* Messages List */}
+              <div
+                className="artisan-inquiries__stream"
+                aria-label="Листування з покупцем"
+              >
+                {activeThread.messages.length === 0 ? (
+                  <p className="artisan-inquiries__stream-empty">
+                    Повідомлень ще немає.
+                  </p>
+                ) : (
+                  <ol className="artisan-inquiries__messages-list">
+                    {activeThread.messages.map((message) => {
+                      const isArtisan = message.sender === "vendor";
+                      return (
+                        <li
+                          key={message.id}
+                          className={`artisan-msg ${
+                            isArtisan
+                              ? "artisan-msg--vendor"
+                              : "artisan-msg--buyer"
+                          }`}
+                        >
+                          <div className="artisan-msg__bubble">
+                            <div className="artisan-msg__header">
+                              <span className="artisan-msg__sender">
+                                {isArtisan
+                                  ? "Ви (майстер)"
+                                  : activeThread.buyer_name}
+                              </span>
+                              <time
+                                dateTime={message.created_at}
+                                className="artisan-msg__time"
+                              >
+                                {formatTimestamp(message.created_at)}
+                              </time>
+                            </div>
+                            <p className="artisan-msg__body">{message.body}</p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
+
+              {/* Reply Form */}
+              {activeThread.status === "archived" ? (
+                <div className="notice notice--subtle my-4" role="status">
+                  <p className="notice__title">Звернення в архіві</p>
+                  <p>
+                    Це звернення архівовано. Додавання нових повідомлень
+                    недоступне.
+                  </p>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleReplySubmit}
+                  className="artisan-inquiries__reply-form"
+                >
+                  <div className="artisan-inquiries__field">
+                    <label
+                      htmlFor="artisan-reply-body"
+                      className="artisan-cabinet__label"
+                    >
+                      Відповідь покупцю
+                    </label>
+                    <textarea
+                      id="artisan-reply-body"
+                      rows={3}
+                      className="artisan-cabinet__control artisan-cabinet__textarea"
+                      placeholder="Напишіть відповідь покупцю..."
+                      value={replyBody}
+                      onChange={(e) => setReplyBody(e.target.value)}
+                      required
+                      maxLength={2000}
+                      disabled={isSending}
+                    />
+                  </div>
+                  <div className="artisan-inquiries__reply-actions">
+                    <button
+                      type="submit"
+                      className="button button--primary button--sm"
+                      disabled={isSending || !replyBody.trim()}
+                    >
+                      {isSending ? "Надсилаємо..." : "Надіслати"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Inquiries List View */
+        <div className="artisan-inquiries__list-view">
+          <div className="artisan-cabinet__workspace-heading">
+            <div>
+              <p className="artisan-cabinet__eyebrow">Звернення покупців</p>
+              <h2 id="artisan-inquiries-heading">
+                Звернення{" "}
+                {totalUnreadCount > 0 && (
+                  <span className="artisan-inquiries__unread-badge">
+                    +{totalUnreadCount}
+                  </span>
+                )}
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              onClick={loadInquiries}
+              disabled={isLoadingList}
+            >
+              Оновити список
+            </button>
+          </div>
+
+          {errorMessage ? (
+            <div className="notice notice--critical mb-4" role="alert">
+              <p>{errorMessage}</p>
+            </div>
+          ) : null}
+
+          {/* Status Filter Pills */}
+          <div
+            className="artisan-cabinet__filters"
+            role="group"
+            aria-label="Фільтр звернень за статусом"
+          >
+            {STATUS_FILTERS.map((option) => {
+              const count = inquiries.filter((inquiry) =>
+                option.value === "all" ? true : inquiry.status === option.value,
+              ).length;
+
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="artisan-cabinet__filter"
+                  aria-pressed={statusFilter === option.value}
+                  onClick={() => setStatusFilter(option.value)}
+                >
+                  <span>{option.label}</span>
+                  <span className="artisan-cabinet__filter-count">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Inquiries Cards List */}
+          {filteredInquiries.length === 0 ? (
+            <div className="notice notice--subtle artisan-inquiries__empty">
+              <p className="notice__title">Звернень не знайдено</p>
+              <p>
+                {statusFilter === "all"
+                  ? "Покупці ще не надсилали звернень до ваших виробів чи послуг."
+                  : "Немає звернень із вибраним статусом."}
+              </p>
+            </div>
+          ) : (
+            <ul
+              className="artisan-inquiries__list"
+              aria-label="Список звернень"
+            >
+              {filteredInquiries.map((inquiry) => (
+                <li key={inquiry.id} className="artisan-inquiries__item">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className={`artisan-inquiries__card ${
+                      inquiry.unread_count > 0
+                        ? "artisan-inquiries__card--unread"
+                        : ""
+                    }`}
+                    onClick={() => handleOpenThread(inquiry.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        void handleOpenThread(inquiry.id);
+                      }
+                    }}
+                  >
+                    <div className="artisan-inquiries__card-header">
+                      <div className="artisan-inquiries__card-buyer">
+                        <strong className="artisan-inquiries__card-name">
+                          {inquiry.buyer_name}
+                        </strong>
+                        {inquiry.unread_count > 0 && (
+                          <span className="artisan-inquiries__card-unread-pill">
+                            Нове
+                          </span>
+                        )}
+                      </div>
+                      <time
+                        dateTime={inquiry.last_message_at}
+                        className="artisan-inquiries__card-time"
+                      >
+                        {formatTimestamp(inquiry.last_message_at)}
+                      </time>
+                    </div>
+
+                    <div className="artisan-inquiries__card-meta">
+                      <p className="artisan-inquiries__card-listing">
+                        До позиції: <strong>{inquiry.listing_title}</strong>
+                      </p>
+                      <p className="artisan-inquiries__card-channel">
+                        Контакт:{" "}
+                        <span>
+                          {CHANNEL_LABELS[inquiry.buyer_contact_channel] ||
+                            inquiry.buyer_contact_channel}
+                          : {inquiry.buyer_contact_value}
+                        </span>
+                      </p>
+                      {inquiry.quote_label ||
+                      inquiry.quote_price_uah !== null ? (
+                        <p className="artisan-inquiries__card-quote">
+                          Варіант:{" "}
+                          <span>
+                            {inquiry.quote_label || "Основний"}
+                            {inquiry.quote_price_uah !== null
+                              ? ` · ${inquiry.quote_price_uah} ₴`
+                              : ""}
+                          </span>
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {inquiry.latest_message_preview ? (
+                      <p className="artisan-inquiries__card-preview">
+                        {inquiry.latest_message_preview}
+                      </p>
+                    ) : null}
+
+                    <div className="artisan-inquiries__card-footer">
+                      <span className="inquiry-status-pill">
+                        {inquiry.status === "completed"
+                          ? "Послугу надано"
+                          : inquiry.status === "archived"
+                            ? "В архіві"
+                            : inquiry.status === "in_progress"
+                              ? "У роботі"
+                              : "Нове"}
+                      </span>
+                      <span className="artisan-inquiries__card-arrow">
+                        Відкрити діалог →
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

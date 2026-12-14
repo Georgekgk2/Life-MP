@@ -7,7 +7,9 @@ import {
 } from "../modules/resend-notification/config.js";
 import { sendResendEmail } from "../modules/resend-notification/resend-client.js";
 import {
+  renderBuyerInquiryThreadEmail,
   renderInquiryEmail,
+  renderInquiryMessageNotificationEmail,
   renderPasswordResetEmail,
   type ArtisanEmailTemplate,
   type InquiryAudience,
@@ -366,4 +368,181 @@ export async function sendListingInquiry(
       : [],
   );
   return artisanReached || staffReached ? "sent" : "failed";
+}
+
+function utcHourBucket(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 13);
+}
+
+async function deliverBestEffort(
+  event: string,
+  mails: Promise<unknown>[],
+): Promise<void> {
+  const results = await Promise.allSettled(mails);
+  for (const result of results) {
+    if (result.status === "rejected") {
+      logEmailFailure(event, result.reason);
+    }
+  }
+}
+
+export type PersistedInquiryNotificationInput = {
+  inquiryId: string;
+  listingId: string;
+  listingPath: string;
+  listingTitle: string;
+  workshopName?: string;
+  vendorId: string;
+  name: string;
+  email: string | null;
+  reply_contact?: InquiryEmailInput["reply_contact"];
+  buyerContactChannel: string;
+  buyerContactValue: string;
+  message: string;
+  quote: { label: string | null; price_uah: number | null };
+  rawToken: string;
+};
+
+/**
+ * Best-effort notifications for a persisted inquiry. Never throws: once the
+ * inquiry is stored, an email failure must not fail the HTTP response. The
+ * buyer's thread link carries the raw token in the URL fragment and is sent
+ * directly through Resend, bypassing the Notification module, so the token
+ * is never persisted in the database and never logged.
+ */
+export async function notifyPersistedInquiryCreated(
+  container: ContainerScope,
+  input: PersistedInquiryNotificationInput,
+): Promise<void> {
+  const config = readArtisanEmailConfig();
+  if (!config) return;
+
+  const cabinetUrl = `${config.storefrontUrl}/artisan/cabinet`;
+  const threadUrl = `${config.storefrontUrl}/inquiry#t=${input.rawToken}`;
+  const mails: Promise<unknown>[] = [];
+
+  try {
+    const artisanEmails = await listVendorMemberEmails(
+      container,
+      input.vendorId,
+    );
+    const content: InquiryEmailInput = {
+      listingTitle: input.listingTitle,
+      listingUrl: `${config.storefrontUrl}${input.listingPath}`,
+      workshopName: input.workshopName ?? "",
+      name: input.name,
+      email: input.email,
+      ...(input.reply_contact ? { reply_contact: input.reply_contact } : {}),
+      message: input.message,
+      quote: input.quote,
+      cabinetUrl,
+    };
+    const tokenHash = createHash("sha256").update(input.rawToken).digest("hex");
+    for (const [index, to] of artisanEmails.entries()) {
+      mails.push(
+        sendResendEmail({
+          apiKey: config.apiKey,
+          from: config.from,
+          to,
+          ...(input.reply_contact ? {} : { replyTo: input.email ?? undefined }),
+          ...renderInquiryEmail("artisan", content),
+          idempotencyKey: `inquiry-chat/${tokenHash}/artisan-${index}`,
+        }),
+      );
+    }
+  } catch (error) {
+    logEmailFailure("inquiry-chat-created", error);
+  }
+
+  if (
+    input.buyerContactChannel === "email" &&
+    isDeliverableEmail(input.buyerContactValue)
+  ) {
+    const tokenHash = createHash("sha256").update(input.rawToken).digest("hex");
+    mails.push(
+      sendResendEmail({
+        apiKey: config.apiKey,
+        from: config.from,
+        to: input.buyerContactValue,
+        ...renderBuyerInquiryThreadEmail(threadUrl, input.listingTitle),
+        idempotencyKey: `inquiry-thread/${tokenHash}`,
+      }),
+    );
+  }
+
+  await deliverBestEffort("inquiry-chat-created", mails);
+}
+
+/**
+ * Body-free artisan notification for a buyer reply. Best-effort: never
+ * throws and never carries the message body or the buyer's contact.
+ */
+export async function notifyArtisanOfBuyerReply(
+  container: ContainerScope,
+  input: { vendorId: string; inquiryId: string; listingTitle?: string | null },
+): Promise<void> {
+  const config = readArtisanEmailConfig();
+  if (!config) return;
+  try {
+    const emails = await listVendorMemberEmails(container, input.vendorId);
+    const cabinetUrl = `${config.storefrontUrl}/artisan/cabinet`;
+    const idempotencyKey = `inquiry-msg/${input.inquiryId}/vendor/${utcHourBucket()}`;
+    await deliverBestEffort(
+      "inquiry-buyer-reply",
+      emails.map((to) =>
+        sendResendEmail({
+          apiKey: config.apiKey,
+          from: config.from,
+          to,
+          ...renderInquiryMessageNotificationEmail({
+            audience: "artisan",
+            actionUrl: cabinetUrl,
+            listingTitle: input.listingTitle ?? null,
+          }),
+          idempotencyKey,
+        }),
+      ),
+    );
+  } catch (error) {
+    logEmailFailure("inquiry-buyer-reply", error);
+  }
+}
+
+/**
+ * Body-free buyer notification for a vendor reply. Only sent when the buyer
+ * chose email as the contact channel. The vendor never sees the raw token
+ * (it is not stored), so the buyer is reminded to open their saved `/inquiry`
+ * dialogue link instead of receiving a new secret.
+ */
+export async function notifyBuyerOfVendorReply(
+  container: ContainerScope,
+  input: {
+    buyerContactChannel: string;
+    buyerContactValue: string;
+    inquiryId: string;
+    listingTitle?: string | null;
+  },
+): Promise<void> {
+  void container;
+  if (input.buyerContactChannel !== "email") return;
+  if (!isDeliverableEmail(input.buyerContactValue)) return;
+  const config = readArtisanEmailConfig();
+  if (!config) return;
+  try {
+    await deliverBestEffort("inquiry-vendor-reply", [
+      sendResendEmail({
+        apiKey: config.apiKey,
+        from: config.from,
+        to: input.buyerContactValue,
+        ...renderInquiryMessageNotificationEmail({
+          audience: "buyer",
+          actionUrl: `${config.storefrontUrl}/inquiry`,
+          listingTitle: input.listingTitle ?? null,
+        }),
+        idempotencyKey: `inquiry-msg/${input.inquiryId}/buyer/${utcHourBucket()}`,
+      }),
+    ]);
+  } catch (error) {
+    logEmailFailure("inquiry-vendor-reply", error);
+  }
 }

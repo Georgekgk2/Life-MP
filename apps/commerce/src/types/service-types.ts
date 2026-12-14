@@ -150,6 +150,77 @@ export type WithdrawVendorCatalogListingInput = {
   expectedUpdatedAt: string;
 };
 
+export type InquiryStatus = "new" | "in_progress" | "completed" | "archived";
+
+export type BuyerContactChannel =
+  "email" | "phone" | "telegram" | "viber" | "whatsapp" | "messenger";
+
+export type CreatePersistedListingInquiryInput = {
+  listingId: string;
+  vendorId: string;
+  buyerName: string;
+  buyerContactChannel: BuyerContactChannel;
+  buyerContactValue: string;
+  quoteVariantIndex?: number | null;
+  quoteLabel?: string | null;
+  quotePriceUah?: number | null;
+  message: string;
+  body?: string;
+};
+
+export type CreatePersistedListingInquiryResult = {
+  inquiry: Record<string, unknown>;
+  firstMessage: Record<string, unknown>;
+  rawToken: string;
+};
+
+export type ListVendorInquiriesInput = {
+  vendorId: string;
+  listingId?: string | null;
+  status?: string | null;
+};
+
+export type VendorInquiryThreadInput = {
+  vendorId: string;
+  inquiryId: string;
+};
+
+export type PostVendorInquiryMessageInput = {
+  vendorId: string;
+  actorId: string;
+  inquiryId: string;
+  body: string;
+};
+
+export type UpdateVendorInquiryStatusInput = {
+  vendorId: string;
+  actorId: string;
+  inquiryId: string;
+  status: "in_progress" | "completed" | "archived";
+};
+
+export type GetBuyerInquiryThreadInput = {
+  rawToken: string;
+  since?: Date | string | null;
+  limit?: number | null;
+};
+
+export type PostBuyerInquiryMessageInput = {
+  rawToken: string;
+  body: string;
+};
+
+export type PostInquiryMessageResult = {
+  message: Record<string, unknown>;
+  inquiry: Record<string, unknown>;
+  status: string;
+  thread_status: string;
+};
+
+export type UpdateVendorInquiryStatusResult = {
+  inquiry: Record<string, unknown>;
+};
+
 export type MarketplaceServiceType = {
   attachListingMedia: (
     input: ListingMediaAttachInput,
@@ -162,6 +233,50 @@ export type MarketplaceServiceType = {
   listPublicShowcaseCatalogListings: (input?: {
     id?: string;
   }) => Promise<Record<string, unknown>[]>;
+  createPersistedListingInquiry: (
+    input: CreatePersistedListingInquiryInput,
+  ) => Promise<CreatePersistedListingInquiryResult>;
+  listVendorInquiries: (
+    input: ListVendorInquiriesInput,
+  ) => Promise<Record<string, unknown>[]>;
+  getVendorInquiryThread: (
+    input: VendorInquiryThreadInput,
+  ) => Promise<Record<string, unknown>>;
+  postVendorInquiryMessage: (
+    input: PostVendorInquiryMessageInput,
+  ) => Promise<PostInquiryMessageResult>;
+  updateVendorInquiryStatus: (
+    input: UpdateVendorInquiryStatusInput,
+  ) => Promise<UpdateVendorInquiryStatusResult>;
+  resolveBuyerInquiryByToken: (
+    rawToken: string,
+  ) => Promise<Record<string, unknown>>;
+  getBuyerInquiryThread: (
+    input: GetBuyerInquiryThreadInput,
+  ) => Promise<Record<string, unknown>>;
+  postBuyerInquiryMessage: (
+    input: PostBuyerInquiryMessageInput,
+  ) => Promise<PostInquiryMessageResult>;
+  createListingInquiries: (
+    data: Record<string, unknown>,
+    sharedContext?: unknown,
+  ) => Promise<Record<string, unknown>>;
+  createInquiryMessages: (
+    data: Record<string, unknown>,
+    sharedContext?: unknown,
+  ) => Promise<Record<string, unknown>>;
+  listListingInquiries: (
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
+  listInquiryMessages: (
+    query: Record<string, unknown>,
+    config?: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>[]>;
+  updateListingInquiries: (
+    data: Record<string, unknown>,
+    sharedContext?: unknown,
+  ) => Promise<Record<string, unknown>>;
   getVendorListingInquiryCounts: (input: {
     vendorId: string;
     listingIds: string[];

@@ -469,6 +469,18 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
       image_generation_enabled: true,
     });
 
+    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: PHOTO_PNG,
+      });
+    });
+
     await page.route(
       "**/artisan/api/listings/*/media/generate",
       async (route) => {
@@ -498,28 +510,22 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
           status: 201,
           contentType: "application/json",
           body: JSON.stringify({
-            id: "med_ai_e2e_1",
-            position: 0,
-            mime_type: "image/webp",
-            width: 1024,
-            height: 1024,
-            size_bytes: 54321,
-            created_at: "2026-12-14T10:00:00.000Z",
-            source: "generated",
-            moderation_status: "flagged",
-            moderation_advisory: ADVISORY_TEXT,
+            media: {
+              id: "med_ai_e2e_1",
+              position: 0,
+              mime_type: "image/webp",
+              width: 1024,
+              height: 1024,
+              size_bytes: 54321,
+              created_at: "2026-12-14T10:00:00.000Z",
+              source: "generated",
+              moderation_status: "flagged",
+              moderation_advisory: ADVISORY_TEXT,
+            },
           }),
         });
       },
     );
-
-    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "image/png",
-        body: PHOTO_PNG,
-      });
-    });
 
     await openCabinet(page);
 
@@ -576,7 +582,10 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
     expect(generateCalls).toBe(2);
 
     // Click attach
-    const attachBtn = page.getByRole("button", { name: "Додати фото" });
+    const attachBtn = page.getByRole("button", {
+      name: "Додати фото",
+      exact: true,
+    });
     await attachBtn.click();
 
     // Verify preview is cleared and attached photo appears in gallery

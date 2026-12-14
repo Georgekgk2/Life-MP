@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { isPublicContacts, type PublicContacts } from "@life/types";
 import type { MarketplaceServiceType } from "../../types/service-types.js";
+import {
+  toPublicVendorProfilePhoto,
+  type PublicVendorProfilePhoto,
+} from "./listing-media.js";
 import { presentListings } from "./listing-presenter.js";
 import { normalizePublicPriceVariants } from "./price-variants.js";
 import {
@@ -31,6 +35,7 @@ export type ShowcaseListing = {
     name: string;
     summary: string | null;
     location: string | null;
+    photo?: PublicVendorProfilePhoto | null;
     public_contacts?: PublicContacts;
     rating_summary?: { average_rating: number; review_count: number } | null;
   };
@@ -187,6 +192,7 @@ export async function listShowcaseListings(
             name: vendor["name"] as string,
             summary: (profile?.["summary"] as string | null) ?? null,
             location: (profile?.["location"] as string | null) ?? null,
+            photo: toPublicVendorProfilePhoto(profile),
             ...(isPublicContacts(contacts)
               ? { public_contacts: contacts }
               : {}),
@@ -206,6 +212,39 @@ export async function findShowcaseListing(
 ) {
   const [found] = await listShowcaseListings(service, { id });
   return found ?? null;
+}
+
+/**
+ * Resolves a public showcase profile photo for an active artisan who has at
+ * least one visible listing. Never exposes storage keys.
+ */
+export async function findShowcaseArtisanPhoto(
+  service: MarketplaceServiceType,
+  handle: string,
+  photoId: string,
+): Promise<{ storageKey: string; mimeType: string; vendorId: string } | null> {
+  if (!handle || !photoId) return null;
+  const [vendor] = await service.listVendors({ handle, status: "active" });
+  if (!vendor) return null;
+
+  const vendorId = String(vendor["id"]);
+  const [profile] = await service.listVendorProfiles({ vendor_id: vendorId });
+  if (!profile || profile["photo_id"] !== photoId) return null;
+
+  const storageKey = profile["photo_storage_key"];
+  if (typeof storageKey !== "string" || storageKey.length === 0) return null;
+
+  const visible = await listShowcaseListings(service);
+  if (!visible.some((entry) => entry.vendorId === vendorId)) return null;
+
+  return {
+    storageKey,
+    mimeType:
+      typeof profile["photo_mime_type"] === "string"
+        ? profile["photo_mime_type"]
+        : "image/webp",
+    vendorId,
+  };
 }
 
 export const ShowcaseInquiryInput = z.strictObject({

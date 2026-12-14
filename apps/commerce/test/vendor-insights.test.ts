@@ -465,6 +465,7 @@ describe("buildVendorMetricsSnapshot", () => {
       summary_missing: true,
       location_missing: true,
       public_contacts_missing: true,
+      profile_photo_missing: true,
     });
     expect(metrics.listings.total).toBe(7);
     expect(metrics.listings.by_type).toEqual({ product: 6, service: 1 });
@@ -697,7 +698,11 @@ describe("insights routes", () => {
     const run = bodyOf(res)["run"] as Row;
     const advice = run["advice"] as Row;
     expect(Array.isArray(advice["cards"])).toBe(true);
-    expect((advice["cards"] as unknown[]).length).toBe(3);
+    // Three provider cards plus the server-added profile-photo warning, placed first.
+    const cards = advice["cards"] as Row[];
+    expect(cards.length).toBe(4);
+    expect(cards[0]?.["metric_label"]).toBe("profile.profile_photo_missing");
+    expect(cards[0]?.["priority"]).toBe("high");
 
     const call = providerMocks.requestAssistant.mock.calls[0] as unknown[];
     const input = call[0] as Row;

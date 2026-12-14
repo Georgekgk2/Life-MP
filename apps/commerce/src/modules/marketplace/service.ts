@@ -430,6 +430,171 @@ class MarketplaceModuleService extends MedusaService({
   }
 
   @InjectManager()
+  async setVendorProfilePhoto(
+    input: {
+      vendorId: string;
+      actorId: string;
+      photoId: string;
+      storageKey: string;
+      mimeType: string;
+      width: number;
+      height: number;
+      sizeBytes: number;
+      moderationStatus: string;
+      moderationAdvisory: string | null;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    previousStorageKey: string | null;
+    profile: Record<string, unknown>;
+  }> {
+    return await this.setVendorProfilePhoto_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async setVendorProfilePhoto_(
+    input: {
+      vendorId: string;
+      actorId: string;
+      photoId: string;
+      storageKey: string;
+      mimeType: string;
+      width: number;
+      height: number;
+      sizeBytes: number;
+      moderationStatus: string;
+      moderationAdvisory: string | null;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    previousStorageKey: string | null;
+    profile: Record<string, unknown>;
+  }> {
+    const [profile] = await this.listVendorProfiles(
+      { vendor_id: input.vendorId },
+      undefined,
+      sharedContext,
+    );
+    if (!profile) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Профіль майстерні не знайдено.",
+      );
+    }
+    const previousStorageKey =
+      typeof profile["photo_storage_key"] === "string" &&
+      profile["photo_storage_key"].length > 0
+        ? profile["photo_storage_key"]
+        : null;
+    const updated = await this.updateVendorProfiles(
+      {
+        id: String(profile["id"]),
+        photo_id: input.photoId,
+        photo_storage_key: input.storageKey,
+        photo_mime_type: input.mimeType,
+        photo_width: input.width,
+        photo_height: input.height,
+        photo_size_bytes: input.sizeBytes,
+        photo_moderation_status: input.moderationStatus,
+        photo_moderation_advisory: input.moderationAdvisory,
+        photo_updated_at: new Date(),
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "vendor_profile.photo_uploaded",
+        tenant_id: input.vendorId,
+        listing_id: null,
+        payload: {
+          photo_id: input.photoId,
+          size_bytes: input.sizeBytes,
+          moderation_status: input.moderationStatus,
+          replaced: Boolean(previousStorageKey),
+        },
+      },
+      sharedContext,
+    );
+    return {
+      previousStorageKey,
+      profile: updated as unknown as Record<string, unknown>,
+    };
+  }
+
+  @InjectManager()
+  async clearVendorProfilePhoto(
+    input: { vendorId: string; actorId: string },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    previousStorageKey: string | null;
+    profile: Record<string, unknown>;
+  }> {
+    return await this.clearVendorProfilePhoto_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async clearVendorProfilePhoto_(
+    input: { vendorId: string; actorId: string },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    previousStorageKey: string | null;
+    profile: Record<string, unknown>;
+  }> {
+    const [profile] = await this.listVendorProfiles(
+      { vendor_id: input.vendorId },
+      undefined,
+      sharedContext,
+    );
+    if (!profile) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Профіль майстерні не знайдено.",
+      );
+    }
+    const previousPhotoId =
+      typeof profile["photo_id"] === "string" ? profile["photo_id"] : null;
+    const previousStorageKey =
+      typeof profile["photo_storage_key"] === "string" &&
+      profile["photo_storage_key"].length > 0
+        ? profile["photo_storage_key"]
+        : null;
+    const updated = await this.updateVendorProfiles(
+      {
+        id: String(profile["id"]),
+        photo_id: null,
+        photo_storage_key: null,
+        photo_mime_type: null,
+        photo_width: null,
+        photo_height: null,
+        photo_size_bytes: null,
+        photo_moderation_status: null,
+        photo_moderation_advisory: null,
+        photo_updated_at: null,
+      },
+      sharedContext,
+    );
+    if (previousPhotoId || previousStorageKey) {
+      await this.createAuditEvents(
+        {
+          actor_id: input.actorId,
+          actor_type: "vendor_member",
+          action: "vendor_profile.photo_deleted",
+          tenant_id: input.vendorId,
+          listing_id: null,
+          payload: { photo_id: previousPhotoId },
+        },
+        sharedContext,
+      );
+    }
+    return {
+      previousStorageKey,
+      profile: updated as unknown as Record<string, unknown>,
+    };
+  }
+
+  @InjectManager()
   async createSyntheticOrder(
     input: SyntheticOrderCreateInput,
     @MedusaContext() sharedContext?: Context<EntityManager>,

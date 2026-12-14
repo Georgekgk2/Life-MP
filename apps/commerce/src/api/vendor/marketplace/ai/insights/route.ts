@@ -8,6 +8,7 @@ import {
 import {
   buildVendorInsightsPrompt,
   buildVendorMetricsSnapshot,
+  ensureProfilePhotoWarningCard,
   fingerprintMetrics,
   validateVendorInsightsResponse,
   VENDOR_INSIGHT_DAILY_LIMIT,
@@ -175,7 +176,7 @@ export async function POST(
 
   try {
     const instructions = buildVendorInsightsPrompt(metrics);
-    const advice = (await requestAssistant(
+    const generatedAdvice = (await requestAssistant(
       {
         instructions,
         data: { metrics },
@@ -188,6 +189,7 @@ export async function POST(
         validate: validateVendorInsightsResponse,
       },
     )) as VendorInsightAdvice;
+    const advice = ensureProfilePhotoWarningCard(generatedAdvice, metrics);
 
     const saved = await service.saveVendorAiInsightRun(
       vendorId,

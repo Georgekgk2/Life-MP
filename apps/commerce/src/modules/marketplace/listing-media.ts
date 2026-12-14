@@ -31,6 +31,23 @@ export type AdminListingMedia = VendorListingMedia & {
   moderated_at: string | Date | null;
 };
 
+export type PublicVendorProfilePhoto = {
+  id: string;
+  width: number | null;
+  height: number | null;
+};
+
+export type VendorProfilePhoto = {
+  id: string;
+  mime_type: string;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+  moderation_status: string;
+  moderation_advisory: string | null;
+  updated_at: string | Date | null;
+};
+
 export type MediaUploadInfo = {
   enabled: boolean;
   image_generation_enabled: boolean;
@@ -184,6 +201,53 @@ export function toAdminListingMedia(
     generation_model: (media["generation_model"] as string | null) ?? null,
     moderation_categories: media["moderation_categories"] ?? null,
     moderated_at: (media["moderated_at"] as string | Date | null) ?? null,
+  };
+}
+
+/** Public showcase projection for a workshop profile photo; never leaks storage keys. */
+export function toPublicVendorProfilePhoto(
+  profile: Record<string, unknown> | null | undefined,
+): PublicVendorProfilePhoto | null {
+  const id = profile?.["photo_id"];
+  if (typeof id !== "string" || id.length === 0) return null;
+  return {
+    id,
+    width:
+      typeof profile?.["photo_width"] === "number"
+        ? (profile["photo_width"] as number)
+        : null,
+    height:
+      typeof profile?.["photo_height"] === "number"
+        ? (profile["photo_height"] as number)
+        : null,
+  };
+}
+
+/** Vendor cabinet projection for the artisan's profile photo. */
+export function toVendorProfilePhoto(
+  profile: Record<string, unknown> | null | undefined,
+): VendorProfilePhoto | null {
+  const pub = toPublicVendorProfilePhoto(profile);
+  if (!pub || !profile) return null;
+  return {
+    ...pub,
+    mime_type:
+      typeof profile["photo_mime_type"] === "string"
+        ? profile["photo_mime_type"]
+        : "image/webp",
+    size_bytes:
+      typeof profile["photo_size_bytes"] === "number"
+        ? profile["photo_size_bytes"]
+        : null,
+    moderation_status:
+      typeof profile["photo_moderation_status"] === "string"
+        ? profile["photo_moderation_status"]
+        : "ok",
+    moderation_advisory:
+      typeof profile["photo_moderation_advisory"] === "string"
+        ? profile["photo_moderation_advisory"]
+        : null,
+    updated_at: (profile["photo_updated_at"] as string | Date | null) ?? null,
   };
 }
 

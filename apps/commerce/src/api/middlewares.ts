@@ -615,6 +615,17 @@ export default defineMiddlewares({
       middlewares: [profileUpdateRateLimiter.middleware],
     },
     {
+      matcher: "/vendor/marketplace/profile/photo",
+      methods: ["POST"],
+      bodyParser: false,
+      middlewares: [listingMediaUploadRateLimiter.middleware],
+    },
+    {
+      matcher: "/vendor/marketplace/profile/photo",
+      methods: ["DELETE"],
+      middlewares: [profileUpdateRateLimiter.middleware],
+    },
+    {
       // Runs after the vendor authentication above; the route itself parses
       // the multipart body once the listing checks have passed.
       matcher: "/vendor/marketplace/listings/:listing_id/media",

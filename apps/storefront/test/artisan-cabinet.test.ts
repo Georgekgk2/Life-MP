@@ -48,6 +48,7 @@ import {
   artisanListingStateLabels,
   artisanLoginSchema,
   artisanProfileUpdateSchema,
+  artisanInsightMetricsSchema,
   artisanRegisterSchema,
   normalizeArtisanListingDetails,
 } from "../src/schema/artisan-cabinet";
@@ -64,6 +65,26 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("artisan cabinet schemas", () => {
+  it("keeps the profile_photo_missing metric from the commerce insights snapshot", () => {
+    const parsed = artisanInsightMetricsSchema.parse({
+      window_days: 30,
+      profile: {
+        summary_missing: false,
+        location_missing: false,
+        public_contacts_missing: true,
+        profile_photo_missing: true,
+      },
+      listings: { total: 0, approved_public: 0, approved_without_media: 0 },
+      inquiries_30d: {
+        new_threads: 0,
+        unread_threads: 0,
+        completed_threads: 0,
+      },
+      reviews: { average_rating: null, review_count: 0 },
+    });
+    expect(parsed.profile.profile_photo_missing).toBe(true);
+  });
+
   const validRegister = {
     email: "  Olena@Craft.UA  ",
     password: "StrongPassword123!",

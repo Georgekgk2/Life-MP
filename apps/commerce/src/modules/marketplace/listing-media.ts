@@ -204,12 +204,24 @@ export function toAdminListingMedia(
   };
 }
 
+/**
+ * Only automatically checked photos are public: `ok`, or `flagged` (advisory,
+ * not a hard block). `hard`, `unavailable` and missing status stay private.
+ */
+export function isPublicVendorProfilePhotoAllowed(
+  profile: Record<string, unknown> | null | undefined,
+): boolean {
+  const status = profile?.["photo_moderation_status"];
+  return status === "ok" || status === "flagged";
+}
+
 /** Public showcase projection for a workshop profile photo; never leaks storage keys. */
 export function toPublicVendorProfilePhoto(
   profile: Record<string, unknown> | null | undefined,
 ): PublicVendorProfilePhoto | null {
   const id = profile?.["photo_id"];
   if (typeof id !== "string" || id.length === 0) return null;
+  if (!isPublicVendorProfilePhotoAllowed(profile)) return null;
   return {
     id,
     width:

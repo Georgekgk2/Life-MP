@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isPublicContacts, type PublicContacts } from "@life/types";
 import type { MarketplaceServiceType } from "../../types/service-types.js";
 import {
+  isPublicVendorProfilePhotoAllowed,
   toPublicVendorProfilePhoto,
   type PublicVendorProfilePhoto,
 } from "./listing-media.js";
@@ -230,6 +231,7 @@ export async function findShowcaseArtisanPhoto(
   const vendorId = String(vendor["id"]);
   const [profile] = await service.listVendorProfiles({ vendor_id: vendorId });
   if (!profile || profile["photo_id"] !== photoId) return null;
+  if (!isPublicVendorProfilePhotoAllowed(profile)) return null;
 
   const storageKey = profile["photo_storage_key"];
   if (typeof storageKey !== "string" || storageKey.length === 0) return null;

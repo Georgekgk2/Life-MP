@@ -10,8 +10,13 @@ import {
   type ArtisanAssistantInput,
 } from "../../../../../modules/ai-draft/assistant-contract.js";
 import { buildArtisanAssistantPrompt } from "../../../../../modules/ai-draft/assistant-prompt.js";
+import {
+  buildVendorMetricsSnapshot,
+  type VendorMetricsV1,
+} from "../../../../../modules/ai-draft/vendor-insights.js";
 import { MARKETPLACE_MODULE } from "../../../../../modules/marketplace/constants.js";
 import type MarketplaceModuleService from "../../../../../modules/marketplace/service.js";
+import type { MarketplaceServiceType } from "../../../../../types/service-types.js";
 
 type AuthenticatedAssistantRequest = MedusaRequest & {
   vendorMember?: { vendor_id: string };
@@ -121,7 +126,17 @@ export async function POST(
             ),
           },
         };
+  let metricsSummary: VendorMetricsV1 | undefined;
+  try {
+    metricsSummary = await buildVendorMetricsSnapshot(
+      service as unknown as MarketplaceServiceType,
+      vendorId,
+    );
+  } catch {
+    metricsSummary = undefined;
+  }
   const prompt = buildArtisanAssistantPrompt(safeRequest, {
+    metricsSummary,
     recentListings: examples.map(
       ({ title, description, category_slug, listing_type }) => ({
         title: redactContacts(String(title ?? "").slice(0, 160)),

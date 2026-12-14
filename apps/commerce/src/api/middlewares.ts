@@ -602,6 +602,10 @@ export default defineMiddlewares({
       middlewares: [rateLimitVendorAiAssistant],
     },
     {
+      matcher: "/vendor/marketplace/ai/insights",
+      bodyParser: { sizeLimit: "16kb" },
+    },
+    {
       matcher: "/auth/vendor/emailpass/register",
       methods: ["POST"],
       middlewares: [

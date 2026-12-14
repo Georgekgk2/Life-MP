@@ -11,6 +11,8 @@ import {
   ARTISAN_AI_DRAFT_PRIVACY,
   ARTISAN_AI_IMAGE_GEN_CONSENT,
   ARTISAN_AI_IMAGE_GEN_PRIVACY,
+  ARTISAN_AI_INSIGHTS_CONSENT,
+  ARTISAN_AI_INSIGHTS_PRIVACY,
   ARTISAN_PHOTO_MODERATION_PRIVACY,
 } from "@/components/artisan-ai-disclosure";
 import type { ArtisanListingDraft } from "@/lib/artisan-draft-storage";
@@ -86,6 +88,35 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("завантажити власне фото");
     expect(ARTISAN_AI_IMAGE_GEN_CONSENT).toBe(
       "Дозволяю передавати назву, опис, категорію позиції та нотатку до Cloudflare Workers AI для генерації фото.",
+    );
+  });
+
+  it("discloses consolidated cabinet metrics, provider fallback, and advisory-only insights", () => {
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain("Після згоди");
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain("зведені показники кабінету");
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain("кількість позицій і фото");
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "звернення та відгуки за 30 днів",
+    );
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain("зафіксовані дії в кабінеті");
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "знеособлені медіанні ціни категорії",
+    );
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain("OpenAI для GPT-5.4");
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "резервним моделям OpenRouter або Google Gemini",
+    );
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "контакти покупців і тексти повідомлень не передаються",
+    );
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "поради мають рекомендаційний характер",
+    );
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "не змінюють позиції автоматично",
+    );
+    expect(ARTISAN_AI_INSIGHTS_CONSENT).toBe(
+      "Дозволяю передавати зведені показники кабінету OpenAI (GPT-5.4), а за потреби — OpenRouter і Google Gemini, для формування порад.",
     );
   });
 

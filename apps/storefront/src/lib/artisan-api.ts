@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
+  artisanAiInsightsResponseSchema,
   artisanGeneratedImagePreviewSchema,
   artisanListingExtrasSchema,
   artisanListingMediaSchema,
   artisanMediaUploadSchema,
   artisanServiceFormatSchema,
   normalizeArtisanListingDetails,
+  type ArtisanAiInsightsResponse,
   type ArtisanGeneratedImagePreview,
   type ArtisanListingDecision,
   type ArtisanListingDetails,
@@ -27,6 +29,10 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const IMAGE_GENERATION_TIMEOUT_MS = 70_000;
 // The BFF waits up to 30s for attach; allow headroom on slow connections.
 const IMAGE_ATTACH_TIMEOUT_MS = 60_000;
+// The insights BFF waits up to 30s upstream; allow headroom on top.
+const AI_INSIGHTS_TIMEOUT_MS = 35_000;
+// The insights BFF waits up to 120s for generation; allow headroom on top.
+const AI_INSIGHTS_GENERATION_TIMEOUT_MS = 125_000;
 const ARTISAN_API_BASE = "/artisan/api";
 
 export type ArtisanApiErrorCode =
@@ -973,6 +979,97 @@ export async function requestArtisanAssistant(input: {
     );
   }
   return parsed.data;
+}
+
+async function mapAiInsightsError(
+  response: Response,
+): Promise<ArtisanApiError> {
+  const body = await safeJson<{ code?: unknown }>(response);
+  const serverCode = typeof body?.code === "string" ? body.code : undefined;
+
+  if (response.status === 429) {
+    return new ArtisanApiError(
+      429,
+      "rate_limited",
+      serverCode === "ai_insight_limit"
+        ? "Денний ліміт оновлення ШІ-порад (6 на день) вичерпано. Повертайтеся завтра."
+        : "Денний ліміт ШІ-запитів вичерпано. Спробуйте завтра.",
+    );
+  }
+  if (response.status === 401) {
+    return new ArtisanApiError(
+      401,
+      "unauthorized",
+      "Сесія завершилася або ви ще не увійшли в кабінет майстра.",
+    );
+  }
+  if (response.status === 403) {
+    return new ArtisanApiError(
+      403,
+      "forbidden",
+      "У вас немає доступу до кабінету майстра. Увійдіть під обліковим записом майстерні.",
+    );
+  }
+  if (response.status === 503) {
+    return new ArtisanApiError(
+      503,
+      "server",
+      "AI-поради тимчасово недоступні.",
+    );
+  }
+  if (response.status === 504) {
+    return new ArtisanApiError(
+      504,
+      "server",
+      "Відповідь зайняла забагато часу. Спробуйте ще раз.",
+    );
+  }
+  return new ArtisanApiError(
+    response.status,
+    "server",
+    "Тимчасова помилка сервера. Будь ласка, спробуйте ще раз за хвилину.",
+  );
+}
+
+async function parseAiInsightsResponse(
+  response: Response,
+): Promise<ArtisanAiInsightsResponse> {
+  const data = await safeJson<unknown>(response);
+  const parsed = artisanAiInsightsResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new ArtisanApiError(502, "server", "Не вдалося прочитати ШІ-поради.");
+  }
+  return parsed.data;
+}
+
+export async function fetchArtisanAiInsights(): Promise<ArtisanAiInsightsResponse> {
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/ai/insights`,
+    { method: "GET" },
+    AI_INSIGHTS_TIMEOUT_MS,
+  );
+  if (!res.ok) {
+    throw await mapAiInsightsError(res);
+  }
+  return parseAiInsightsResponse(res);
+}
+
+export async function generateArtisanAiInsights(input: {
+  consent: true;
+}): Promise<ArtisanAiInsightsResponse> {
+  const res = await fetchWithTimeout(
+    `${getArtisanApiBase()}/ai/insights`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ consent: input.consent }),
+    },
+    AI_INSIGHTS_GENERATION_TIMEOUT_MS,
+  );
+  if (!res.ok) {
+    throw await mapAiInsightsError(res);
+  }
+  return parseAiInsightsResponse(res);
 }
 
 export async function generateArtisanAiDraft(input: {

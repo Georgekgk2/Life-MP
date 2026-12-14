@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   InjectManager,
   InjectTransactionManager,
@@ -19,7 +20,11 @@ import type {
   VendorCatalogListingUpdateInput,
   VendorAccountRegistrationInput,
   VendorAccountRegistrationResult,
+  ReserveVendorAiInsightGenerationResult,
+  VendorAiInsightRun,
+  VendorInsightAggregates,
 } from "../../types/service-types.js";
+import { VENDOR_INSIGHT_DAILY_LIMIT } from "../ai-draft/vendor-insights.js";
 import { ARTISAN_PRIVACY_NOTICE_VERSION } from "./artisan-application-intake.js";
 import {
   isUniqueConstraintViolation,
@@ -2610,6 +2615,296 @@ class MarketplaceModuleService extends MedusaService({
         unknown
       >,
     };
+  }
+
+  protected insightDayString(value: unknown): string {
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    if (typeof value === "string" && value.length >= 10) {
+      return value.slice(0, 10);
+    }
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  protected parseInsightJson(value: unknown): unknown {
+    if (typeof value === "string") {
+      try {
+        return JSON.parse(value) as unknown;
+      } catch {
+        return value;
+      }
+    }
+    return value ?? null;
+  }
+
+  protected toVendorAiInsightRun(
+    row: Record<string, unknown>,
+  ): VendorAiInsightRun {
+    return {
+      id: String(row["id"] ?? ""),
+      vendor_id: String(row["vendor_id"] ?? ""),
+      day_utc: this.insightDayString(row["day_utc"]),
+      metrics: this.parseInsightJson(row["metrics"]),
+      fingerprint:
+        typeof row["fingerprint"] === "string" ? row["fingerprint"] : null,
+      advice: this.parseInsightJson(row["advice"]),
+      model: typeof row["model"] === "string" ? row["model"] : null,
+      generation_count: Number(row["generation_count"] ?? 0),
+      created_at: (row["created_at"] as string | Date | null) ?? null,
+      updated_at: (row["updated_at"] as string | Date | null) ?? null,
+    };
+  }
+
+  @InjectManager()
+  async getVendorInsightAggregates(
+    vendorId: string,
+    sinceIso: string,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<VendorInsightAggregates> {
+    const zeroInquiries = {
+      new_threads: 0,
+      buyer_messages: 0,
+      vendor_messages: 0,
+      unread_threads: 0,
+      unread_buyer_messages: 0,
+      completed_threads: 0,
+    };
+    const zeroAudit = {
+      media_added: 0,
+      media_removed: 0,
+      submitted: 0,
+      edited_from_approved: 0,
+      archived_or_withdrawn: 0,
+      restored: 0,
+    };
+    const sinceDate = new Date(sinceIso);
+    const sinceParam: unknown = Number.isFinite(sinceDate.getTime())
+      ? sinceDate
+      : sinceIso;
+
+    let inquiries: typeof zeroInquiries;
+    try {
+      const manager = this.inquiryManager(sharedContext);
+      const [newThreadsRow] = await manager.execute<Record<string, unknown>[]>(
+        `SELECT COUNT(*)::int AS "count" FROM "listing_inquiry"
+         WHERE "vendor_id" = ? AND "deleted_at" IS NULL
+           AND "created_at" >= ?`,
+        [vendorId, sinceParam],
+      );
+      const [completedRow] = await manager.execute<Record<string, unknown>[]>(
+        `SELECT COUNT(*)::int AS "count" FROM "listing_inquiry"
+         WHERE "vendor_id" = ? AND "deleted_at" IS NULL
+           AND "status" = 'completed' AND "completed_at" >= ?`,
+        [vendorId, sinceParam],
+      );
+      const messageRows = await manager.execute<Record<string, unknown>[]>(
+        `SELECT message."sender" AS "sender", COUNT(*)::int AS "count"
+         FROM "inquiry_message" AS message
+         JOIN "listing_inquiry" AS inquiry
+           ON inquiry."id" = message."inquiry_id"
+         WHERE inquiry."vendor_id" = ?
+           AND inquiry."deleted_at" IS NULL
+           AND message."deleted_at" IS NULL
+           AND message."created_at" >= ?
+         GROUP BY message."sender"`,
+        [vendorId, sinceParam],
+      );
+      const [unreadThreadsRow] = await manager.execute<
+        Record<string, unknown>[]
+      >(
+        `SELECT COUNT(*)::int AS "count" FROM "listing_inquiry" AS inquiry
+         WHERE inquiry."vendor_id" = ?
+           AND inquiry."deleted_at" IS NULL
+           AND inquiry."status" <> 'archived'
+           AND EXISTS (
+             SELECT 1 FROM "inquiry_message" AS message
+             WHERE message."inquiry_id" = inquiry."id"
+               AND message."sender" = 'buyer'
+               AND message."deleted_at" IS NULL
+               AND (
+                 inquiry."vendor_last_read_at" IS NULL
+                 OR message."created_at" > inquiry."vendor_last_read_at"
+               )
+           )`,
+        [vendorId],
+      );
+      const [unreadMessagesRow] = await manager.execute<
+        Record<string, unknown>[]
+      >(
+        `SELECT COUNT(*)::int AS "count"
+         FROM "inquiry_message" AS message
+         JOIN "listing_inquiry" AS inquiry
+           ON inquiry."id" = message."inquiry_id"
+         WHERE inquiry."vendor_id" = ?
+           AND inquiry."deleted_at" IS NULL
+           AND inquiry."status" <> 'archived'
+           AND message."sender" = 'buyer'
+           AND message."deleted_at" IS NULL
+           AND (
+             inquiry."vendor_last_read_at" IS NULL
+             OR message."created_at" > inquiry."vendor_last_read_at"
+           )`,
+        [vendorId],
+      );
+      let buyerMessages = 0;
+      let vendorMessages = 0;
+      for (const rowItem of messageRows) {
+        if (rowItem["sender"] === "buyer") {
+          buyerMessages = Number(rowItem["count"] ?? 0);
+        } else if (rowItem["sender"] === "vendor") {
+          vendorMessages = Number(rowItem["count"] ?? 0);
+        }
+      }
+      inquiries = {
+        new_threads: Number(newThreadsRow?.["count"] ?? 0),
+        buyer_messages: buyerMessages,
+        vendor_messages: vendorMessages,
+        unread_threads: Number(unreadThreadsRow?.["count"] ?? 0),
+        unread_buyer_messages: Number(unreadMessagesRow?.["count"] ?? 0),
+        completed_threads: Number(completedRow?.["count"] ?? 0),
+      };
+    } catch {
+      inquiries = { ...zeroInquiries };
+    }
+
+    let audit: typeof zeroAudit;
+    try {
+      const manager = this.inquiryManager(sharedContext);
+      const rows = await manager.execute<Record<string, unknown>[]>(
+        `SELECT "action", COUNT(*)::int AS "count" FROM "audit_event"
+         WHERE "tenant_id" = ? AND "created_at" >= ?
+         GROUP BY "action"`,
+        [vendorId, sinceParam],
+      );
+      const byAction = new Map<string, number>();
+      for (const rowItem of rows) {
+        byAction.set(
+          String(rowItem["action"] ?? ""),
+          Number(rowItem["count"] ?? 0),
+        );
+      }
+      audit = {
+        media_added: byAction.get("listing_media.uploaded") ?? 0,
+        media_removed: byAction.get("listing_media.deleted") ?? 0,
+        submitted: byAction.get("submit_catalog_listing") ?? 0,
+        edited_from_approved:
+          byAction.get("vendor_listing_edited_from_approved") ?? 0,
+        archived_or_withdrawn:
+          (byAction.get("vendor_listing_archived") ?? 0) +
+          (byAction.get("vendor_listing_withdrawn") ?? 0),
+        restored:
+          byAction.get("vendor_listing_published_version_restored") ?? 0,
+      };
+    } catch {
+      audit = { ...zeroAudit };
+    }
+
+    return { inquiries_30d: inquiries, audit_30d: audit };
+  }
+
+  @InjectManager()
+  async getVendorAiInsightRun(
+    vendorId: string,
+    dayUtc?: string,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<VendorAiInsightRun | null> {
+    const manager = this.inquiryManager(sharedContext);
+    const day = dayUtc ?? new Date().toISOString().slice(0, 10);
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "vendor_ai_insight_runs"
+       WHERE "vendor_id" = ? AND "day_utc" = ?
+       LIMIT 1`,
+      [vendorId, day],
+    );
+    const row = rows[0];
+    return row ? this.toVendorAiInsightRun(row) : null;
+  }
+
+  @InjectManager()
+  async reserveVendorAiInsightGeneration(
+    vendorId: string,
+    maxPerDay: number = VENDOR_INSIGHT_DAILY_LIMIT,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<ReserveVendorAiInsightGenerationResult> {
+    const manager = this.inquiryManager(sharedContext);
+    const id = `vai_${randomUUID()}`;
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `INSERT INTO "vendor_ai_insight_runs"
+         ("id", "vendor_id", "day_utc", "generation_count")
+       VALUES (?, ?, (NOW() AT TIME ZONE 'UTC')::date, 1)
+       ON CONFLICT ("vendor_id", "day_utc") DO UPDATE
+         SET "generation_count" =
+             "vendor_ai_insight_runs"."generation_count" + 1,
+             "updated_at" = now()
+       WHERE "vendor_ai_insight_runs"."generation_count" < ?
+       RETURNING "day_utc"::text AS "day_utc", "generation_count"`,
+      [id, vendorId, maxPerDay],
+    );
+    const row = rows[0];
+    if (!row) {
+      return {
+        ok: false,
+        dayUtc: new Date().toISOString().slice(0, 10),
+      };
+    }
+    const generationCount = Number(row["generation_count"] ?? 0);
+    return {
+      ok: true,
+      dayUtc: this.insightDayString(row["day_utc"]),
+      generationCount,
+      remainingToday: Math.max(0, maxPerDay - generationCount),
+    };
+  }
+
+  @InjectManager()
+  async saveVendorAiInsightRun(
+    vendorId: string,
+    dayUtc: string,
+    data: {
+      metrics: unknown;
+      fingerprint: string;
+      advice: unknown;
+      model?: string | null;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<VendorAiInsightRun> {
+    const manager = this.inquiryManager(sharedContext);
+    const id = `vai_${randomUUID()}`;
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `INSERT INTO "vendor_ai_insight_runs"
+         ("id", "vendor_id", "day_utc", "metrics", "fingerprint",
+          "advice", "model", "generation_count")
+       VALUES (?, ?, ?::date, ?::jsonb, ?, ?::jsonb, ?, 1)
+       ON CONFLICT ("vendor_id", "day_utc") DO UPDATE
+         SET "metrics" = EXCLUDED."metrics",
+             "fingerprint" = EXCLUDED."fingerprint",
+             "advice" = EXCLUDED."advice",
+             "model" = EXCLUDED."model",
+             "updated_at" = now()
+       RETURNING *`,
+      [
+        id,
+        vendorId,
+        dayUtc,
+        JSON.stringify(data.metrics ?? null),
+        data.fingerprint,
+        JSON.stringify(data.advice ?? null),
+        data.model ?? null,
+      ],
+    );
+    const row = rows[0];
+    if (!row) {
+      return {
+        id,
+        vendor_id: vendorId,
+        day_utc: dayUtc,
+        metrics: data.metrics ?? null,
+        fingerprint: data.fingerprint,
+        advice: data.advice ?? null,
+        model: data.model ?? null,
+        generation_count: 1,
+      };
+    }
+    return this.toVendorAiInsightRun(row);
   }
 
   /**

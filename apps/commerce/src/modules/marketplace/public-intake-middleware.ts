@@ -279,6 +279,16 @@ export const showcaseInquiryRateLimiter = createPublicIntakeRateLimiter({
   rejectionMessage: "Забагато запитів. Будь ласка, спробуйте пізніше.",
 });
 
+/** Public AI assistant: anonymous POSTs, so per-IP and global budgets stay tight. */
+export const publicAssistantRateLimiter = createPublicIntakeRateLimiter({
+  method: "POST",
+  maxRequests: 10,
+  globalMaxRequests: 300,
+  windowMs: 10 * 60 * 1000,
+  rejectionMessage:
+    "Забагато запитів до помічника. Спробуйте через кілька хвилин.",
+});
+
 export const vendorMarketplaceRegistrationRateLimitOptions = {
   maxRequests: 15,
   globalMaxRequests: 200,

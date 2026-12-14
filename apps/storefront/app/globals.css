@@ -3679,6 +3679,146 @@
     }
   }
 
+  /* Public marketplace AI assistant (beta) */
+  .chatbot-ai-disclaimer {
+    margin: 0;
+    padding: 0.625rem 1rem;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--color-ink-muted);
+    background: var(--color-surface-muted);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .chatbot-ai-reply {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .chatbot-ai-starters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    padding: 0.625rem 1rem;
+    background: var(--color-surface-muted);
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .chatbot-ai-form {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    padding: 0.625rem 1rem;
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .chatbot-ai-honeypot {
+    display: none;
+  }
+
+  .chatbot-ai-form__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    resize: vertical;
+  }
+
+  .chatbot-ai-form__input:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+
+  .chatbot-ai-form__submit {
+    flex: 0 0 auto;
+    padding: 0.55rem 0.875rem;
+    border: 1px solid var(--color-primary);
+    border-radius: 9999px;
+    background: var(--color-pine-900);
+    color: #ffffff;
+    font-size: 0.8125rem;
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background 200ms ease,
+      opacity 200ms ease;
+  }
+
+  .chatbot-ai-form__submit:hover:not(:disabled) {
+    background: var(--color-primary);
+  }
+
+  .chatbot-ai-form__submit:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+
+  .chatbot-ai-form__submit:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .chatbot-ai-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+    min-width: 0;
+  }
+
+  .chatbot-ai-suggestion {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    text-decoration: none;
+    transition:
+      border-color 200ms ease,
+      background 200ms ease;
+  }
+
+  .chatbot-ai-suggestion:hover {
+    border-color: var(--color-primary);
+    background: var(--color-primary-quiet);
+  }
+
+  .chatbot-ai-suggestion:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+
+  .chatbot-ai-suggestion__title {
+    min-width: 0;
+    font-size: 0.8125rem;
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .chatbot-ai-suggestion__price {
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+    font-weight: var(--weight-semibold);
+    color: var(--color-primary-strong);
+    white-space: nowrap;
+  }
+
   /* Real Artisan Cabinet & Auth Surfaces */
   .artisan-join-callout {
     display: flex;

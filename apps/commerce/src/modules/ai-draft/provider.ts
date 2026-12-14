@@ -769,6 +769,190 @@ export async function requestAssistant(
   );
 }
 
+export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = "meta/muse-ember-1.1:free";
+export const PUBLIC_ASSISTANT_GEMINI_MODEL = GEMINI_MODEL_FLASH_LITE;
+export const PUBLIC_ASSISTANT_NEMOTRON_MODEL =
+  "nvidia/nemotron-3-ultra-550b-a55b:free";
+
+export type PublicAssistantInput = {
+  instructions: string;
+  data: Record<string, unknown>;
+  schema: Record<string, unknown>;
+};
+
+export type PublicAssistantRequesterArgs = {
+  provider: "openrouter" | "google";
+  model: string;
+  attempt: number;
+  input: PublicAssistantInput;
+  timeoutMs: number;
+};
+
+/**
+ * Test seam for `requestPublicAssistant`: receives each free-chain step and
+ * returns the RAW provider output. The chain applies the caller's `validate`
+ * itself, mirroring how the real provider clients validate structured output.
+ */
+export type PublicAssistantRequester = (
+  args: PublicAssistantRequesterArgs,
+) => Promise<unknown>;
+
+export type PublicAssistantOptions<T> = {
+  timeoutMs?: number;
+  validate: (raw: unknown) => T;
+  requester?: PublicAssistantRequester;
+};
+
+let publicAssistantRequesterForTest: PublicAssistantRequester | null = null;
+
+export function __setPublicAssistantRequesterForTest(
+  requester: PublicAssistantRequester | null,
+): void {
+  publicAssistantRequesterForTest = requester;
+}
+
+export function isPublicAiAssistantEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(
+    env["PUBLIC_AI_ASSISTANT_ENABLED"] === "true" &&
+    (env["OPENROUTER_API_KEY"]?.trim() ||
+      env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
+      env["GEMINI_API_KEY"]?.trim()),
+  );
+}
+
+type PublicAssistantStep = {
+  provider: "openrouter" | "google";
+  model: string;
+  apiKey: string;
+  schemaSupported: boolean;
+};
+
+function publicAssistantSteps(
+  requester: PublicAssistantRequester | null,
+): PublicAssistantStep[] {
+  const openRouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
+  const geminiKey =
+    process.env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
+    process.env["GEMINI_API_KEY"]?.trim();
+  const steps: PublicAssistantStep[] = [];
+  if (openRouterKey) {
+    steps.push({
+      provider: "openrouter",
+      model: PUBLIC_ASSISTANT_OPENROUTER_MODEL,
+      apiKey: openRouterKey,
+      schemaSupported: true,
+    });
+  }
+  if (geminiKey) {
+    steps.push({
+      provider: "google",
+      model: PUBLIC_ASSISTANT_GEMINI_MODEL,
+      apiKey: geminiKey,
+      schemaSupported: true,
+    });
+  }
+  if (openRouterKey) {
+    steps.push({
+      provider: "openrouter",
+      model: PUBLIC_ASSISTANT_NEMOTRON_MODEL,
+      apiKey: openRouterKey,
+      schemaSupported: false,
+    });
+  }
+  if (steps.length === 0 && requester) {
+    // Test seam with no credentials configured: still expose the full
+    // free-only chain shape so ordering can be asserted without network.
+    return [
+      {
+        provider: "openrouter",
+        model: PUBLIC_ASSISTANT_OPENROUTER_MODEL,
+        apiKey: "",
+        schemaSupported: true,
+      },
+      {
+        provider: "google",
+        model: PUBLIC_ASSISTANT_GEMINI_MODEL,
+        apiKey: "",
+        schemaSupported: true,
+      },
+      {
+        provider: "openrouter",
+        model: PUBLIC_ASSISTANT_NEMOTRON_MODEL,
+        apiKey: "",
+        schemaSupported: false,
+      },
+    ];
+  }
+  return steps;
+}
+
+/**
+ * Public (anonymous storefront) assistant requests. This chain is free-only
+ * by design: it must NEVER invoke OpenAI models and NEVER consume the
+ * `openai_daily_usage` budget.
+ */
+export async function requestPublicAssistant<T>(
+  input: PublicAssistantInput,
+  options: PublicAssistantOptions<T>,
+): Promise<T> {
+  const requester = options.requester ?? publicAssistantRequesterForTest;
+  if (!requester && !isPublicAiAssistantEnabled()) {
+    throw new Error("ai_unavailable");
+  }
+  const steps = publicAssistantSteps(requester);
+  if (steps.length === 0) throw new Error("ai_unavailable");
+  const deadline = Date.now() + (options.timeoutMs ?? 45_000);
+  const openAiInput: OpenAiInput = {
+    task: "assistant",
+    instructions: input.instructions,
+    data: input.data,
+    schema: input.schema,
+  };
+  let lastError: unknown = new Error("ai_unavailable");
+  let attempt = 0;
+  for (const step of steps) {
+    attempt += 1;
+    try {
+      if (requester) {
+        const raw = await requester({
+          provider: step.provider,
+          model: step.model,
+          attempt,
+          input,
+          timeoutMs: remainingTimeout(deadline),
+        });
+        return validateOutput(raw, options.validate) as T;
+      }
+      if (step.provider === "google") {
+        return (await runGeminiModel(
+          openAiInput,
+          step.model,
+          step.apiKey,
+          deadline,
+          undefined,
+          options.validate,
+          attempt,
+        )) as T;
+      }
+      return (await runOpenRouterModel(
+        openAiInput,
+        step.model,
+        step.apiKey,
+        deadline,
+        undefined,
+        options.validate,
+        step.schemaSupported,
+        attempt,
+      )) as T;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
 export async function generateListingDraft(
   input: AiDraftRequest,
   options: { timeoutMs?: number } = {},

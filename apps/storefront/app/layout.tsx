@@ -12,7 +12,10 @@ import {
 import { CartProvider } from "@/context/cart-context";
 import { SavedProvider } from "@/context/saved-context";
 import { ProfileProvider } from "@/context/profile-context";
-import { isShowcaseEnabled } from "@/showcase/server";
+import {
+  isPublicAiAssistantEnabled,
+  isShowcaseEnabled,
+} from "@/showcase/server";
 
 import "./globals.css";
 
@@ -70,6 +73,7 @@ export default async function RootLayout({
   // Read the flag on each request, not once at build time.
   await connection();
   const showcase = isShowcaseEnabled();
+  const publicAi = isPublicAiAssistantEnabled();
 
   return (
     <html lang="uk">
@@ -84,7 +88,13 @@ export default async function RootLayout({
                 {children}
               </main>
               <SiteFooter showcase={showcase} />
-              {showcase ? null : <ChatBotWidget />}
+              {showcase ? (
+                publicAi ? (
+                  <ChatBotWidget aiEnabled />
+                ) : null
+              ) : (
+                <ChatBotWidget />
+              )}
             </CartProvider>
           </SavedProvider>
         </ProfileProvider>

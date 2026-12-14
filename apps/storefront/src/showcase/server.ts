@@ -27,6 +27,13 @@ export function isShowcaseEnabled(): boolean {
   return process.env["SHOWCASE_ENABLED"] === "true";
 }
 
+/** Public marketplace AI assistant (beta). Off unless exactly "true". */
+export function isPublicAiAssistantEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env["PUBLIC_AI_ASSISTANT_ENABLED"] === "true";
+}
+
 const showcaseListingSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   title: z.string().min(1),

@@ -26,6 +26,7 @@ import {
   inquiryChatRateLimiter,
   inquiryChatReadRateLimiter,
   publicArtisanIntakeRateLimiter,
+  publicAssistantRateLimiter,
   profileUpdateRateLimiter,
   showcaseInquiryRateLimiter,
   vendorAuthLoginRateLimiter,
@@ -179,6 +180,31 @@ function sanitizeInquiryLogBody(req: {
       ? (req.body as Record<string, unknown>)
       : {};
   req.sanitizedLogBody = redactInquiryLogBody(body);
+}
+
+/**
+ * Public assistant payloads carry the visitor's free-text question, which
+ * must never reach logs in clear form.
+ */
+export function redactPublicAssistantLogBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  if ("message" in body) sanitized["message"] = "[REDACTED]";
+  if ("history" in body) sanitized["history"] = "[REDACTED]";
+  if ("website" in body) sanitized["website"] = "[REDACTED]";
+  return sanitized;
+}
+
+function sanitizePublicAssistantLogBody(req: {
+  body?: unknown;
+  sanitizedLogBody?: unknown;
+}): void {
+  const body =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)
+      : {};
+  req.sanitizedLogBody = redactPublicAssistantLogBody(body);
 }
 
 function guardAndSanitizeVendorMarketplace(
@@ -542,6 +568,27 @@ export default defineMiddlewares({
           );
           next();
         },
+      ],
+    },
+    {
+      matcher: "/public/marketplace-assistant",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: "8kb" },
+      middlewares: [
+        (
+          req: MedusaRequest,
+          _res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
+          sanitizePublicAssistantLogBody(
+            req as unknown as {
+              body?: unknown;
+              sanitizedLogBody?: unknown;
+            },
+          );
+          next();
+        },
+        publicAssistantRateLimiter.middleware,
       ],
     },
     {

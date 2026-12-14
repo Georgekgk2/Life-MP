@@ -23,6 +23,8 @@ import {
 } from "../modules/marketplace/auth-hardening-middleware.js";
 import {
   applyPublicIntakeCors,
+  inquiryChatRateLimiter,
+  inquiryChatReadRateLimiter,
   publicArtisanIntakeRateLimiter,
   profileUpdateRateLimiter,
   showcaseInquiryRateLimiter,
@@ -30,6 +32,7 @@ import {
   vendorAuthRegistrationRateLimiter,
   vendorMarketplaceRegistrationRateLimiter,
 } from "../modules/marketplace/public-intake-middleware.js";
+import { isInquiryChatEnabled } from "../modules/marketplace/inquiry-chat.js";
 import { isShowcaseEnabled } from "../modules/resend-notification/config.js";
 import type { AuthenticatedReq } from "../types/service-types.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
@@ -142,6 +145,34 @@ function authenticateVendorMarketplace(
   })(req, res, next);
 }
 
+/**
+ * Inquiry chat payloads carry a bearer token and message bodies that must
+ * never reach logs. The `x-buyer-thread-token` header is never copied into
+ * any log field either.
+ */
+export function redactInquiryLogBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  if ("token" in body) sanitized["token"] = "[REDACTED]";
+  if ("body" in body) sanitized["body"] = "[REDACTED]";
+  if (typeof body["status"] === "string") {
+    sanitized["status"] = body["status"];
+  }
+  return sanitized;
+}
+
+function sanitizeInquiryLogBody(req: {
+  body?: unknown;
+  sanitizedLogBody?: unknown;
+}): void {
+  const body =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)
+      : {};
+  req.sanitizedLogBody = redactInquiryLogBody(body);
+}
+
 function guardAndSanitizeVendorMarketplace(
   req: Parameters<ReturnType<typeof authenticate>>[0],
   _res: Parameters<ReturnType<typeof authenticate>>[1],
@@ -178,6 +209,14 @@ function guardAndSanitizeVendorMarketplace(
       return next();
     }
     const cleanPath = rawUrl.split("?")[0]?.replace(/\/+$/, "") ?? "";
+    if (
+      cleanPath === "/vendor/marketplace/inquiries" ||
+      cleanPath.startsWith("/vendor/marketplace/inquiries/")
+    ) {
+      (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
+        redactInquiryLogBody(req.body as Record<string, unknown>);
+      return next();
+    }
     if (
       req.method === "POST" &&
       /^\/vendor\/marketplace\/listings\/[^/]+\/media\/generate(?:\/attach)?$/.test(
@@ -466,6 +505,35 @@ export default defineMiddlewares({
         },
         // Counts POST requests only, so browsing the showcase is not limited.
         showcaseInquiryRateLimiter.middleware,
+      ],
+    },
+    {
+      matcher: "/public/inquiry/*",
+      bodyParser: { sizeLimit: "8kb" },
+      middlewares: [
+        (
+          _req: MedusaRequest,
+          res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
+          if (isInquiryChatEnabled()) return next();
+          res.status(404).json({ type: "not_found", message: "Not found." });
+        },
+        inquiryChatRateLimiter.middleware,
+        inquiryChatReadRateLimiter.middleware,
+        (
+          req: MedusaRequest,
+          _res: MedusaResponse,
+          next: MedusaNextFunction,
+        ) => {
+          sanitizeInquiryLogBody(
+            req as unknown as {
+              body?: unknown;
+              sanitizedLogBody?: unknown;
+            },
+          );
+          next();
+        },
       ],
     },
     {

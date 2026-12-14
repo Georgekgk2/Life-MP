@@ -123,6 +123,8 @@ export type InquiryEmailInput = {
   message: string;
   /** Server-confirmed variant and price; both may be null. */
   quote: { label: string | null; price_uah: number | null };
+  /** Persisted-chat cabinet link, artisan audience only. */
+  cabinetUrl?: string;
 };
 
 export type InquiryAudience = "artisan" | "staff" | "staff-undelivered";
@@ -189,6 +191,14 @@ export function renderInquiryEmail(
   const reply = buyerReply(input);
   const buyer = reply.line;
   const quoteLines = inquiryQuoteLines(input.quote);
+  const cabinetLink =
+    audience === "artisan" && input.cabinetUrl
+      ? { label: "Відкрити кабінет майстра", url: input.cabinetUrl }
+      : null;
+  const links = [
+    ...(reply.link ? [reply.link] : []),
+    ...(cabinetLink ? [cabinetLink] : []),
+  ];
   return renderLayout({
     subject:
       audience === "artisan"
@@ -208,6 +218,9 @@ export function renderInquiryEmail(
               : input.email
                 ? "Щоб відповісти, просто дайте відповідь на цей лист. Людина побачить вашу адресу пошти."
                 : "Контакт для відповіді не вказано.",
+            ...(cabinetLink
+              ? ["Ви можете відповісти в кабінеті майстра."]
+              : []),
           ]
         : [
             audience === "staff"
@@ -217,11 +230,77 @@ export function renderInquiryEmail(
             buyer,
           ],
     highlight: { label: "Повідомлення:", value: input.message },
-    links: reply.link ? [reply.link] : undefined,
+    links: links.length ? links : undefined,
     action: { label: "Відкрити позицію", url: input.listingUrl },
     footer: audience === "artisan" ? ARTISAN_FOOTER : STAFF_FOOTER,
   });
 }
+
+const BUYER_FOOTER =
+  "Ви отримали цей лист, бо надіслали звернення про виріб на ЛАЙФ.";
+
+/**
+ * Buyer's saved-dialogue email for a persisted inquiry. Sent directly
+ * through Resend (never via the Notification module) because the thread
+ * URL carries the raw buyer token in its fragment.
+ */
+export function renderBuyerInquiryThreadEmail(
+  threadUrl: string,
+  listingTitle?: string | null,
+): EmailContent {
+  return renderLayout({
+    subject: "ЛАЙФ: ваше звернення збережено",
+    paragraphs: [
+      "Вітаємо!",
+      listingTitle
+        ? `Ваше звернення про «${listingTitle}» надіслано майстру.`
+        : "Ваше звернення надіслано майстру.",
+      "Збережіть посилання нижче: за ним відкривається ваш діалог із майстром, і нові повідомлення з’являться там автоматично. Не передавайте це посилання іншим людям.",
+    ],
+    action: { label: "Відкрити діалог", url: threadUrl },
+    footer: BUYER_FOOTER,
+  });
+}
+
+/**
+ * Body-free notification that a new chat message arrived. Carries no
+ * message text, contacts or tokens — only a link back to the dialogue.
+ */
+export function renderInquiryMessageNotificationEmail(input: {
+  audience: "artisan" | "buyer";
+  actionUrl: string;
+  listingTitle?: string | null;
+}): EmailContent {
+  const isArtisan = input.audience === "artisan";
+  return renderLayout({
+    subject: isArtisan
+      ? "ЛАЙФ: Нове повідомлення у зверненні"
+      : "ЛАЙФ: Майстер відповів на ваше звернення",
+    paragraphs: isArtisan
+      ? [
+          "Вітаємо!",
+          input.listingTitle
+            ? `У зверненні про «${input.listingTitle}» нове повідомлення від покупця.`
+            : "У вашому зверненні нове повідомлення від покупця.",
+          "Відкрийте кабінет майстра, щоб прочитати та відповісти.",
+        ]
+      : [
+          "Вітаємо!",
+          input.listingTitle
+            ? `Майстер відповів у вашому зверненні про «${input.listingTitle}».`
+            : "Майстер відповів на ваше звернення.",
+          "Відкрийте збережене посилання на ваш діалог, щоб прочитати відповідь.",
+        ],
+    action: {
+      label: isArtisan ? "Відкрити кабінет майстра" : "Відкрити діалог",
+      url: input.actionUrl,
+    },
+    footer: isArtisan ? ARTISAN_FOOTER : BUYER_FOOTER,
+  });
+}
+
+export const renderBuyerInquiryReplyEmail =
+  renderInquiryMessageNotificationEmail;
 
 function stringField(data: Record<string, unknown>, key: string): string {
   const value = data[key];

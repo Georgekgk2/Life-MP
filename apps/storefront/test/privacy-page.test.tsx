@@ -57,11 +57,29 @@ describe("PrivacyPage (/privacy)", () => {
     expect(markup).toContain("онлайн-оплата у беті вимкнена");
   });
 
+  it("discloses stored inquiry dialogues when the chat is enabled", () => {
+    const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
+
+    // Stored dialogue (up to 12 months after archiving) behind the feature flag.
+    expect(markup).toContain("коли діалог звернень активний");
+    expect(markup).toContain("до 12 місяців після архівування");
+    expect(markup).toContain("повідомлення діалогу зберігаються в базі даних");
+    // httpOnly cookie used for fragment-link access to the dialogue.
+    expect(markup).toContain("httpOnly cookie для доступу до діалогу");
+    expect(markup).toContain("фрагментним посиланням");
+    // Subsequent reply notifications via Resend exclude message text.
+    expect(markup).toContain(
+      "подальші службові сповіщення про відповідь без тексту повідомлення",
+    );
+    // The no-storage e-mail-only mode still applies when the chat is off.
+    expect(markup).toContain("коли діалог звернень вимкнено");
+    expect(markup).toContain("не зберігаються в базі даних ЛАЙФ");
+  });
+
   it("renders data retention timelines, user rights, and AI opt-out disclosure", () => {
     const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
 
     expect(markup).toContain("Строки зберігання");
-    expect(markup).toContain("не зберігаються в базі даних ЛАЙФ");
     expect(markup).toContain("Заявки на приєднання майстрів");
     expect(markup).toContain("Права користувача");
     expect(markup).toContain("Право на доступ");

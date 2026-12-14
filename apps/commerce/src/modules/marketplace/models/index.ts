@@ -19,3 +19,5 @@ export * from "./shipment.js";
 export * from "./tracking-event.js";
 export * from "./product-review.js";
 export * from "./review-moderation-decision.js";
+export * from "./listing-inquiry.js";
+export * from "./inquiry-message.js";

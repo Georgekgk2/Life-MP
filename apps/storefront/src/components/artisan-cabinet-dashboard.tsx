@@ -20,6 +20,7 @@ import {
 } from "@/components/workshop-contacts";
 import { parseContactForm, type ContactDraft } from "@/lib/public-contacts";
 import { ListingPhoto } from "@/components/artisan-listing-photos";
+import { ArtisanInquiriesPanel } from "@/components/artisan-inquiries-panel";
 import {
   ArtisanAiAssistant,
   jumpToArtisanAssistant,
@@ -331,6 +332,20 @@ export function ArtisanCabinetDashboard() {
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [activeCabinetTab, setActiveCabinetTab] = useState<
+    "listings" | "inquiries"
+  >("listings");
+  const [unreadInquiriesCount, setUnreadInquiriesCount] = useState(0);
+  const [inquiryChatEnabled, setInquiryChatEnabled] = useState(false);
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.location.hash === "#inquiries"
+    ) {
+      setActiveCabinetTab("inquiries");
+    }
+  }, []);
 
   const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
   const pendingModerationVariantFocusRef = useRef<number | null>(null);
@@ -1486,19 +1501,36 @@ export function ArtisanCabinetDashboard() {
               </strong>
               <small>Перегляньте коментар модератора</small>
             </a>
-            <a
-              href="#artisan-listings-heading"
-              className={cabinetStyles["metric"]}
-            >
-              <span>Звернення</span>
-              <strong>
-                {listings.reduce(
-                  (total, listing) => total + (listing.inquiry_count ?? 0),
-                  0,
-                )}
-              </strong>
-              <small>Усього до позицій · контакти тут не зберігаються</small>
-            </a>
+            {inquiryChatEnabled ? (
+              <a
+                href="#artisan-inquiries-section"
+                className={cabinetStyles["metric"]}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setActiveCabinetTab("inquiries");
+                }}
+              >
+                <span>Звернення</span>
+                <strong>
+                  {listings.reduce(
+                    (total, listing) => total + (listing.inquiry_count ?? 0),
+                    0,
+                  )}
+                </strong>
+                <small>Переглянути та відповісти в діалозі</small>
+              </a>
+            ) : (
+              <div className={cabinetStyles["metric"]}>
+                <span>Звернення</span>
+                <strong>
+                  {listings.reduce(
+                    (total, listing) => total + (listing.inquiry_count ?? 0),
+                    0,
+                  )}
+                </strong>
+                <small>Усього до позицій · контакти тут не зберігаються</small>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1719,11 +1751,58 @@ export function ArtisanCabinetDashboard() {
           ) : null}
         </section>
 
+        {/* Cabinet Sections Navigation Tabs */}
+        {editor === null && inquiryChatEnabled ? (
+          <div
+            role="tablist"
+            aria-label="Розділи кабінету"
+            className="artisan-cabinet__tab-nav"
+          >
+            <button
+              type="button"
+              role="tab"
+              id="tab-listings"
+              aria-controls="panel-listings"
+              aria-selected={activeCabinetTab === "listings"}
+              className={`button ${
+                activeCabinetTab === "listings"
+                  ? "button--primary"
+                  : "button--secondary"
+              } button--sm`}
+              onClick={() => setActiveCabinetTab("listings")}
+            >
+              Вироби та послуги
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-inquiries"
+              aria-controls="panel-inquiries"
+              aria-selected={activeCabinetTab === "inquiries"}
+              className={`button ${
+                activeCabinetTab === "inquiries"
+                  ? "button--primary"
+                  : "button--secondary"
+              } button--sm`}
+              onClick={() => setActiveCabinetTab("inquiries")}
+            >
+              Звернення
+              {unreadInquiriesCount > 0 ? (
+                <span className="artisan-cabinet__unread-badge">
+                  +{unreadInquiriesCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        ) : null}
+
         {/* Listings Workspace */}
         <section
+          id="panel-listings"
+          role="tabpanel"
+          aria-labelledby="tab-listings"
           className="artisan-cabinet__workspace"
-          aria-labelledby="artisan-listings-heading"
-          hidden={editor !== null}
+          hidden={editor !== null || activeCabinetTab !== "listings"}
         >
           <div className="artisan-cabinet__workspace-heading">
             <div>
@@ -1852,6 +1931,28 @@ export function ArtisanCabinetDashboard() {
             </ul>
           )}
         </section>
+
+        {/* Inquiries Workspace Panel */}
+        <div
+          id="panel-inquiries"
+          role="tabpanel"
+          aria-labelledby="tab-inquiries"
+          hidden={
+            editor !== null ||
+            !inquiryChatEnabled ||
+            activeCabinetTab !== "inquiries"
+          }
+        >
+          <ArtisanInquiriesPanel
+            onUnreadCountChange={setUnreadInquiriesCount}
+            onChatEnabledChange={(enabled) => {
+              setInquiryChatEnabled(enabled);
+              if (!enabled) {
+                setActiveCabinetTab("listings");
+              }
+            }}
+          />
+        </div>
 
         {/* Create / Edit Listing Form */}
         {editor ? (

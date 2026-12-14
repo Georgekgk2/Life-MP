@@ -64,7 +64,37 @@ import {
   TrackingEvent,
   ProductReview,
   ReviewModerationDecision,
+  ListingInquiry,
+  InquiryMessage,
 } from "./models/index.js";
+import {
+  canTransitionInquiryStatus,
+  generateBuyerThreadToken,
+  hashBuyerThreadToken,
+  INQUIRY_MESSAGE_DAILY_CAP,
+  INQUIRY_MESSAGE_HOURLY_CAP,
+  INQUIRY_TOKEN_TTL_DAYS,
+  InquiryChatError,
+  inquiryNotFoundError,
+  sanitizeInquiryMessageBody,
+  serializeInquiryMessage,
+  toBuyerInquiryThread,
+  toVendorInquirySummary,
+  toVendorInquiryThread,
+  type InquiryStatus,
+} from "./inquiry-chat.js";
+import type {
+  CreatePersistedListingInquiryInput,
+  CreatePersistedListingInquiryResult,
+  GetBuyerInquiryThreadInput,
+  ListVendorInquiriesInput,
+  PostBuyerInquiryMessageInput,
+  PostInquiryMessageResult,
+  PostVendorInquiryMessageInput,
+  UpdateVendorInquiryStatusInput,
+  UpdateVendorInquiryStatusResult,
+  VendorInquiryThreadInput,
+} from "../../types/service-types.js";
 
 class MarketplaceModuleService extends MedusaService({
   Vendor,
@@ -88,6 +118,8 @@ class MarketplaceModuleService extends MedusaService({
   TrackingEvent,
   ProductReview,
   ReviewModerationDecision,
+  ListingInquiry,
+  InquiryMessage,
 }) {
   protected async ensureApprovedSnapshot(
     listing: Record<string, unknown>,
@@ -1410,6 +1442,623 @@ class MarketplaceModuleService extends MedusaService({
     }
     return {
       storageKey: retainedByPublishedVersion ? null : media.storage_key,
+    };
+  }
+
+  protected inquiryManager(
+    sharedContext?: Context<EntityManager>,
+  ): EntityManager {
+    const manager = sharedContext?.transactionManager ?? sharedContext?.manager;
+    if (!manager) {
+      throw new Error("Звернення потребує менеджера БД.");
+    }
+    return manager;
+  }
+
+  protected async flushInquiryManager(
+    sharedContext?: Context<EntityManager>,
+  ): Promise<void> {
+    const manager = sharedContext?.transactionManager ?? sharedContext?.manager;
+    await manager?.flush?.();
+  }
+
+  protected isInquiryTokenExpired(
+    row: Record<string, unknown>,
+    now: Date = new Date(),
+  ): boolean {
+    const raw = row["buyer_token_expires_at"];
+    const expires =
+      raw instanceof Date ? raw.getTime() : new Date(String(raw)).getTime();
+    return !Number.isFinite(expires) || expires <= now.getTime();
+  }
+
+  protected async fetchInquiryByTokenHash(
+    manager: EntityManager,
+    tokenHash: string,
+    lock: boolean,
+  ): Promise<Record<string, unknown> | null> {
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_inquiry"
+       WHERE "buyer_token_hash" = ? AND "deleted_at" IS NULL
+       ${lock ? "FOR UPDATE" : ""}`,
+      [tokenHash],
+    );
+    return row ?? null;
+  }
+
+  protected async assertInquiryMessageCaps(
+    manager: EntityManager,
+    inquiryId: string,
+    sender: "buyer" | "vendor",
+  ): Promise<void> {
+    const now = Date.now();
+    const checks: [number, number][] = [
+      [INQUIRY_MESSAGE_HOURLY_CAP, now - 60 * 60 * 1000],
+      [INQUIRY_MESSAGE_DAILY_CAP, now - 24 * 60 * 60 * 1000],
+    ];
+    for (const [cap, since] of checks) {
+      const [row] = await manager.execute<{ count: number | string }[]>(
+        `SELECT COUNT(*)::int AS "count" FROM "inquiry_message"
+         WHERE "inquiry_id" = ? AND "sender" = ? AND "deleted_at" IS NULL
+           AND "created_at" >= ?`,
+        [inquiryId, sender, new Date(since)],
+      );
+      if (Number(row?.count ?? 0) >= cap) {
+        throw new InquiryChatError(
+          429,
+          "rate_limited",
+          "Забагато повідомлень. Спробуйте пізніше.",
+        );
+      }
+    }
+  }
+
+  protected async fetchInquiryListingInfo(
+    manager: EntityManager,
+    listingId: unknown,
+  ): Promise<Record<string, unknown> | null> {
+    if (typeof listingId !== "string" || listingId === "") return null;
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT listing."title" AS "listing_title",
+              listing."listing_type" AS "listing_type",
+              vendor."name" AS "vendor_name"
+       FROM "catalog_listing" AS listing
+       LEFT JOIN "vendor" AS vendor ON vendor."id" = listing."vendor_id"
+       WHERE listing."id" = ? AND listing."deleted_at" IS NULL
+       LIMIT 1`,
+      [listingId],
+    );
+    return row ?? null;
+  }
+
+  protected async fetchInquiryMessages(
+    manager: EntityManager,
+    inquiryId: unknown,
+    options: { since?: Date | string | null; limit?: number | null } = {},
+  ): Promise<Record<string, unknown>[]> {
+    const params: unknown[] = [inquiryId];
+    let sinceSql = "";
+    if (options.since) {
+      sinceSql = ' AND "created_at" > ?';
+      params.push(
+        options.since instanceof Date
+          ? options.since
+          : new Date(String(options.since)),
+      );
+    }
+    let limitSql = "";
+    if (typeof options.limit === "number" && Number.isFinite(options.limit)) {
+      limitSql = " LIMIT ?";
+      params.push(Math.max(1, Math.min(50, Math.trunc(options.limit))));
+    }
+    return await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "inquiry_message"
+       WHERE "inquiry_id" = ? AND "deleted_at" IS NULL${sinceSql}
+       ORDER BY "created_at" ASC${limitSql}`,
+      params,
+    );
+  }
+
+  protected vendorInquirySummaryFromMessages(
+    row: Record<string, unknown>,
+    listingInfo: Record<string, unknown> | null,
+    messages: Record<string, unknown>[],
+  ): Record<string, unknown> {
+    const vendorLastRead = row["vendor_last_read_at"];
+    const vendorLastReadTime =
+      vendorLastRead instanceof Date
+        ? vendorLastRead.getTime()
+        : vendorLastRead
+          ? new Date(String(vendorLastRead)).getTime()
+          : null;
+    const unreadCount = messages.filter((message) => {
+      if (message["sender"] !== "buyer") return false;
+      if (vendorLastReadTime === null || !Number.isFinite(vendorLastReadTime)) {
+        return true;
+      }
+      const created = message["created_at"];
+      const createdTime =
+        created instanceof Date
+          ? created.getTime()
+          : new Date(String(created)).getTime();
+      return createdTime > vendorLastReadTime;
+    }).length;
+    const latest = messages[messages.length - 1];
+    const latestBody =
+      typeof latest?.["body"] === "string" ? latest["body"] : null;
+    const listingTitle =
+      (typeof listingInfo?.["listing_title"] === "string"
+        ? listingInfo["listing_title"]
+        : null) ??
+      (typeof row["listing_title"] === "string" ? row["listing_title"] : null);
+    return toVendorInquirySummary(
+      row,
+      listingTitle,
+      latestBody ? latestBody.slice(0, 120) : null,
+      unreadCount,
+    );
+  }
+
+  @InjectManager()
+  async createPersistedListingInquiry(
+    input: CreatePersistedListingInquiryInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<CreatePersistedListingInquiryResult> {
+    return await this.createPersistedListingInquiry_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async createPersistedListingInquiry_(
+    input: CreatePersistedListingInquiryInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<CreatePersistedListingInquiryResult> {
+    const manager = this.inquiryManager(sharedContext);
+    void manager;
+    const raw = input as unknown as Record<string, unknown>;
+    const listingId = String(raw["listingId"] ?? raw["listing_id"] ?? "");
+    const vendorId = String(raw["vendorId"] ?? raw["vendor_id"] ?? "");
+    const buyerName = String(raw["buyerName"] ?? raw["buyer_name"] ?? "");
+    const buyerContactChannel = String(
+      raw["buyerContactChannel"] ?? raw["buyer_contact_channel"] ?? "email",
+    );
+    const buyerContactValue = String(
+      raw["buyerContactValue"] ?? raw["buyer_contact_value"] ?? "",
+    );
+    const body = sanitizeInquiryMessageBody(
+      String(raw["message"] ?? raw["body"] ?? ""),
+    );
+    const now = new Date();
+    const rawToken = generateBuyerThreadToken();
+    const inquiry = (await this.createListingInquiries(
+      {
+        listing_id: listingId,
+        vendor_id: vendorId,
+        buyer_name: buyerName,
+        buyer_contact_channel: buyerContactChannel as
+          "email" | "phone" | "telegram" | "viber" | "whatsapp" | "messenger",
+        buyer_contact_value: buyerContactValue,
+        quote_variant_index: (raw["quoteVariantIndex"] ??
+          raw["quote_variant_index"] ??
+          null) as number | null,
+        quote_label: (raw["quoteLabel"] ?? raw["quote_label"] ?? null) as
+          string | null,
+        quote_price_uah: (raw["quotePriceUah"] ??
+          raw["quote_price_uah"] ??
+          null) as number | null,
+        buyer_token_hash: hashBuyerThreadToken(rawToken),
+        buyer_token_expires_at: new Date(
+          now.getTime() + INQUIRY_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+        ),
+        status: "new",
+        completed_at: null,
+        last_message_at: now,
+        vendor_last_read_at: null,
+        buyer_last_read_at: now,
+      },
+      sharedContext,
+    )) as unknown as Record<string, unknown>;
+    const firstMessage = (await this.createInquiryMessages(
+      {
+        inquiry_id: String(inquiry["id"]),
+        sender: "buyer",
+        body,
+      },
+      sharedContext,
+    )) as unknown as Record<string, unknown>;
+    await this.createAuditEvents(
+      {
+        actor_id: "public",
+        actor_type: "public_visitor",
+        action: "listing_inquiry.sent",
+        tenant_id: vendorId,
+        listing_id: listingId,
+        payload: {},
+      },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    return { inquiry, firstMessage, rawToken };
+  }
+
+  @InjectManager()
+  async listVendorInquiries(
+    input: ListVendorInquiriesInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>[]> {
+    const manager = this.inquiryManager(sharedContext);
+    const params: unknown[] = [input.vendorId];
+    let listingSql = "";
+    if (input.listingId) {
+      listingSql = ' AND inquiry."listing_id" = ?';
+      params.push(input.listingId);
+    }
+    let statusSql = "";
+    if (input.status) {
+      statusSql = ' AND inquiry."status" = ?';
+      params.push(input.status);
+    }
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT inquiry.*,
+              listing."title" AS "listing_title",
+              (
+                SELECT message."body" FROM "inquiry_message" AS message
+                WHERE message."inquiry_id" = inquiry."id"
+                  AND message."deleted_at" IS NULL
+                ORDER BY message."created_at" DESC
+                LIMIT 1
+              ) AS "latest_message_body",
+              (
+                SELECT COUNT(*)::int FROM "inquiry_message" AS message
+                WHERE message."inquiry_id" = inquiry."id"
+                  AND message."sender" = 'buyer'
+                  AND message."deleted_at" IS NULL
+                  AND (
+                    inquiry."vendor_last_read_at" IS NULL
+                    OR message."created_at" > inquiry."vendor_last_read_at"
+                  )
+              ) AS "unread_count"
+       FROM "listing_inquiry" AS inquiry
+       LEFT JOIN "catalog_listing" AS listing
+         ON listing."id" = inquiry."listing_id"
+       WHERE inquiry."vendor_id" = ?${listingSql}${statusSql}
+         AND inquiry."deleted_at" IS NULL
+       ORDER BY inquiry."last_message_at" DESC`,
+      params,
+    );
+    return rows.map((row) =>
+      toVendorInquirySummary(
+        row,
+        typeof row["listing_title"] === "string" ? row["listing_title"] : null,
+        typeof row["latest_message_body"] === "string"
+          ? row["latest_message_body"].slice(0, 120)
+          : typeof row["latest_message_preview"] === "string"
+            ? row["latest_message_preview"].slice(0, 120)
+            : null,
+        Number(row["unread_count"] ?? 0),
+      ),
+    );
+  }
+
+  @InjectManager()
+  async getVendorInquiryThread(
+    input: VendorInquiryThreadInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.getVendorInquiryThread_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async getVendorInquiryThread_(
+    input: VendorInquiryThreadInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const manager = this.inquiryManager(sharedContext);
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_inquiry"
+       WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE`,
+      [input.inquiryId, input.vendorId],
+    );
+    if (!row) throw inquiryNotFoundError();
+    const now = new Date();
+    await this.updateListingInquiries(
+      { id: String(row["id"]), vendor_last_read_at: now },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    const messages = await this.fetchInquiryMessages(manager, row["id"]);
+    const listingInfo = await this.fetchInquiryListingInfo(
+      manager,
+      row["listing_id"],
+    );
+    return toVendorInquiryThread(
+      { ...row, vendor_last_read_at: now },
+      listingInfo,
+      messages,
+    );
+  }
+
+  @InjectManager()
+  async postVendorInquiryMessage(
+    input: PostVendorInquiryMessageInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<PostInquiryMessageResult> {
+    return await this.postVendorInquiryMessage_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async postVendorInquiryMessage_(
+    input: PostVendorInquiryMessageInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<PostInquiryMessageResult> {
+    const manager = this.inquiryManager(sharedContext);
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_inquiry"
+       WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE`,
+      [input.inquiryId, input.vendorId],
+    );
+    if (!row) throw inquiryNotFoundError();
+    if (row["status"] === "archived") {
+      throw new InquiryChatError(409, "inquiry_closed", "Звернення закрито.");
+    }
+    const body = sanitizeInquiryMessageBody(input.body);
+    if (!body) {
+      throw new InquiryChatError(
+        422,
+        "invalid_message",
+        "Повідомлення не може бути порожнім.",
+      );
+    }
+    await this.assertInquiryMessageCaps(manager, String(row["id"]), "vendor");
+    const message = (await this.createInquiryMessages(
+      { inquiry_id: String(row["id"]), sender: "vendor", body },
+      sharedContext,
+    )) as unknown as Record<string, unknown>;
+    const now = new Date();
+    const status: InquiryStatus =
+      row["status"] === "new"
+        ? "in_progress"
+        : (row["status"] as InquiryStatus);
+    await this.updateListingInquiries(
+      {
+        id: String(row["id"]),
+        status,
+        last_message_at: now,
+        vendor_last_read_at: now,
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "inquiry.vendor_reply",
+        tenant_id: input.vendorId,
+        listing_id: (row["listing_id"] as string) ?? null,
+        payload: { inquiry_id: String(row["id"]), message_id: message["id"] },
+      },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    return {
+      message: serializeInquiryMessage(message),
+      inquiry: {
+        ...row,
+        status,
+        last_message_at: now,
+        vendor_last_read_at: now,
+      },
+      status,
+      thread_status: status,
+    };
+  }
+
+  @InjectManager()
+  async updateVendorInquiryStatus(
+    input: UpdateVendorInquiryStatusInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<UpdateVendorInquiryStatusResult> {
+    return await this.updateVendorInquiryStatus_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async updateVendorInquiryStatus_(
+    input: UpdateVendorInquiryStatusInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<UpdateVendorInquiryStatusResult> {
+    const manager = this.inquiryManager(sharedContext);
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_inquiry"
+       WHERE "id" = ? AND "vendor_id" = ? AND "deleted_at" IS NULL FOR UPDATE`,
+      [input.inquiryId, input.vendorId],
+    );
+    if (!row) throw inquiryNotFoundError();
+    const from = String(row["status"]) as InquiryStatus;
+    const to = input.status;
+    if (!canTransitionInquiryStatus(from, to)) {
+      throw new InquiryChatError(
+        409,
+        "invalid_status_transition",
+        "Неможливо змінити статус звернення.",
+      );
+    }
+    const listingInfo = await this.fetchInquiryListingInfo(
+      manager,
+      row["listing_id"],
+    );
+    if (from === to) {
+      const messages = await this.fetchInquiryMessages(manager, row["id"]);
+      return {
+        inquiry: this.vendorInquirySummaryFromMessages(
+          row,
+          listingInfo,
+          messages,
+        ),
+      };
+    }
+    const existingCompletedAt = row["completed_at"]
+      ? row["completed_at"] instanceof Date
+        ? row["completed_at"]
+        : new Date(String(row["completed_at"]))
+      : null;
+    const completedAt =
+      to === "completed"
+        ? (existingCompletedAt ?? new Date())
+        : existingCompletedAt;
+    await this.updateListingInquiries(
+      { id: String(row["id"]), status: to, completed_at: completedAt },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "vendor_member",
+        action: "inquiry.status_changed",
+        tenant_id: input.vendorId,
+        listing_id: (row["listing_id"] as string) ?? null,
+        payload: { inquiry_id: String(row["id"]), from, to },
+      },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    const messages = await this.fetchInquiryMessages(manager, row["id"]);
+    return {
+      inquiry: this.vendorInquirySummaryFromMessages(
+        { ...row, status: to, completed_at: completedAt },
+        listingInfo,
+        messages,
+      ),
+    };
+  }
+
+  @InjectManager()
+  async resolveBuyerInquiryByToken(
+    rawToken: string,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const manager = this.inquiryManager(sharedContext);
+    const row = await this.fetchInquiryByTokenHash(
+      manager,
+      hashBuyerThreadToken(rawToken),
+      false,
+    );
+    if (!row || this.isInquiryTokenExpired(row)) {
+      throw inquiryNotFoundError();
+    }
+    return row;
+  }
+
+  @InjectManager()
+  async getBuyerInquiryThread(
+    input: GetBuyerInquiryThreadInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.getBuyerInquiryThread_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async getBuyerInquiryThread_(
+    input: GetBuyerInquiryThreadInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const manager = this.inquiryManager(sharedContext);
+    const row = await this.fetchInquiryByTokenHash(
+      manager,
+      hashBuyerThreadToken(input.rawToken),
+      true,
+    );
+    if (!row || this.isInquiryTokenExpired(row)) {
+      throw inquiryNotFoundError();
+    }
+    const now = new Date();
+    await this.updateListingInquiries(
+      { id: String(row["id"]), buyer_last_read_at: now },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    const limit =
+      typeof input.limit === "number" && Number.isFinite(input.limit)
+        ? Math.max(1, Math.min(50, Math.trunc(input.limit)))
+        : null;
+    const messages = await this.fetchInquiryMessages(manager, row["id"], {
+      since: input.since ?? null,
+      limit,
+    });
+    const listingInfo = await this.fetchInquiryListingInfo(
+      manager,
+      row["listing_id"],
+    );
+    return toBuyerInquiryThread(
+      { ...row, buyer_last_read_at: now },
+      listingInfo,
+      messages,
+    );
+  }
+
+  @InjectManager()
+  async postBuyerInquiryMessage(
+    input: PostBuyerInquiryMessageInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<PostInquiryMessageResult> {
+    return await this.postBuyerInquiryMessage_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async postBuyerInquiryMessage_(
+    input: PostBuyerInquiryMessageInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<PostInquiryMessageResult> {
+    const manager = this.inquiryManager(sharedContext);
+    const row = await this.fetchInquiryByTokenHash(
+      manager,
+      hashBuyerThreadToken(input.rawToken),
+      true,
+    );
+    if (!row || this.isInquiryTokenExpired(row)) {
+      throw inquiryNotFoundError();
+    }
+    if (row["status"] === "archived") {
+      throw new InquiryChatError(409, "inquiry_closed", "Звернення закрито.");
+    }
+    const body = sanitizeInquiryMessageBody(input.body);
+    if (!body) {
+      throw new InquiryChatError(
+        422,
+        "invalid_message",
+        "Повідомлення не може бути порожнім.",
+      );
+    }
+    await this.assertInquiryMessageCaps(manager, String(row["id"]), "buyer");
+    const message = (await this.createInquiryMessages(
+      { inquiry_id: String(row["id"]), sender: "buyer", body },
+      sharedContext,
+    )) as unknown as Record<string, unknown>;
+    const now = new Date();
+    await this.updateListingInquiries(
+      {
+        id: String(row["id"]),
+        last_message_at: now,
+        buyer_last_read_at: now,
+      },
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: "public",
+        actor_type: "public_visitor",
+        action: "inquiry_message.sent",
+        tenant_id: (row["vendor_id"] as string) ?? null,
+        listing_id: (row["listing_id"] as string) ?? null,
+        payload: { inquiry_id: String(row["id"]), message_id: message["id"] },
+      },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    const status = String(row["status"]);
+    return {
+      message: serializeInquiryMessage(message),
+      inquiry: { ...row, last_message_at: now, buyer_last_read_at: now },
+      status,
+      thread_status: status,
     };
   }
 

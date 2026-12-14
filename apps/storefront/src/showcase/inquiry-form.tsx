@@ -134,6 +134,8 @@ export function InquiryForm({
     useState(false);
   const [refreshDidNotChange, setRefreshDidNotChange] = useState(false);
   const [isRefreshing, startRefresh] = useTransition();
+  const [threadUrl, setThreadUrl] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const fingerprint = JSON.stringify({
     priceUah,
     variants: variants.map((variant) => ({
@@ -264,6 +266,15 @@ export function InquiryForm({
         },
       );
       if (response.ok) {
+        const body: unknown = await response.json().catch(() => null);
+        const thread =
+          body &&
+          typeof body === "object" &&
+          "thread_url" in body &&
+          typeof (body as { thread_url?: unknown }).thread_url === "string"
+            ? (body as { thread_url: string }).thread_url
+            : null;
+        setThreadUrl(thread);
         setStatus("sent");
       } else if (response.status === 400) {
         setStatus("invalid");
@@ -313,6 +324,47 @@ export function InquiryForm({
           Якщо в профілі є інші опубліковані контакти, ви знайдете їх вище й
           можете скористатися ними.
         </p>
+        {threadUrl ? (
+          <div className="inquiry-thread-card">
+            <h3 className="inquiry-thread-card__title">Діалог із майстром</h3>
+            <p className="inquiry-thread-card__text">
+              Ви можете перейти до прямого діалогу або скопіювати посилання для
+              повернення пізніше.
+            </p>
+            {replyChannel !== "email" ? (
+              <p className="inquiry-thread-card__warning">
+                Збережіть це посилання, щоб не загубити діалог. Ми не надсилаємо
+                посилання у месенджери чи SMS — відкрити листування можна лише
+                за цим збереженим посиланням.
+              </p>
+            ) : null}
+            <div className="inquiry-thread-card__actions">
+              <a href={threadUrl} className="button button--primary button--sm">
+                Відкрити діалог із майстром
+              </a>
+              <button
+                type="button"
+                className="button button--secondary button--sm"
+                onClick={async () => {
+                  try {
+                    const fullUrl =
+                      typeof window !== "undefined"
+                        ? new URL(threadUrl, window.location.origin).toString()
+                        : threadUrl;
+                    await navigator.clipboard.writeText(fullUrl);
+                    setCopiedLink(true);
+                  } catch {
+                    setCopiedLink(true);
+                  }
+                }}
+              >
+                {copiedLink
+                  ? "Посилання скопійовано"
+                  : "Скопіювати посилання на діалог"}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { POST } from "../app/api/marketplace-assistant/route";
+import { POST } from "../app/showcase/api/assistant/route";
 import { ChatBotWidget } from "../src/components/chat-bot-widget";
 import { isPublicAiAssistantEnabled } from "../src/showcase/server";
 
@@ -30,7 +30,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const BASE = "http://localhost:3100";
-const ENDPOINT = `${BASE}/api/marketplace-assistant`;
+const ENDPOINT = `${BASE}/showcase/api/assistant`;
 
 function jsonResponse(
   body: unknown,

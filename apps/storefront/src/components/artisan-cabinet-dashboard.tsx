@@ -67,6 +67,7 @@ import {
   focusFirstInvalidField,
   VALIDATION_SUMMARY_MESSAGE,
 } from "@/lib/form-validation-scroll";
+import { ArtisanProfilePhoto } from "@/components/artisan-profile-photo";
 import { fitPhotoToLimit, tooLargeMessage } from "@/lib/photo-file";
 import {
   artisanListingSchema,
@@ -1594,6 +1595,14 @@ export function ArtisanCabinetDashboard() {
               </button>
             ) : null}
           </div>
+
+          <ArtisanProfilePhoto
+            displayName={profileData.profile.display_name}
+            photo={profileData.profile.photo ?? null}
+            limits={mediaUpload}
+            onProfileChange={setProfileData}
+            onSessionExpired={() => setViewState("unauthenticated")}
+          />
 
           {!isEditingProfile ? (
             <WorkshopContacts contacts={profileData.profile.public_contacts} />

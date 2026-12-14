@@ -17,7 +17,9 @@ import {
   LISTING_MEDIA_MAX_FILES,
   listingMediaErrors,
   toVendorListingMedia,
+  toVendorProfilePhoto,
   type VendorListingMedia,
+  type VendorProfilePhoto,
 } from "./listing-media.js";
 import { processListingImage } from "./listing-media-image.js";
 
@@ -106,21 +108,14 @@ async function removeStoredObject(
   }
 }
 
-/**
- * Single pipeline for manual uploads and generated previews: re-encode to
- * metadata-free WebP, run advisory `omni-moderation-latest` on those bytes,
- * store privately, then attach. Moderation is fail-open and never blocks.
- */
-export async function storeAndAttach(
+async function processModerateAndStoreImage(
   scope: Scope,
-  owner: { listingId: string; vendorId: string; actorId: string },
+  logSubject: string,
   upload: Buffer,
   options?: {
-    source?: "upload" | "generated";
-    generationModel?: string | null;
     moderateImage?: typeof moderateListingImage;
   },
-): Promise<VendorListingMedia> {
+) {
   const image = await processListingImage(upload);
   // `processListingImage` exposes the WebP bytes as `data` (some callers
   // describe the same field as `buffer`); accept either shape.
@@ -153,9 +148,57 @@ export async function storeAndAttach(
     });
     storageKey = stored.id;
   } catch (error) {
-    logStorageFailure(scope, "upload", owner.listingId, error);
+    logStorageFailure(scope, "upload", logSubject, error);
     throw listingMediaErrors.storageFailed();
   }
+
+  return { storageKey, image, moderation };
+}
+
+async function runBufferedUpload<T>(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  task: (upload: Buffer) => Promise<T>,
+): Promise<T> {
+  if (!req.is("multipart/form-data")) throw listingMediaErrors.notMultipart();
+  if (
+    Number(req.headers["content-length"] ?? 0) >
+    LISTING_MEDIA_MAX_BYTES + MULTIPART_OVERHEAD_BYTES
+  ) {
+    throw listingMediaErrors.tooLarge();
+  }
+  if (activeUploads >= MAX_CONCURRENT_UPLOADS) throw listingMediaErrors.busy();
+
+  activeUploads += 1;
+  try {
+    const upload = await readUploadedFile(req, res);
+    return await task(upload);
+  } finally {
+    activeUploads -= 1;
+  }
+}
+
+/**
+ * Single pipeline for manual uploads and generated previews: re-encode to
+ * metadata-free WebP, run advisory `omni-moderation-latest` on those bytes,
+ * store privately, then attach. Moderation is fail-open and never blocks.
+ */
+export async function storeAndAttach(
+  scope: Scope,
+  owner: { listingId: string; vendorId: string; actorId: string },
+  upload: Buffer,
+  options?: {
+    source?: "upload" | "generated";
+    generationModel?: string | null;
+    moderateImage?: typeof moderateListingImage;
+  },
+): Promise<VendorListingMedia> {
+  const { storageKey, image, moderation } = await processModerateAndStoreImage(
+    scope,
+    owner.listingId,
+    upload,
+    { moderateImage: options?.moderateImage },
+  );
 
   try {
     const media = await resolveMarketplaceService(scope).attachListingMedia({
@@ -203,25 +246,79 @@ export async function uploadListingMedia(
   if (existing.length >= LISTING_MEDIA_MAX_FILES) {
     throw listingMediaErrors.limitReached();
   }
-  if (!req.is("multipart/form-data")) throw listingMediaErrors.notMultipart();
-  if (
-    Number(req.headers["content-length"] ?? 0) >
-    LISTING_MEDIA_MAX_BYTES + MULTIPART_OVERHEAD_BYTES
-  ) {
-    throw listingMediaErrors.tooLarge();
-  }
-  if (activeUploads >= MAX_CONCURRENT_UPLOADS) throw listingMediaErrors.busy();
-
-  activeUploads += 1;
-  try {
-    const upload = await readUploadedFile(req, res);
-    return await storeAndAttach(
+  return await runBufferedUpload(req, res, (upload) =>
+    storeAndAttach(
       req.scope,
       { listingId: listing.id, vendorId: membership.vendor_id, actorId },
       upload,
-    );
-  } finally {
-    activeUploads -= 1;
+    ),
+  );
+}
+
+/**
+ * Uploads or replaces the workshop profile photo on R2. Previous stored object
+ * is deleted best-effort after the profile row commits.
+ */
+export async function uploadVendorProfilePhoto(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  membership: VendorMembership,
+  actorId: string,
+  options?: { moderateImage?: typeof moderateListingImage },
+): Promise<VendorProfilePhoto | null> {
+  assertMediaStorageAvailable();
+  return await runBufferedUpload(req, res, async (upload) => {
+    const vendorId = membership.vendor_id;
+    const { storageKey, image, moderation } =
+      await processModerateAndStoreImage(
+        req.scope,
+        `profile:${vendorId}`,
+        upload,
+        options,
+      );
+
+    try {
+      const result = await resolveMarketplaceService(
+        req.scope,
+      ).setVendorProfilePhoto({
+        vendorId,
+        actorId,
+        photoId: crypto.randomUUID(),
+        storageKey,
+        mimeType: image.mimeType,
+        width: image.width,
+        height: image.height,
+        sizeBytes: image.sizeBytes,
+        moderationStatus: moderation.status,
+        moderationAdvisory: moderation.advisoryMessage,
+      });
+      if (result.previousStorageKey) {
+        await removeStoredObject(
+          req.scope,
+          `profile:${vendorId}`,
+          result.previousStorageKey,
+        );
+      }
+      return toVendorProfilePhoto(result.profile);
+    } catch (error) {
+      await removeStoredObject(req.scope, `profile:${vendorId}`, storageKey);
+      throw error;
+    }
+  });
+}
+
+/** Clears the workshop profile photo first; removes R2 object best-effort. */
+export async function deleteVendorProfilePhoto(
+  scope: Scope,
+  membership: VendorMembership,
+  actorId: string,
+): Promise<void> {
+  const vendorId = membership.vendor_id;
+  const { previousStorageKey } = await resolveMarketplaceService(
+    scope,
+  ).clearVendorProfilePhoto({ vendorId, actorId });
+  if (previousStorageKey) {
+    await removeStoredObject(scope, `profile:${vendorId}`, previousStorageKey);
   }
 }
 
@@ -243,6 +340,34 @@ export async function deleteListingMedia(
   });
   if (storageKey) await removeStoredObject(req.scope, listingId, storageKey);
   return mediaId;
+}
+
+export async function sendStoredImageContent(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  params: { storageKey: string; mimeType: string; logSubject: string },
+): Promise<void> {
+  assertMediaStorageAvailable();
+
+  let content: Buffer;
+  try {
+    content = await resolveFileService(req.scope).getAsBuffer(
+      params.storageKey,
+    );
+  } catch (error) {
+    logStorageFailure(req.scope, "read", params.logSubject, error);
+    throw listingMediaErrors.storageFailed();
+  }
+
+  res
+    .status(200)
+    .set({
+      "Content-Type": params.mimeType,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, max-age=3600",
+      "Content-Disposition": "inline",
+    })
+    .send(content);
 }
 
 /**
@@ -267,25 +392,9 @@ export async function sendListingMediaContent(
       });
   const media = scope.media ?? foundMedia;
   if (!media) throw listingMediaErrors.mediaNotFound();
-  assertMediaStorageAvailable();
-
-  let content: Buffer;
-  try {
-    content = await resolveFileService(req.scope).getAsBuffer(
-      media["storage_key"] as string,
-    );
-  } catch (error) {
-    logStorageFailure(req.scope, "read", listingId, error);
-    throw listingMediaErrors.storageFailed();
-  }
-
-  res
-    .status(200)
-    .set({
-      "Content-Type": media["mime_type"] as string,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, max-age=3600",
-      "Content-Disposition": "inline",
-    })
-    .send(content);
+  await sendStoredImageContent(req, res, {
+    storageKey: media["storage_key"] as string,
+    mimeType: media["mime_type"] as string,
+    logSubject: listingId,
+  });
 }

@@ -17,6 +17,7 @@ export type VendorMetricsV1 = {
     summary_missing: boolean;
     location_missing: boolean;
     public_contacts_missing: boolean;
+    profile_photo_missing: boolean;
   };
   listings: {
     total: number;
@@ -326,6 +327,7 @@ export async function buildVendorMetricsSnapshot(
       summary_missing: isBlank(profile?.["summary"]),
       location_missing: isBlank(profile?.["location"]),
       public_contacts_missing: contactsMissing(profile?.["public_contacts"]),
+      profile_photo_missing: isBlank(profile?.["photo_id"]),
     },
     listings: {
       total: (listings ?? []).length,
@@ -400,6 +402,30 @@ export const VENDOR_INSIGHTS_OUTPUT_SCHEMA = {
   required: ["summary", "cards"],
 } as const;
 
+export const PROFILE_PHOTO_TRUST_CARD: VendorInsightCard = {
+  title: "Додайте реальне фото майстра в профіль",
+  why: "У профілі ще немає вашого фото (profile.profile_photo_missing). Без фото самого майстра рівень довіри покупців до майстра та його пропозицій нижчий.",
+  action:
+    "Завантажте реальне фото профілю в розділі «Профіль майстерні» — воно показуватиметься на сторінці «Майстри».",
+  priority: "high",
+  metric_label: "profile.profile_photo_missing",
+};
+
+export function ensureProfilePhotoWarningCard(
+  advice: VendorInsightAdvice,
+  metrics: VendorMetricsV1,
+): VendorInsightAdvice {
+  if (!metrics.profile.profile_photo_missing) return advice;
+  const alreadyHasWarning = advice.cards.some(
+    (card) => card.metric_label === "profile.profile_photo_missing",
+  );
+  if (alreadyHasWarning) return advice;
+  return {
+    ...advice,
+    cards: [PROFILE_PHOTO_TRUST_CARD, ...advice.cards].slice(0, 5),
+  };
+}
+
 export function buildVendorInsightsPrompt(metrics: VendorMetricsV1): string {
   const hasInsufficientPrice = metrics.price_position.some(
     (entry) => entry.insufficient_data,
@@ -407,11 +433,14 @@ export function buildVendorInsightsPrompt(metrics: VendorMetricsV1): string {
   const insufficientNote = hasInsufficientPrice
     ? " Деякі категорії мають insufficient_data: для них чесно скажи, що даних ринку замало, і не роби висновків про цінову позицію."
     : "";
+  const profilePhotoRule = metrics.profile.profile_photo_missing
+    ? ' Оскільки profile.profile_photo_missing є true, ОБОВ’ЯЗКОВО додай окрему картку з priority="high" і metric_label="profile.profile_photo_missing": попередь майстра, що не варто залишати профіль без фото самого майстра, оскільки це напряму впливає на рівень довіри до майстра та до його пропозицій з боку користувачів, і порадь завантажити реальне фото в профілі кабінету.'
+    : "";
   return `Ти — аналітик кабінету майстра українського маркетплейсу ЛАЙФ. За переданими реальними агрегованими показниками (metrics) підготуй короткі практичні поради для власника кабінету українською мовою.
 
-Кожна картка ОБОВ'ЯЗКОВО посилається на реальний показник із metrics у полі why і називає цей показник у полі metric_label (наприклад: listings.approved_without_media, inquiries_30d.unread_threads, reviews.review_count, price_position.ratio_1dp). Не вигадуй цифр, яких немає в metrics.
+Кожна картка ОБОВ'ЯЗКОВО посилається на реальний показник із metrics у полі why і називає цей показник у полі metric_label (наприклад: profile.profile_photo_missing, listings.approved_without_media, inquiries_30d.unread_threads, reviews.review_count, price_position.ratio_1dp). Не вигадуй цифр, яких немає в metrics.
 
-Якщо insufficient_data є правдивим для категорії, або review_count === 0, або inquiries_30d.new_threads === 0, чесно скажи про це у відповідних картках і НЕ стверджуй ринкові тренди, назви конкурентів чи вигадані числа.${insufficientNote} Поле audit_30d описуй як «зафіксовані дії» — це лише дії, які система зафіксувала в журналі; редагування чернеток у цей журнал не потрапляє, тож не припускай повну активність автора за audit_30d.
+Якщо insufficient_data є правдивим для категорії, або review_count === 0, або inquiries_30d.new_threads === 0, чесно скажи про це у відповідних картках і НЕ стверджуй ринкові тренди, назви конкурентів чи вигадані числа.${insufficientNote}${profilePhotoRule} Поле audit_30d описуй як «зафіксовані дії» — це лише дії, які система зафіксувала в журналі; редагування чернеток у цей журнал не потрапляє, тож не припускай повну активність автора за audit_30d.
 
 summary: 10–320 символів, стислий висновок лише на основі metrics. cards: від 3 до 5 карток; title до 80 символів, why до 240 символів, action до 240 символів, metric_label до 80 символів; priority — лише high, medium або low.
 

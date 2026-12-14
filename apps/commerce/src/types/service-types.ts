@@ -514,6 +514,28 @@ export type MarketplaceServiceType = {
       public_contacts?: import("@life/types").PublicContacts;
     },
   ) => Promise<Record<string, unknown>>;
+  setVendorProfilePhoto: (input: {
+    vendorId: string;
+    actorId: string;
+    photoId: string;
+    storageKey: string;
+    mimeType: string;
+    width: number;
+    height: number;
+    sizeBytes: number;
+    moderationStatus: string;
+    moderationAdvisory: string | null;
+  }) => Promise<{
+    previousStorageKey: string | null;
+    profile: Record<string, unknown>;
+  }>;
+  clearVendorProfilePhoto: (input: {
+    vendorId: string;
+    actorId: string;
+  }) => Promise<{
+    previousStorageKey: string | null;
+    profile: Record<string, unknown>;
+  }>;
   listVendorMembers: (
     query: Record<string, unknown>,
   ) => Promise<Record<string, unknown>[]>;

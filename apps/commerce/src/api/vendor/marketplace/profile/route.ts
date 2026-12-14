@@ -4,6 +4,10 @@ import { z } from "zod";
 import { isPublicContacts, type PublicContacts } from "@life/types";
 import { MARKETPLACE_MODULE } from "../../../../modules/marketplace/constants";
 import { resolveVendorMembershipFromAuthContext } from "../../../../modules/marketplace/authorization";
+import {
+  getMediaUploadInfo,
+  toVendorProfilePhoto,
+} from "../../../../modules/marketplace/listing-media";
 import type {
   AuthenticatedReq,
   MarketplaceServiceType,
@@ -26,7 +30,7 @@ export const VendorProfileUpdateInput = z
     message: "Надайте хоча б одне поле профілю для оновлення.",
   });
 
-async function getVendorProfilePayload(
+export async function getVendorProfilePayload(
   service: MarketplaceServiceType,
   vendorId: string,
   membership: Record<string, unknown>,
@@ -51,6 +55,7 @@ async function getVendorProfilePayload(
       display_name: profile.display_name,
       summary: profile.summary,
       location: profile.location,
+      photo: toVendorProfilePhoto(profile),
       ...(isPublicContacts(profile.public_contacts)
         ? { public_contacts: profile.public_contacts }
         : {}),
@@ -60,6 +65,7 @@ async function getVendorProfilePayload(
       role: membership.role,
       active: membership.active,
     },
+    media_upload: getMediaUploadInfo(),
   };
 }
 

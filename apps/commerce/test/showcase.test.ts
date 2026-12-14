@@ -120,6 +120,7 @@ describe("listShowcaseListings", () => {
       name: "Глина",
       summary: "Про нас",
       location: "Львів",
+      photo: null,
     });
     expect(JSON.stringify(found?.listing)).not.toMatch(
       /vnd_1|secret-key|внутрішнє|latest_decision/,

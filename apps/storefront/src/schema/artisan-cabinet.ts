@@ -491,3 +491,70 @@ export const artisanListingExtrasSchema = z.object({
   media: z.array(artisanListingMediaSchema).catch([]),
   latest_decision: artisanListingDecisionSchema.nullable().catch(null),
 });
+
+export const artisanInsightPrioritySchema = z.enum(["high", "medium", "low"]);
+
+export const artisanInsightCardSchema = z.object({
+  title: z.string(),
+  why: z.string(),
+  action: z.string(),
+  priority: artisanInsightPrioritySchema.catch("medium"),
+  metric_label: z.string(),
+});
+
+export const artisanInsightAdviceSchema = z.object({
+  summary: z.string(),
+  cards: z.array(artisanInsightCardSchema).catch([]),
+});
+
+export const artisanInsightRunSchema = z.object({
+  id: z.string(),
+  day_utc: z.string(),
+  advice: artisanInsightAdviceSchema,
+  updated_at: z.string(),
+});
+
+export const artisanInsightMetricsSchema = z
+  .object({
+    window_days: z.number().int().catch(30),
+    profile: z.object({
+      summary_missing: z.boolean().catch(false),
+      location_missing: z.boolean().catch(false),
+      public_contacts_missing: z.boolean().catch(false),
+    }),
+    listings: z
+      .object({
+        total: z.number().int().catch(0),
+        approved_public: z.number().int().catch(0),
+        approved_without_media: z.number().int().catch(0),
+      })
+      .passthrough(),
+    inquiries_30d: z
+      .object({
+        new_threads: z.number().int().catch(0),
+        unread_threads: z.number().int().catch(0),
+        completed_threads: z.number().int().catch(0),
+      })
+      .passthrough(),
+    reviews: z.object({
+      average_rating: z.number().nullable().catch(null),
+      review_count: z.number().int().catch(0),
+    }),
+  })
+  .passthrough();
+
+export const artisanAiInsightsResponseSchema = z.object({
+  run: artisanInsightRunSchema.nullable().catch(null),
+  stale: z.boolean().catch(false),
+  has_updates_since_run: z.boolean().optional().catch(false),
+  metrics: artisanInsightMetricsSchema,
+  generations_used: z.number().int().min(0).catch(0),
+  generations_limit: z.number().int().positive().catch(6),
+  generations_left: z.number().int().min(0).catch(0),
+});
+
+export type ArtisanInsightCard = z.infer<typeof artisanInsightCardSchema>;
+export type ArtisanInsightRun = z.infer<typeof artisanInsightRunSchema>;
+export type ArtisanAiInsightsResponse = z.infer<
+  typeof artisanAiInsightsResponseSchema
+>;

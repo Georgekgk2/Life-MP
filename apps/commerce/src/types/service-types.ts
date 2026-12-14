@@ -274,6 +274,50 @@ export type RatingSummaryValue = {
   breakdown: { 1: number; 2: number; 3: number; 4: number; 5: number };
 };
 
+export type VendorInsightAggregates = {
+  inquiries_30d: {
+    new_threads: number;
+    buyer_messages: number;
+    vendor_messages: number;
+    unread_threads: number;
+    unread_buyer_messages: number;
+    completed_threads: number;
+  };
+  audit_30d: {
+    media_added: number;
+    media_removed: number;
+    submitted: number;
+    edited_from_approved: number;
+    archived_or_withdrawn: number;
+    restored: number;
+  };
+};
+
+export type VendorAiInsightRun = {
+  id: string;
+  vendor_id: string;
+  day_utc: string;
+  metrics: unknown;
+  fingerprint: string | null;
+  advice: unknown;
+  model: string | null;
+  generation_count: number;
+  created_at?: string | Date | null;
+  updated_at?: string | Date | null;
+};
+
+export type ReserveVendorAiInsightGenerationResult =
+  | {
+      ok: true;
+      dayUtc: string;
+      generationCount: number;
+      remainingToday: number;
+    }
+  | {
+      ok: false;
+      dayUtc: string;
+    };
+
 export type MarketplaceServiceType = {
   attachListingMedia: (
     input: ListingMediaAttachInput,
@@ -338,6 +382,28 @@ export type MarketplaceServiceType = {
   getApprovedRatingSummaryByVendorId: (
     vendorId: string,
   ) => Promise<RatingSummaryValue | null>;
+  getVendorInsightAggregates: (
+    vendorId: string,
+    sinceIso: string,
+  ) => Promise<VendorInsightAggregates>;
+  getVendorAiInsightRun: (
+    vendorId: string,
+    dayUtc?: string,
+  ) => Promise<VendorAiInsightRun | null>;
+  reserveVendorAiInsightGeneration: (
+    vendorId: string,
+    maxPerDay?: number,
+  ) => Promise<ReserveVendorAiInsightGenerationResult>;
+  saveVendorAiInsightRun: (
+    vendorId: string,
+    dayUtc: string,
+    data: {
+      metrics: unknown;
+      fingerprint: string;
+      advice: unknown;
+      model?: string | null;
+    },
+  ) => Promise<VendorAiInsightRun>;
   listAdminServiceReviews: (
     input?: ListAdminServiceReviewsInput,
   ) => Promise<Record<string, unknown>[]>;

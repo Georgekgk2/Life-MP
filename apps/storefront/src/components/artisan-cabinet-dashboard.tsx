@@ -25,6 +25,7 @@ import {
   ArtisanAiAssistant,
   jumpToArtisanAssistant,
 } from "@/components/artisan-ai-assistant";
+import { ArtisanAiWidget } from "@/components/artisan-ai-widget";
 import {
   ARTISAN_AI_DRAFT_CONSENT,
   ARTISAN_AI_DRAFT_PRIVACY,
@@ -1358,6 +1359,28 @@ export function ArtisanCabinetDashboard() {
   const vendorStatusLabel =
     artisanVendorStatusLabels[profileData.vendor.status] ??
     profileData.vendor.status;
+
+  let latestListingUpdatedAt = "";
+  let latestListingTimestamp = -Infinity;
+  for (const listing of listings) {
+    const updatedAt = listing.updated_at ?? "";
+    const timestamp = Date.parse(updatedAt);
+    if (updatedAt && timestamp > latestListingTimestamp) {
+      latestListingUpdatedAt = updatedAt;
+      latestListingTimestamp = timestamp;
+    }
+  }
+  const totalListingPhotos = listings.reduce(
+    (total, listing) => total + (listing.media?.length ?? 0),
+    0,
+  );
+  const artisanAiRefreshKey = [
+    listings.length,
+    latestListingUpdatedAt,
+    totalListingPhotos,
+    profileData.profile.summary ?? "",
+    profileData.profile.location ?? "",
+  ].join("|");
 
   return (
     <section className="page-section page-section--spacious">
@@ -3126,6 +3149,14 @@ export function ArtisanCabinetDashboard() {
               </div>
             </form>
           </section>
+        ) : null}
+
+        {!aiAssistanceHidden && aiAssistantEnabled ? (
+          <ArtisanAiWidget
+            refreshKey={artisanAiRefreshKey}
+            profileDescription={profileData.profile.summary ?? ""}
+            onSessionExpired={() => setViewState("unauthenticated")}
+          />
         ) : null}
       </div>
     </section>

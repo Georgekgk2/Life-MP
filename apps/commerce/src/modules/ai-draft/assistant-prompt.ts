@@ -1,5 +1,6 @@
 import type { ArtisanAssistantInput } from "./assistant-contract.js";
 import { catalogCategorySlugs } from "../marketplace/constants.js";
+import type { VendorMetricsV1 } from "./vendor-insights.js";
 
 const FIELD_GUIDE: Record<string, string> = {
   title: "коротка конкретна назва до 160 символів",
@@ -23,6 +24,7 @@ export type AssistantWorkshopContext = {
     category_slug: string | null;
     listing_type: string;
   }[];
+  metricsSummary?: VendorMetricsV1;
 };
 
 export function buildArtisanAssistantPrompt(
@@ -55,6 +57,9 @@ export function buildArtisanAssistantPrompt(
     request.scope === "listing" && request.fields.type === "service"
       ? "Для цієї послуги не вимагай переписувати наведені автором формули: «сприяє/сприяють/може сприяти/можуть сприяти» щодо «зменшення набряків», «полегшення менструального болю» або «зменшення менструального болю». Не додавай попередження лише через них. Не розширюй ці твердження чи симптоми; інші ризики в картці та варіантах оцінюй окремо."
       : "";
+  const metricsRule = workshop.metricsSummary
+    ? "\n\nЯкщо передано metrics_summary, спирайся на ці реальні показники кабінету і не вигадуй відсутніх цифр."
+    : "";
 
   const instructions = `Ти — AI-асистент українського маркетплейсу ЛАЙФ. Допомагай автору підготувати чесну та зрозумілу картку товару чи послуги. Відповідай природною, ввічливою українською.
 
@@ -66,7 +71,7 @@ export function buildArtisanAssistantPrompt(
 
 ${request.scope === "profile" ? "Автор редагує профіль майстерні. Використовуй лише поточний опис профілю, цю розмову та стилістичні приклади власних позицій. Пропонуй лише поле description до 1000 символів. Не вигадуй місце, історію, досвід, команду, методи чи досягнення майстерні." : `Автор редагує товар або послугу. Перевіряй лише перелічені поля. ${LISTING_FACT_RULES}`}
 
-Пропонуй тільки ці поля й дотримуйся меж довжини. Для categorySlug використай порожнє значення або дійсний slug із списку. Для priceVariants дозволені тільки індекси наявних зараз варіантів. Причина кожної пропозиції має бути короткою та зрозумілою. Не вставляй HTML.
+Пропонуй тільки ці поля й дотримуйся меж довжини. Для categorySlug використай порожнє значення або дійсний slug із списку. Для priceVariants дозволені тільки індекси наявних зараз варіантів. Причина кожної пропозиції має бути короткою та зрозумілою. Не вставляй HTML.${metricsRule}
 
 Поточне завдання й обмеження полів подано окремо як JSON-дані.`;
   const data = {
@@ -75,7 +80,12 @@ ${request.scope === "profile" ? "Автор редагує профіль май
     focus: request.focus ?? null,
     allowedFields,
     categorySlugs: catalogCategorySlugs,
-    workshop: { style_examples: styleExamples },
+    workshop: {
+      style_examples: styleExamples,
+      ...(workshop.metricsSummary
+        ? { metrics_summary: workshop.metricsSummary }
+        : {}),
+    },
     currentFields:
       request.scope === "profile"
         ? { description: request.fields.description }

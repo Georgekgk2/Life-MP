@@ -46,6 +46,15 @@ describe("PrivacyPage (/privacy)", () => {
     expect(markup).toContain("2026-12-14-v2");
   });
 
+  it("discloses consolidated cabinet metrics for artisan AI insights in the OpenAI and OpenRouter rows", () => {
+    const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
+    const phrase =
+      "зведені показники кабінету для порад майстру (за згодою, без контактів покупців)";
+
+    // OpenAI, OpenRouter, and Google Gemini rows all mention the insights metrics.
+    expect(markup.split(phrase)).toHaveLength(4);
+  });
+
   it("renders detailed data collection categories for artisans, buyers, and technical data", () => {
     const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
 

@@ -181,7 +181,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-bd21cfd)** | Прибирання фото й товару видаленої позиції та причини автоматичного прапорця для модератора, PR #216, run 49144758999; без міграції чи зміни ключів | **Merged; promotion pending** |
 | **Scoped Demo Update (DEMO-UPDATE-4634787)** | Журнал прибирання видаленої позиції, шапка планшета, прапорці модерації по позиції (#220), Dependabot overrides (#221), асистент майстра (#222), run 49160989810; одна адитивна міграція індексу `Migration20261213200000` | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-8c2e606)** | Чесні застереження «Це мило не лікує…», PR #224, run 49181230105; без міграції чи зміни ключів | **Promoted and verified 14.12.2026** |
-| **Scoped Demo Update (DEMO-UPDATE-3355e20)** | Адмінка React 19 (#225), Workers AI FLUX пул на 4 акаунти Cloudflare та дорадча `omni-moderation-latest` (#227), квота вендора 30/день (#228), run 49237570507; одна адитивна міграція `Migration20261214100000`, попередньо встановлений `.env.cloudflare` (4 акаунти, ліміти 200/30) | **Merged; promotion pending** |
+| **Scoped Demo Update (DEMO-UPDATE-3355e20)** | Адмінка React 19 (#225), Workers AI FLUX пул на 4 акаунти Cloudflare та дорадча `omni-moderation-latest` (#227), квота вендора 30/день (#228), run 49237570507; одна адитивна міграція `Migration20261214100000`, попередньо встановлений `.env.cloudflare` (4 акаунти, ліміти 200/30) | **Promoted and verified 14.12.2026** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

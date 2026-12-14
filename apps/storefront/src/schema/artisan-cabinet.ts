@@ -435,6 +435,12 @@ export const artisanListingMediaSchema = z.object({
   position: z.number().catch(0),
   width: z.number().positive().nullable().catch(null),
   height: z.number().positive().nullable().catch(null),
+  source: z.enum(["upload", "generated"]).optional().catch(undefined),
+  moderation_status: z
+    .enum(["ok", "flagged", "hard", "unavailable"])
+    .optional()
+    .catch(undefined),
+  moderation_advisory: z.string().nullable().optional().catch(null),
 });
 
 export type ArtisanListingMedia = z.infer<typeof artisanListingMediaSchema>;
@@ -458,9 +464,22 @@ export const artisanMediaUploadSchema = z.object({
     .array(z.string())
     .nonempty()
     .catch(["image/jpeg", "image/png", "image/webp"]),
+  image_generation_enabled: z.boolean().optional().catch(false),
 });
 
 export type ArtisanMediaUpload = z.infer<typeof artisanMediaUploadSchema>;
+
+export const artisanGeneratedImagePreviewSchema = z.object({
+  preview_data_url: z.string().min(1),
+  preview_token: z.string().min(1),
+  expires_at: z.string().min(1),
+  model: z.string().min(1),
+  remaining_vendor_daily: z.number().int().min(0),
+});
+
+export type ArtisanGeneratedImagePreview = z.infer<
+  typeof artisanGeneratedImagePreviewSchema
+>;
 
 /**
  * Photo and moderation fields are newer than the listing itself. A backend

@@ -10,10 +10,13 @@ import {
 
 import {
   ArtisanApiError,
+  attachGeneratedListingPhoto,
   deleteListingPhoto,
+  generateListingPhoto,
   getListingPhotoUrl,
   uploadListingPhoto,
   type ArtisanApiErrorCode,
+  type ArtisanGeneratedImagePreview,
   type VendorListing,
 } from "@/lib/artisan-api";
 import {
@@ -26,6 +29,10 @@ import type {
   ArtisanListingMedia,
   ArtisanMediaUpload,
 } from "@/schema/artisan-cabinet";
+import {
+  ARTISAN_AI_IMAGE_GEN_CONSENT,
+  ARTISAN_AI_IMAGE_GEN_PRIVACY,
+} from "./artisan-ai-disclosure";
 
 type UploadItem = {
   key: string;
@@ -111,12 +118,21 @@ export function ArtisanListingPhotos({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  const [aiConsent, setAiConsent] = useState(false);
+  const [aiNote, setAiNote] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiAttaching, setAiAttaching] = useState(false);
+  const [aiPreview, setAiPreview] =
+    useState<ArtisanGeneratedImagePreview | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const pendingRef = useRef<UploadItem[]>([]);
   const isRunningRef = useRef(false);
+  const isAiBusyRef = useRef(false);
   const uploadCounterRef = useRef(0);
 
   const photos = listing.media;
@@ -126,6 +142,14 @@ export function ArtisanListingPhotos({
     limits.max_files - photos.length - activeUploads.length,
   );
   const isFull = photos.length >= limits.max_files;
+  const canGenerateAiPhoto =
+    editable && Boolean(limits.image_generation_enabled) && !isFull;
+
+  function updateBusy(uploadBusy: boolean, aiBusy: boolean) {
+    isRunningRef.current = uploadBusy;
+    isAiBusyRef.current = aiBusy;
+    onBusyChange(listing.id, uploadBusy || aiBusy);
+  }
 
   useEffect(() => {
     if (open && justCreated) headingRef.current?.focus();
@@ -194,8 +218,7 @@ export function ArtisanListingPhotos({
   /** Sends photos one by one: gentler on mobile networks and rate limits. */
   async function runQueue() {
     if (isRunningRef.current) return;
-    isRunningRef.current = true;
-    onBusyChange(listing.id, true);
+    updateBusy(true, isAiBusyRef.current);
 
     let next = pendingRef.current.shift();
     while (next) {
@@ -203,8 +226,79 @@ export function ArtisanListingPhotos({
       next = pendingRef.current.shift();
     }
 
-    isRunningRef.current = false;
-    onBusyChange(listing.id, false);
+    updateBusy(false, isAiBusyRef.current);
+  }
+
+  async function handleGeneratePhoto() {
+    if (!canGenerateAiPhoto || !aiConsent || aiGenerating || aiAttaching)
+      return;
+
+    try {
+      setAiError(null);
+      setAiGenerating(true);
+      updateBusy(isRunningRef.current, true);
+
+      const trimmedNote = aiNote.trim();
+      const result = await generateListingPhoto(listing.id, {
+        consent: true,
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+
+      setAiPreview(result);
+      setAnnouncement(
+        "Згенеровано варіант фото. Перегляньте та додайте його до позиції.",
+      );
+    } catch (caught) {
+      if (caught instanceof ArtisanApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setAiError(
+        caught instanceof ArtisanApiError
+          ? caught.message
+          : "Не вдалося згенерувати фото. Спробуйте ще раз.",
+      );
+    } finally {
+      setAiGenerating(false);
+      updateBusy(isRunningRef.current, aiAttaching);
+    }
+  }
+
+  async function handleAttachPhoto() {
+    if (!aiPreview || aiAttaching || aiGenerating) return;
+
+    try {
+      setAiError(null);
+      setAiAttaching(true);
+      updateBusy(isRunningRef.current, true);
+
+      const media = await attachGeneratedListingPhoto(listing.id, {
+        preview_data_url: aiPreview.preview_data_url,
+        preview_token: aiPreview.preview_token,
+      });
+
+      onPhotoAdded(listing.id, media);
+      setAiPreview(null);
+      setAnnouncement("Фото додано до позиції.");
+    } catch (caught) {
+      if (caught instanceof ArtisanApiError && caught.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setAiError(
+        caught instanceof ArtisanApiError
+          ? caught.message
+          : "Не вдалося додати згенероване фото. Спробуйте ще раз.",
+      );
+    } finally {
+      setAiAttaching(false);
+      updateBusy(isRunningRef.current, aiGenerating);
+    }
+  }
+
+  function handleCancelPreview() {
+    setAiPreview(null);
+    setAiError(null);
   }
 
   function enqueue(files: File[]) {
@@ -344,47 +438,69 @@ export function ArtisanListingPhotos({
 
       {photos.length > 0 ? (
         <ul className="artisan-photos__grid" aria-label="Додані фото">
-          {photos.map((photo, index) => (
-            <li
-              key={photo.id}
-              className="artisan-photos__tile"
-              data-confirming={photo.id === confirmingId || undefined}
-            >
-              <ListingPhoto
-                listingId={listing.id}
-                photo={photo}
-                alt={`Фото ${index + 1}: ${listing.title}`}
-              />
-              {index === 0 ? (
-                <span className="artisan-photos__cover">Обкладинка</span>
-              ) : null}
-              {editable ? (
-                <button
-                  type="button"
-                  className="artisan-photos__delete"
-                  aria-label={`Видалити фото ${index + 1}`}
-                  disabled={deletingId !== null}
-                  onClick={(event) => {
-                    deleteTriggerRef.current = event.currentTarget;
-                    setConfirmingId(photo.id);
-                  }}
-                >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    width="20"
-                    height="20"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  >
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
-                </button>
-              ) : null}
-            </li>
-          ))}
+          {photos.map((photo, index) => {
+            const hasAdvisory =
+              photo.moderation_status === "flagged" ||
+              photo.moderation_status === "hard" ||
+              Boolean(photo.moderation_advisory);
+
+            return (
+              <li
+                key={photo.id}
+                className="artisan-photos__tile"
+                data-confirming={photo.id === confirmingId || undefined}
+                data-advisory={hasAdvisory || undefined}
+              >
+                <div className="artisan-photos__tile-media">
+                  <ListingPhoto
+                    listingId={listing.id}
+                    photo={photo}
+                    alt={`Фото ${index + 1}: ${listing.title}`}
+                  />
+                  {index === 0 ? (
+                    <span className="artisan-photos__cover">Обкладинка</span>
+                  ) : null}
+                  {editable ? (
+                    <button
+                      type="button"
+                      className="artisan-photos__delete"
+                      aria-label={`Видалити фото ${index + 1}`}
+                      disabled={deletingId !== null}
+                      onClick={(event) => {
+                        deleteTriggerRef.current = event.currentTarget;
+                        setConfirmingId(photo.id);
+                      }}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        width="20"
+                        height="20"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      >
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </svg>
+                    </button>
+                  ) : null}
+                </div>
+                {hasAdvisory ? (
+                  <div className="artisan-photos__advisory">
+                    <span className="artisan-photos__advisory-pill">
+                      Порада модерації
+                    </span>
+                    {photo.moderation_advisory ? (
+                      <p className="artisan-photos__advisory-text">
+                        {photo.moderation_advisory}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
 
@@ -504,6 +620,149 @@ export function ArtisanListingPhotos({
             aria-label={`Обрати фото: ${listing.title}`}
             onChange={handleInputChange}
           />
+        </div>
+      ) : null}
+
+      {canGenerateAiPhoto ? (
+        <div className="artisan-photos-generate">
+          {aiPreview ? (
+            <div className="artisan-photos-generate__preview">
+              <div className="artisan-photos-generate__header">
+                <h5 className="artisan-photos-generate__title">
+                  Попередній перегляд згенерованого фото
+                </h5>
+                <p className="artisan-photos-generate__subtitle">
+                  Перевірте якість та вигляд ілюстрації перед тим, як додати її
+                  до позиції.
+                </p>
+              </div>
+
+              <div className="artisan-photos-generate__preview-frame">
+                <img
+                  src={aiPreview.preview_data_url}
+                  alt={`Попередній перегляд: ${listing.title}`}
+                  className="artisan-photos-generate__preview-image"
+                />
+              </div>
+
+              <p className="artisan-photos-generate__remaining">
+                Залишилось спроб на сьогодні: {aiPreview.remaining_vendor_daily}
+              </p>
+
+              {aiError ? (
+                <div
+                  className="notice notice--warning artisan-photos-generate__error"
+                  role="alert"
+                >
+                  <p>{aiError}</p>
+                </div>
+              ) : null}
+
+              <div className="artisan-photos-generate__preview-actions">
+                <button
+                  type="button"
+                  className="button button--primary"
+                  disabled={aiAttaching || aiGenerating}
+                  onClick={() => void handleAttachPhoto()}
+                >
+                  {aiAttaching ? "Додаємо..." : "Додати фото"}
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={
+                    aiAttaching ||
+                    aiGenerating ||
+                    aiPreview.remaining_vendor_daily === 0
+                  }
+                  onClick={() => void handleGeneratePhoto()}
+                >
+                  {aiGenerating ? "Генеруємо..." : "Згенерувати ще раз"}
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  disabled={aiAttaching || aiGenerating}
+                  onClick={handleCancelPreview}
+                >
+                  Скасувати
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="artisan-photos-generate__form">
+              <div className="artisan-photos-generate__header">
+                <h5 className="artisan-photos-generate__title">
+                  Створити фото за допомогою ШІ
+                </h5>
+                <p className="artisan-photos-generate__subtitle">
+                  Згенеруйте ілюстрацію на основі назви, опису та категорії
+                  позиції.
+                </p>
+              </div>
+
+              <p className="artisan-photos-generate__privacy">
+                {ARTISAN_AI_IMAGE_GEN_PRIVACY}
+              </p>
+
+              <label className="artisan-photos-generate__consent">
+                <input
+                  type="checkbox"
+                  checked={aiConsent}
+                  onChange={(event) => setAiConsent(event.target.checked)}
+                  disabled={aiGenerating}
+                />
+                <span>{ARTISAN_AI_IMAGE_GEN_CONSENT}</span>
+              </label>
+
+              <div className="artisan-photos-generate__field">
+                <label
+                  htmlFor={`artisan-photo-ai-note-${listing.id}`}
+                  className="artisan-photos-generate__label"
+                >
+                  Побажання до фото (необов’язково)
+                </label>
+                <input
+                  id={`artisan-photo-ai-note-${listing.id}`}
+                  type="text"
+                  className="artisan-cabinet__control artisan-photos-generate__input"
+                  placeholder="Наприклад: природне світло, дерев’яний стіл, спокійна атмосфера"
+                  maxLength={500}
+                  value={aiNote}
+                  onChange={(event) => setAiNote(event.target.value)}
+                  disabled={aiGenerating}
+                />
+              </div>
+
+              {aiError ? (
+                <div
+                  className="notice notice--warning artisan-photos-generate__error"
+                  role="alert"
+                >
+                  <p>{aiError}</p>
+                </div>
+              ) : null}
+
+              <button
+                type="button"
+                className="button button--secondary artisan-photos-generate__submit"
+                disabled={!aiConsent || aiGenerating}
+                onClick={() => void handleGeneratePhoto()}
+              >
+                {aiGenerating ? (
+                  <>
+                    <span
+                      className="artisan-photos-generate__spinner"
+                      aria-hidden="true"
+                    />
+                    <span>Генеруємо...</span>
+                  </>
+                ) : (
+                  "Згенерувати фото"
+                )}
+              </button>
+            </div>
+          )}
         </div>
       ) : null}
 

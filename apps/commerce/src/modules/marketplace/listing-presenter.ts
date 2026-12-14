@@ -1,7 +1,11 @@
 import type { MarketplaceServiceType } from "../../types/service-types.js";
 import {
+  toAdminListingMedia,
   toPublicListingMedia,
+  toVendorListingMedia,
+  type AdminListingMedia,
   type PublicListingMedia,
+  type VendorListingMedia,
 } from "./listing-media.js";
 import {
   parseApprovedListingSnapshot,
@@ -15,11 +19,22 @@ export type PublicListingDecision = {
   created_at: string | Date;
 };
 
+export type ListingMediaAudience = "public" | "vendor" | "admin";
+
 export type PresentedListing = Record<string, unknown> & {
-  media: PublicListingMedia[];
+  media: Array<PublicListingMedia | VendorListingMedia | AdminListingMedia>;
   latest_decision: PublicListingDecision | null;
   decision_history?: PublicListingDecision[];
 };
+
+function serializeMediaForAudience(
+  media: Record<string, unknown>,
+  audience: ListingMediaAudience,
+): PublicListingMedia | VendorListingMedia | AdminListingMedia {
+  if (audience === "admin") return toAdminListingMedia(media);
+  if (audience === "vendor") return toVendorListingMedia(media);
+  return toPublicListingMedia(media);
+}
 
 /**
  * Variants stored before descriptions existed must still serialize with an
@@ -59,8 +74,10 @@ export async function presentListings(
   options: {
     includeDecisionHistory?: boolean;
     usePublishedSnapshot?: boolean;
+    mediaAudience?: ListingMediaAudience;
   } = {},
 ): Promise<PresentedListing[]> {
+  const mediaAudience = options.mediaAudience ?? "public";
   if (listings.length === 0) return [];
 
   const listingIds = listings.map((listing) => listing["id"] as string);
@@ -75,11 +92,14 @@ export async function presentListings(
     ),
   ]);
 
-  const mediaByListing = new Map<string, PublicListingMedia[]>();
+  const mediaByListing = new Map<
+    string,
+    Array<PublicListingMedia | VendorListingMedia | AdminListingMedia>
+  >();
   for (const row of mediaRows) {
     const listingId = row["listing_id"] as string;
     const media = mediaByListing.get(listingId) ?? [];
-    media.push(toPublicListingMedia(row));
+    media.push(serializeMediaForAudience(row, mediaAudience));
     mediaByListing.set(listingId, media);
   }
 
@@ -102,11 +122,14 @@ export async function presentListings(
     );
     delete publicListing["moderation_decisions"];
     delete publicListing["approved_snapshot"];
+    // Raw showcase media aggregation carries storage keys and the new
+    // source/moderation columns; it must never ride along on a listing.
+    delete publicListing["current_approved_media"];
     publicListing["published_version"] = snapshot
       ? publicApprovedListingSnapshot(snapshot)
       : null;
     const publishedMedia = snapshot?.media.map((row) =>
-      toPublicListingMedia(row),
+      serializeMediaForAudience(row, mediaAudience),
     );
     return {
       ...serializeListingFields(publicListing),

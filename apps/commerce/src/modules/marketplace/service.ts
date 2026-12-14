@@ -1267,6 +1267,19 @@ class MarketplaceModuleService extends MedusaService({
         height: input.height,
         size_bytes: input.sizeBytes,
         position: Math.max(-1, ...existing.map(({ position }) => position)) + 1,
+        source: input.source ?? "upload",
+        generation_model: input.generationModel ?? null,
+        moderation_status: input.moderationStatus ?? "ok",
+        // The json model field is typed as an object at compile time; the
+        // stored value is the moderation category-score array (jsonb).
+        moderation_categories: (input.moderationCategories ??
+          null) as unknown as Record<string, unknown> | null,
+        moderation_advisory: input.moderationAdvisory ?? null,
+        moderated_at: !input.moderatedAt
+          ? null
+          : input.moderatedAt instanceof Date
+            ? input.moderatedAt
+            : new Date(input.moderatedAt),
       },
       sharedContext,
     );
@@ -1277,7 +1290,12 @@ class MarketplaceModuleService extends MedusaService({
         action: "listing_media.uploaded",
         tenant_id: input.vendorId,
         listing_id: input.listingId,
-        payload: { media_id: media.id, size_bytes: input.sizeBytes },
+        payload: {
+          media_id: media.id,
+          size_bytes: input.sizeBytes,
+          source: input.source ?? "upload",
+          moderation_status: input.moderationStatus ?? "ok",
+        },
       },
       sharedContext,
     );
@@ -1311,7 +1329,7 @@ class MarketplaceModuleService extends MedusaService({
         sharedContext,
       );
     }
-    return media;
+    return media as unknown as Record<string, unknown>;
   }
 
   @InjectManager()

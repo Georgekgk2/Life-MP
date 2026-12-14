@@ -38,6 +38,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       "",
     expectedUpdatedAt: parsed.data.expected_updated_at,
   });
-  const [presented] = await presentListings([listing], marketplaceService);
+  const [presented] = await presentListings([listing], marketplaceService, {
+    mediaAudience: "vendor",
+  });
   res.status(200).json({ listing: presented });
 }

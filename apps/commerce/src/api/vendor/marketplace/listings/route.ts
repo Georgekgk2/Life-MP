@@ -42,7 +42,13 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       inquiry_count,
     ]),
   );
-  const presentedListings = await presentListings(listings, marketplaceService);
+  const presentedListings = await presentListings(
+    listings,
+    marketplaceService,
+    {
+      mediaAudience: "vendor",
+    },
+  );
 
   res.status(200).json({
     listings: presentedListings.map((listing) => ({
@@ -126,6 +132,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const [presentedListing] = await presentListings(
     [listing],
     marketplaceService,
+    { mediaAudience: "vendor" },
   );
   res
     .status(201)

@@ -1,4 +1,5 @@
 import type { MedusaResponse } from "@medusajs/framework/http";
+import { imageGenerationEnabled } from "../image-generation/config.js";
 import { getMediaStorageStatus } from "./media-storage.js";
 
 export const LISTING_MEDIA_MAX_FILES = 5;
@@ -18,8 +19,21 @@ export type PublicListingMedia = {
   created_at: string | Date;
 };
 
+export type VendorListingMedia = PublicListingMedia & {
+  source: string;
+  moderation_status: string;
+  moderation_advisory: string | null;
+};
+
+export type AdminListingMedia = VendorListingMedia & {
+  generation_model: string | null;
+  moderation_categories: unknown;
+  moderated_at: string | Date | null;
+};
+
 export type MediaUploadInfo = {
   enabled: boolean;
+  image_generation_enabled: boolean;
   max_files: number;
   max_bytes: number;
   mime_types: string[];
@@ -148,9 +162,35 @@ export function toPublicListingMedia(
   };
 }
 
+/** Vendor cabinet projection: origin and advisory moderation outcome only. */
+export function toVendorListingMedia(
+  media: Record<string, unknown>,
+): VendorListingMedia {
+  return {
+    ...toPublicListingMedia(media),
+    source: (media["source"] as string) ?? "upload",
+    moderation_status: (media["moderation_status"] as string) ?? "ok",
+    moderation_advisory:
+      (media["moderation_advisory"] as string | null) ?? null,
+  };
+}
+
+/** Admin projection: vendor fields plus generation and moderation detail. */
+export function toAdminListingMedia(
+  media: Record<string, unknown>,
+): AdminListingMedia {
+  return {
+    ...toVendorListingMedia(media),
+    generation_model: (media["generation_model"] as string | null) ?? null,
+    moderation_categories: media["moderation_categories"] ?? null,
+    moderated_at: (media["moderated_at"] as string | Date | null) ?? null,
+  };
+}
+
 export function getMediaUploadInfo(): MediaUploadInfo {
   return {
     enabled: getMediaStorageStatus().enabled,
+    image_generation_enabled: imageGenerationEnabled(),
     max_files: LISTING_MEDIA_MAX_FILES,
     max_bytes: LISTING_MEDIA_MAX_BYTES,
     mime_types: [...listingMediaMimeTypes],

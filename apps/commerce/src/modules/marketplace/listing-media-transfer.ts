@@ -7,13 +7,17 @@ import type { MarketplaceServiceType } from "../../types/service-types.js";
 import { assertVendorListingAccess } from "./authorization.js";
 import { MARKETPLACE_MODULE } from "./constants.js";
 import {
+  moderateListingImage,
+  type ImageModerationResult,
+} from "../image-generation/image-moderation.js";
+import {
   assertListingMediaEditable,
   assertMediaStorageAvailable,
   LISTING_MEDIA_MAX_BYTES,
   LISTING_MEDIA_MAX_FILES,
   listingMediaErrors,
-  toPublicListingMedia,
-  type PublicListingMedia,
+  toVendorListingMedia,
+  type VendorListingMedia,
 } from "./listing-media.js";
 import { processListingImage } from "./listing-media-image.js";
 
@@ -102,19 +106,49 @@ async function removeStoredObject(
   }
 }
 
-async function storeAndAttach(
+/**
+ * Single pipeline for manual uploads and generated previews: re-encode to
+ * metadata-free WebP, run advisory `omni-moderation-latest` on those bytes,
+ * store privately, then attach. Moderation is fail-open and never blocks.
+ */
+export async function storeAndAttach(
   scope: Scope,
   owner: { listingId: string; vendorId: string; actorId: string },
   upload: Buffer,
-): Promise<PublicListingMedia> {
+  options?: {
+    source?: "upload" | "generated";
+    generationModel?: string | null;
+    moderateImage?: typeof moderateListingImage;
+  },
+): Promise<VendorListingMedia> {
   const image = await processListingImage(upload);
+  // `processListingImage` exposes the WebP bytes as `data` (some callers
+  // describe the same field as `buffer`); accept either shape.
+  const processedBuffer =
+    (image as unknown as { buffer?: Buffer }).buffer ?? image.data;
+
+  let moderation: ImageModerationResult;
+  try {
+    moderation = await (options?.moderateImage ?? moderateListingImage)(
+      processedBuffer,
+      image.mimeType,
+    );
+  } catch {
+    moderation = {
+      status: "unavailable",
+      model: null,
+      categories: [],
+      advisoryMessage: null,
+      moderatedAt: new Date().toISOString(),
+    };
+  }
 
   let storageKey: string;
   try {
     const stored = await resolveFileService(scope).createFiles({
       filename: `${crypto.randomUUID()}.webp`,
       mimeType: image.mimeType,
-      content: image.data.toString("base64"),
+      content: processedBuffer.toString("base64"),
       access: "private",
     });
     storageKey = stored.id;
@@ -131,8 +165,14 @@ async function storeAndAttach(
       width: image.width,
       height: image.height,
       sizeBytes: image.sizeBytes,
+      source: options?.source ?? "upload",
+      generationModel: options?.generationModel ?? null,
+      moderationStatus: moderation.status,
+      moderationCategories: moderation.categories,
+      moderationAdvisory: moderation.advisoryMessage,
+      moderatedAt: moderation.moderatedAt,
     });
-    return toPublicListingMedia(media);
+    return toVendorListingMedia(media);
   } catch (error) {
     await removeStoredObject(scope, owner.listingId, storageKey);
     throw error;
@@ -148,7 +188,7 @@ export async function uploadListingMedia(
   res: MedusaResponse,
   membership: VendorMembership,
   actorId: string,
-): Promise<PublicListingMedia> {
+): Promise<VendorListingMedia> {
   const listing = await assertVendorListingAccess(
     membership,
     req.params["listing_id"] as string,

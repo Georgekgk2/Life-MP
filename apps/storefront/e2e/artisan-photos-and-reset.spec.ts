@@ -450,4 +450,176 @@ test.describe("Artisan photos, moderation feedback and password reset", () => {
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
+
+  test("generates an AI photo, previews, regenerates, attaches, and displays consultative moderation notice", async ({
+    page,
+  }, testInfo) => {
+    let generateCalls = 0;
+    let attachCalls = 0;
+    let generateBody: unknown = null;
+    let attachBody: unknown = null;
+
+    const PREVIEW_DATA_URL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+    const ADVISORY_TEXT =
+      "Рекомендуємо додати фото з природним освітленням та чіткими контурами виробу.";
+
+    await mockCabinet(page, baseListing(), {
+      ...ENABLED_UPLOAD,
+      image_generation_enabled: true,
+    });
+
+    await page.route("**/artisan/api/listings/*/media/*", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: PHOTO_PNG,
+      });
+    });
+
+    await page.route(
+      "**/artisan/api/listings/*/media/generate",
+      async (route) => {
+        generateCalls += 1;
+        generateBody = route.request().postDataJSON();
+        const remaining = generateCalls === 1 ? 4 : 3;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            preview_data_url: PREVIEW_DATA_URL,
+            preview_token: `ptok_e2e_${generateCalls}`,
+            expires_at: "2026-12-14T12:00:00.000Z",
+            model: "workers-ai/@cf/black-forest-labs/flux-1-schnell",
+            remaining_vendor_daily: remaining,
+          }),
+        });
+      },
+    );
+
+    await page.route(
+      "**/artisan/api/listings/*/media/generate/attach",
+      async (route) => {
+        attachCalls += 1;
+        attachBody = route.request().postDataJSON();
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            media: {
+              id: "med_ai_e2e_1",
+              position: 0,
+              mime_type: "image/webp",
+              width: 1024,
+              height: 1024,
+              size_bytes: 54321,
+              created_at: "2026-12-14T10:00:00.000Z",
+              source: "generated",
+              moderation_status: "flagged",
+              moderation_advisory: ADVISORY_TEXT,
+            },
+          }),
+        });
+      },
+    );
+
+    await openCabinet(page);
+
+    await page
+      .getByRole("button", { name: `Додати фото: ${LISTING_TITLE}` })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Фото позиції" }),
+    ).toBeVisible();
+
+    const generateBtn = page.getByRole("button", { name: "Згенерувати фото" });
+    await expect(generateBtn).toBeDisabled();
+
+    // Check consent gate
+    const consentCheckbox = page.getByLabel(
+      /Дозволяю передавати назву, опис, категорію позиції та нотатку/,
+    );
+    await consentCheckbox.check();
+    await expect(generateBtn).toBeEnabled();
+
+    // Fill optional styling note
+    await page
+      .getByLabel("Побажання до фото (необов’язково)")
+      .fill("Природне ранкове світло, лляна серветка");
+
+    // Click generate
+    await generateBtn.click();
+
+    // Verify preview appears with remaining count
+    await expect(
+      page.getByRole("heading", {
+        name: "Попередній перегляд згенерованого фото",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Залишилось спроб на сьогодні: 4"),
+    ).toBeVisible();
+    expect(generateCalls).toBe(1);
+    expect(generateBody).toEqual({
+      consent: true,
+      note: "Природне ранкове світло, лляна серветка",
+    });
+
+    // Click regenerate
+    const regenerateBtn = page.getByRole("button", {
+      name: "Згенерувати ще раз",
+    });
+    await regenerateBtn.click();
+
+    // Verify updated remaining count
+    await expect(
+      page.getByText("Залишилось спроб на сьогодні: 3"),
+    ).toBeVisible();
+    expect(generateCalls).toBe(2);
+
+    // Click attach
+    const attachBtn = page.getByRole("button", {
+      name: "Додати фото",
+      exact: true,
+    });
+    await attachBtn.click();
+
+    // Verify preview is cleared and attached photo appears in gallery
+    expect(attachCalls).toBe(1);
+    expect(attachBody).toEqual({
+      preview_data_url: PREVIEW_DATA_URL,
+      preview_token: "ptok_e2e_2",
+    });
+
+    await expect(page.locator(".artisan-photos__count")).toHaveText("1 з 5");
+    await expect(
+      page.locator(`img[alt="Фото 1: ${LISTING_TITLE}"]`),
+    ).toBeVisible();
+
+    // Verify consultative moderation notice on photo tile
+    const advisoryPill = page.locator(".artisan-photos__advisory-pill");
+    await expect(advisoryPill).toBeVisible();
+    await expect(advisoryPill).toHaveText("Порада модерації");
+
+    const advisoryText = page.locator(".artisan-photos__advisory-text");
+    await expect(advisoryText).toBeVisible();
+    await expect(advisoryText).toHaveText(ADVISORY_TEXT);
+
+    // Verify no "Згенеровано ШІ" badge exists on attached photo
+    await expect(page.getByText("Згенеровано ШІ")).toHaveCount(0);
+
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      caret: "initial",
+      path: path.join(
+        screenshotsDir,
+        `artisan-photos-ai-generated-${testInfo.project.name}.png`,
+      ),
+      fullPage: true,
+    });
+  });
 });

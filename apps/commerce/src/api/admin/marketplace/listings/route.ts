@@ -171,6 +171,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 
   const presented = await presentListings(listings, marketplaceService, {
     includeDecisionHistory: true,
+    mediaAudience: "admin",
   });
   res.status(200).json({
     listings: presented.map((listing) => ({

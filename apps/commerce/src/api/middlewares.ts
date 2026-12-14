@@ -15,6 +15,7 @@ import {
   assertMarketplaceCoreLocalMode,
   resolveVendorMembershipFromAuthContext,
 } from "../modules/marketplace/authorization.js";
+import { imageGenerationEnabled } from "../modules/image-generation/config.js";
 import { listingMediaUploadRateLimiter } from "../modules/marketplace/listing-media-middleware.js";
 import {
   assertAdminMarketplaceAccess,
@@ -176,6 +177,26 @@ function guardAndSanitizeVendorMarketplace(
       };
       return next();
     }
+    const cleanPath = rawUrl.split("?")[0]?.replace(/\/+$/, "") ?? "";
+    if (
+      req.method === "POST" &&
+      /^\/vendor\/marketplace\/listings\/[^/]+\/media\/generate(?:\/attach)?$/.test(
+        cleanPath,
+      )
+    ) {
+      const body = req.body as Record<string, unknown>;
+      (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
+        cleanPath.endsWith("/attach")
+          ? {
+              preview_data_url: "[REDACTED]",
+              preview_token: "[REDACTED]",
+            }
+          : {
+              consent: body["consent"] === true,
+              note: body["note"] ? "[REDACTED]" : undefined,
+            };
+      return next();
+    }
     (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
       sanitizeLogPayload(req.body as Record<string, unknown>);
   }
@@ -290,6 +311,60 @@ async function rateLimitVendorAiAssistant(
     res
       .status(429)
       .json({ code: "rate_limited", message: "Too many requests." });
+    return;
+  } else {
+    bucket.count += 1;
+  }
+  return next();
+}
+
+const IMAGE_GENERATION_WINDOW_MS = 15 * 60 * 1000;
+const IMAGE_GENERATION_MAX_REQUESTS = 20;
+const imageGenerationBuckets = new Map<
+  string,
+  { count: number; resetAt: number }
+>();
+let nextImageGenerationPrune = 0;
+
+async function rateLimitVendorImageGeneration(
+  req: AiDraftMiddlewareRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+) {
+  // Disabled generation falls through so the route can return its own 503.
+  if (!imageGenerationEnabled()) return next();
+  try {
+    req.vendorMember = await resolveVendorMembershipFromAuthContext(
+      (req as unknown as AuthenticatedReq).auth_context,
+      req.scope,
+    );
+  } catch (error) {
+    return next(error);
+  }
+
+  const now = Date.now();
+  if (now >= nextImageGenerationPrune) {
+    for (const [id, bucket] of imageGenerationBuckets) {
+      if (bucket.resetAt <= now) imageGenerationBuckets.delete(id);
+    }
+    nextImageGenerationPrune = now + IMAGE_GENERATION_WINDOW_MS;
+  }
+  const id = req.vendorMember.vendor_id;
+  const bucket = imageGenerationBuckets.get(id);
+  if (!bucket || bucket.resetAt <= now) {
+    imageGenerationBuckets.set(id, {
+      count: 1,
+      resetAt: now + IMAGE_GENERATION_WINDOW_MS,
+    });
+  } else if (bucket.count >= IMAGE_GENERATION_MAX_REQUESTS) {
+    res.setHeader(
+      "Retry-After",
+      String(Math.ceil((bucket.resetAt - now) / 1000)),
+    );
+    res.status(429).json({
+      code: "rate_limited",
+      message: "Забагато запитів на генерацію фото. Спробуйте пізніше.",
+    });
     return;
   } else {
     bucket.count += 1;
@@ -423,6 +498,18 @@ export default defineMiddlewares({
       methods: ["POST"],
       bodyParser: false,
       middlewares: [listingMediaUploadRateLimiter.middleware],
+    },
+    {
+      matcher: "/vendor/marketplace/listings/:listing_id/media/generate/attach",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: "12mb" },
+      middlewares: [listingMediaUploadRateLimiter.middleware],
+    },
+    {
+      matcher: "/vendor/marketplace/listings/:listing_id/media/generate",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: "16kb" },
+      middlewares: [rateLimitVendorImageGeneration],
     },
     {
       // Inherits the closed-beta and vendor auth guards above. Medusa's JSON

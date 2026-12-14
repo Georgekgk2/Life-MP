@@ -43,6 +43,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const [listing] = await presentListings(
     [restored.listing],
     marketplaceService,
+    { mediaAudience: "vendor" },
   );
   res.status(200).json({ listing });
 }

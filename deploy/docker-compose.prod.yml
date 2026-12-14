@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:85ee370579dc2bab70da14f50c72cbeccd458d3bbbd2fbc92c8daf0df0a059cd
+    image: ghcr.io/georgekgk2/life-commerce@sha256:4c3f2dd1bb3d9aeabaab075c4830e753068b59505601f3e233ecc9322cc6ae5d
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -142,6 +142,9 @@ services:
       CLOUDFLARE_AI_ACCOUNT_4_TOKEN: ${CLOUDFLARE_AI_ACCOUNT_4_TOKEN:-}
       AUTO_APPROVE_LISTINGS: ${AUTO_APPROVE_LISTINGS:-false}
       SHOWCASE_ENABLED: ${SHOWCASE_ENABLED:-false}
+      INQUIRY_CHAT_ENABLED: ${INQUIRY_CHAT_ENABLED:-true}
+      SERVICE_REVIEWS_ENABLED: ${SERVICE_REVIEWS_ENABLED:-true}
+      PUBLIC_AI_ASSISTANT_ENABLED: ${PUBLIC_AI_ASSISTANT_ENABLED:-true}
       PORT: "9000"
       HOSTNAME: "0.0.0.0"
     ports:
@@ -182,7 +185,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:cb5fd83da2b8724ce69e7f7579401df942da10c5d4d1ce01d3a272edbf2706d6
+    image: ghcr.io/georgekgk2/life-storefront@sha256:f8c713022166478fcc2bcb46ab32f14d723b187efcb3df95f56d95c9106b9df2
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production
@@ -197,6 +200,9 @@ services:
       ALLOW_SYNTHETIC_CATALOG: "false"
       TEAM_PORTAL_ENABLED: ${TEAM_PORTAL_ENABLED:-false}
       SHOWCASE_ENABLED: ${SHOWCASE_ENABLED:-false}
+      INQUIRY_CHAT_ENABLED: ${INQUIRY_CHAT_ENABLED:-true}
+      SERVICE_REVIEWS_ENABLED: ${SERVICE_REVIEWS_ENABLED:-true}
+      PUBLIC_AI_ASSISTANT_ENABLED: ${PUBLIC_AI_ASSISTANT_ENABLED:-true}
     ports:
       - "127.0.0.1:${HOST_STOREFRONT_PORT:-3100}:3000"
     depends_on:

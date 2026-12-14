@@ -7,15 +7,15 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-3355e20
+STATE=/var/backups/life-mp/demo-88a8026
 PREVIOUS_STATE=/var/backups/life-mp/demo-9e484fc
 ROUTING_STATE=/var/backups/life-mp/demo-3d12005
 CLOUDFLARE_STATE=/var/backups/life-mp/demo-cloudflare
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:85ee370579dc2bab70da14f50c72cbeccd458d3bbbd2fbc92c8daf0df0a059cd
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:cb5fd83da2b8724ce69e7f7579401df942da10c5d4d1ce01d3a272edbf2706d6
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:4c3f2dd1bb3d9aeabaab075c4830e753068b59505601f3e233ecc9322cc6ae5d
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:f8c713022166478fcc2bcb46ab32f14d723b187efcb3df95f56d95c9106b9df2
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
-unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN
+unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
 
 test "$(uname -m)" = x86_64
 cd "$DIR"
@@ -121,7 +121,8 @@ assert_runtime() {
   assert_service_runtime storefront "$2" || return 1
 }
 verify_ai_runtime() {
-  docker exec life-mp-commerce node -e 'const c=require("node:crypto");const e=process.env;const h=v=>c.createHash("sha256").update(v||"").digest("hex");const ok=Boolean(e.OPENAI_API_KEY)&&Boolean(e.OPENROUTER_API_KEY)&&Boolean(e.GEMINI_FALLBACK_API_KEY)&&!e.GEMINI_API_KEY&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="false"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="openai"&&e.OPENAI_DRAFT_REASONING==="medium"&&e.IMAGE_MODERATION_ENABLED==="true"&&e.IMAGE_GENERATION_ENABLED==="true"&&e.IMAGE_GEN_DAILY_LIMIT==="200"&&e.IMAGE_GEN_VENDOR_DAILY_LIMIT==="30"&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_TOKEN)&&(!process.argv[1]||(h(e.OPENROUTER_API_KEY)===process.argv[1]&&h(e.GEMINI_FALLBACK_API_KEY)===process.argv[2]));process.exit(ok?0:1)' "${1:-}" "${2:-}"
+  docker exec life-mp-commerce node -e 'const c=require("node:crypto");const e=process.env;const h=v=>c.createHash("sha256").update(v||"").digest("hex");const ok=Boolean(e.OPENAI_API_KEY)&&Boolean(e.OPENROUTER_API_KEY)&&Boolean(e.GEMINI_FALLBACK_API_KEY)&&!e.GEMINI_API_KEY&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="false"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="openai"&&e.OPENAI_DRAFT_REASONING==="medium"&&e.IMAGE_MODERATION_ENABLED==="true"&&e.IMAGE_GENERATION_ENABLED==="true"&&e.IMAGE_GEN_DAILY_LIMIT==="200"&&e.IMAGE_GEN_VENDOR_DAILY_LIMIT==="30"&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_TOKEN)&&e.INQUIRY_CHAT_ENABLED==="true"&&e.SERVICE_REVIEWS_ENABLED==="true"&&e.PUBLIC_AI_ASSISTANT_ENABLED==="true"&&(!process.argv[1]||(h(e.OPENROUTER_API_KEY)===process.argv[1]&&h(e.GEMINI_FALLBACK_API_KEY)===process.argv[2]));process.exit(ok?0:1)' "${1:-}" "${2:-}"
+  docker exec life-mp-storefront node -e 'const e=process.env;const ok=e.INQUIRY_CHAT_ENABLED==="true"&&e.SERVICE_REVIEWS_ENABLED==="true"&&e.PUBLIC_AI_ASSISTANT_ENABLED==="true";process.exit(ok?0:1)'
   local columns flux_tables
   columns=$(docker exec -i life-mp-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='openai_daily_usage' AND column_name IN ('day_utc','used_tokens','reserved_tokens')")
   test "$columns" = 3 || return 1
@@ -142,11 +143,13 @@ psql_scalar() {
 schema_column() {
   psql_scalar <<< "SELECT data_type||':'||is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='catalog_listing' AND column_name='approved_snapshot'"
 }
-# Bounded additive schema step for Migration20261214100000; never a schema rollback.
-MIGRATION=Migration20261214100000
-MIGRATION_SHA256=84d314482eafd9dd956e26d1a2054fe461c2c503b8e1b1f2a3baaacac186cb6b
+# Bounded additive schema step for Migration20261214140000, Migration20261214160000 and Migration20261214180000; never a schema rollback.
+MIGRATIONS=(Migration20261214140000 Migration20261214160000 Migration20261214180000)
+MIGRATION_SHA_140000=d042b2cbba8d22ac2dc5b8279963a7a6396118fded264856bb1ed8e8bf8629b5
+MIGRATION_SHA_160000=028ddc91ef069bf4a14497786c067c5b5ef9cd7d07f3855841da36f614df804a
+MIGRATION_SHA_180000=a4344a44ad162bec18a3bf38c81cdb36590a7cba281cfd25530b4769057df15d
 MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
-MIGRATION_RUNNER=life-mp-migrate-3355e20
+MIGRATION_RUNNER=life-mp-migrate-88a8026
 migration_recorded() {
   psql_scalar <<< "SELECT count(*) FROM mikro_orm_migrations WHERE name='$1'"
 }
@@ -159,6 +162,9 @@ flux_schema_columns() {
 flux_tables_count() {
   psql_scalar <<< "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('image_generation_daily_usage','image_generation_rr_cursor')"
 }
+release_88a8026_tables_count() {
+  psql_scalar <<< "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('listing_inquiry','inquiry_message','listing_review','vendor_ai_insight_runs')"
+}
 migration_counts() {
   psql_scalar <<< "SELECT (SELECT count(*) FROM mikro_orm_migrations)||' '||(SELECT count(*) FROM link_module_migrations)||' '||(SELECT count(*) FROM script_migrations)||' '||(SELECT count(*) FROM catalog_listing)"
 }
@@ -167,9 +173,13 @@ verify_schema() {
   test "$(migration_recorded Migration20261213090000)" = 1 || return 1
   test "$(migration_recorded Migration20261213200000)" = 1 || return 1
   audit_index | grep -Fq '(listing_id, action) WHERE (deleted_at IS NULL)' || return 1
-  test "$(migration_recorded "$MIGRATION")" = 1 || return 1
+  test "$(migration_recorded Migration20261214100000)" = 1 || return 1
   test "$(flux_schema_columns)" = 6 || return 1
   test "$(flux_tables_count)" = 2 || return 1
+  test "$(migration_recorded Migration20261214140000)" = 1 || return 1
+  test "$(migration_recorded Migration20261214160000)" = 1 || return 1
+  test "$(migration_recorded Migration20261214180000)" = 1 || return 1
+  test "$(release_88a8026_tables_count)" = 4 || return 1
 }
 candidate_image_file() {
   docker run --rm --pull never --network none --cap-drop ALL --security-opt no-new-privileges \
@@ -182,21 +192,27 @@ migration_preflight() {
   (cd "$STATE" && sha256sum -c CHECKSUMS.sha256 >/dev/null) || return 1
   docker exec -i life-mp-postgres pg_restore -l < "$STATE/database.dump" >/dev/null || return 1
   docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$COMMERCE" | grep -Fxq "$COMMERCE" || return 1
-  test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/$MIGRATION.ts" | awk '{print $1}')" = "$MIGRATION_SHA256" || return 1
+  test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/Migration20261214140000.ts" | awk '{print $1}')" = "$MIGRATION_SHA_140000" || return 1
+  test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/Migration20261214160000.ts" | awk '{print $1}')" = "$MIGRATION_SHA_160000" || return 1
+  test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/Migration20261214180000.ts" | awk '{print $1}')" = "$MIGRATION_SHA_180000" || return 1
   test "$(schema_column)" = 'jsonb:YES' || return 1
   test "$(migration_recorded Migration20261213090000)" = 1 || return 1
   test "$(migration_recorded Migration20261213200000)" = 1 || return 1
   audit_index | grep -Fq '(listing_id, action) WHERE (deleted_at IS NULL)' || return 1
-  test "$(migration_recorded "$MIGRATION")" = 0 || return 1
-  test "$(flux_schema_columns)" = 0 || return 1
-  test "$(flux_tables_count)" = 0 || return 1
+  test "$(migration_recorded Migration20261214100000)" = 1 || return 1
+  test "$(flux_schema_columns)" = 6 || return 1
+  test "$(flux_tables_count)" = 2 || return 1
+  test "$(migration_recorded Migration20261214140000)" = 0 || return 1
+  test "$(migration_recorded Migration20261214160000)" = 0 || return 1
+  test "$(migration_recorded Migration20261214180000)" = 0 || return 1
+  test "$(release_88a8026_tables_count)" = 0 || return 1
   listed=$(candidate_image_file ls -1 "$MIGRATION_SOURCE") || return 1
   applied=$(psql_scalar <<< "SELECT name FROM mikro_orm_migrations") || return 1
   while IFS= read -r name; do
     [[ "$name" =~ ^Migration[0-9]{14}\.ts$ ]] || return 1
     grep -Fxq "${name%.ts}" <<< "$applied" || pending+=("${name%.ts}")
   done <<< "$listed"
-  test "${#pending[@]}" = 1 && test "${pending[0]}" = "$MIGRATION" || return 1
+  test "${#pending[@]}" = 3 && test "${pending[0]}" = "${MIGRATIONS[0]}" && test "${pending[1]}" = "${MIGRATIONS[1]}" && test "${pending[2]}" = "${MIGRATIONS[2]}" || return 1
   test -z "$(docker ps -a --filter "name=^/$MIGRATION_RUNNER$" --format '{{.Names}}')" || return 1
 }
 run_bounded_migration() {
@@ -210,7 +226,7 @@ verify_migration_result() {
   read -r -a before < "$STATE/migration.before.txt" || return 1
   read -r -a after <<< "$(migration_counts)" || return 1
   test "${#before[@]}" = 4 && test "${#after[@]}" = 4 || return 1
-  test "${after[0]}" = "$(( before[0] + 1 ))" || return 1
+  test "${after[0]}" = "$(( before[0] + 3 ))" || return 1
   test "${after[1]}" = "${before[1]}" && test "${after[2]}" = "${before[2]}" || return 1
   # after[3] (catalog_listing rows) is evidence only.
   printf '%s\n' "${after[*]}" > "$STATE/migration.after.txt" || return 1
@@ -321,9 +337,9 @@ CANDIDATE_IMAGES=$(compose "$CANDIDATE" config --format json |
 jq -e --arg c "$COMMERCE" --arg s "$STOREFRONT" \
   '.services.commerce.image==$c and .services.storefront.image==$s' <<< "$CANDIDATE_IMAGES" >/dev/null
 ACTIVE_HASH=$(compose "$DIR/docker-compose.prod.yml" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.IMAGE_MODERATION_ENABLED,.services.commerce.environment.IMAGE_GENERATION_ENABLED,.services.commerce.environment.IMAGE_GEN_DAILY_LIMIT,.services.commerce.environment.IMAGE_GEN_VENDOR_DAILY_LIMIT,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_1_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_1_TOKEN,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_2_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_2_TOKEN,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_TOKEN,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_TOKEN)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.INQUIRY_CHAT_ENABLED,.services.commerce.environment.SERVICE_REVIEWS_ENABLED,.services.commerce.environment.PUBLIC_AI_ASSISTANT_ENABLED,.services.storefront.environment.INQUIRY_CHAT_ENABLED,.services.storefront.environment.SERVICE_REVIEWS_ENABLED,.services.storefront.environment.PUBLIC_AI_ASSISTANT_ENABLED)' | sha256sum | awk '{print $1}')
 CANDIDATE_HASH=$(compose "$CANDIDATE" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.IMAGE_MODERATION_ENABLED,.services.commerce.environment.IMAGE_GENERATION_ENABLED,.services.commerce.environment.IMAGE_GEN_DAILY_LIMIT,.services.commerce.environment.IMAGE_GEN_VENDOR_DAILY_LIMIT,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_1_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_1_TOKEN,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_2_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_2_TOKEN,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_TOKEN,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_ID,.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_TOKEN)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.INQUIRY_CHAT_ENABLED,.services.commerce.environment.SERVICE_REVIEWS_ENABLED,.services.commerce.environment.PUBLIC_AI_ASSISTANT_ENABLED,.services.storefront.environment.INQUIRY_CHAT_ENABLED,.services.storefront.environment.SERVICE_REVIEWS_ENABLED,.services.storefront.environment.PUBLIC_AI_ASSISTANT_ENABLED)' | sha256sum | awk '{print $1}')
 printf '%s\n' "$ACTIVE_IMAGES" > "$PREFLIGHT/active.images.json"
 printf '%s\n' "$CANDIDATE_IMAGES" > "$PREFLIGHT/candidate.images.json"
 printf '%s\n' "$ACTIVE_HASH" > "$PREFLIGHT/active.normalized.sha256"
@@ -430,7 +446,13 @@ compose "$CANDIDATE" config --format json | jq -e \
    (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_ID|length>0) and
    (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_TOKEN|length>0) and
    (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_ID|length>0) and
-   (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_TOKEN|length>0)' >/dev/null
+   (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_TOKEN|length>0) and
+   .services.commerce.environment.INQUIRY_CHAT_ENABLED=="true" and
+   .services.commerce.environment.SERVICE_REVIEWS_ENABLED=="true" and
+   .services.commerce.environment.PUBLIC_AI_ASSISTANT_ENABLED=="true" and
+   .services.storefront.environment.INQUIRY_CHAT_ENABLED=="true" and
+   .services.storefront.environment.SERVICE_REVIEWS_ENABLED=="true" and
+   .services.storefront.environment.PUBLIC_AI_ASSISTANT_ENABLED=="true"' >/dev/null
 
 docker pull "$COMMERCE"
 docker pull "$STOREFRONT"
@@ -462,7 +484,13 @@ compose "$CANDIDATE" config --format json | jq -e \
    (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_ID|length>0) and
    (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_3_TOKEN|length>0) and
    (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_ID|length>0) and
-   (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_TOKEN|length>0)' >/dev/null
+   (.services.commerce.environment.CLOUDFLARE_AI_ACCOUNT_4_TOKEN|length>0) and
+   .services.commerce.environment.INQUIRY_CHAT_ENABLED=="true" and
+   .services.commerce.environment.SERVICE_REVIEWS_ENABLED=="true" and
+   .services.commerce.environment.PUBLIC_AI_ASSISTANT_ENABLED=="true" and
+   .services.storefront.environment.INQUIRY_CHAT_ENABLED=="true" and
+   .services.storefront.environment.SERVICE_REVIEWS_ENABLED=="true" and
+   .services.storefront.environment.PUBLIC_AI_ASSISTANT_ENABLED=="true"' >/dev/null
 assert_runtime "$OLD_C" "$OLD_S"
 # Bounded additive migration after verified backup and digest, with application writes paused.
 if ! migration_preflight; then

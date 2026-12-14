@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:2984acda5f7a68630211071e4b661fa09be22eb8fda7315f9b5ffccc35e9ebc5
+    image: ghcr.io/georgekgk2/life-commerce@sha256:85ee370579dc2bab70da14f50c72cbeccd458d3bbbd2fbc92c8daf0df0a059cd
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -128,6 +128,18 @@ services:
       OPENAI_MODERATION_SHADOW_ENABLED: ${OPENAI_MODERATION_SHADOW_ENABLED:-false}
       AI_DRAFT_PROVIDER: ${AI_DRAFT_PROVIDER:-gemini}
       OPENAI_DRAFT_REASONING: ${OPENAI_DRAFT_REASONING:-high}
+      IMAGE_MODERATION_ENABLED: ${IMAGE_MODERATION_ENABLED:-true}
+      IMAGE_GENERATION_ENABLED: ${IMAGE_GENERATION_ENABLED:-false}
+      IMAGE_GEN_DAILY_LIMIT: ${IMAGE_GEN_DAILY_LIMIT:-50}
+      IMAGE_GEN_VENDOR_DAILY_LIMIT: ${IMAGE_GEN_VENDOR_DAILY_LIMIT:-30}
+      CLOUDFLARE_AI_ACCOUNT_1_ID: ${CLOUDFLARE_AI_ACCOUNT_1_ID:-}
+      CLOUDFLARE_AI_ACCOUNT_1_TOKEN: ${CLOUDFLARE_AI_ACCOUNT_1_TOKEN:-}
+      CLOUDFLARE_AI_ACCOUNT_2_ID: ${CLOUDFLARE_AI_ACCOUNT_2_ID:-}
+      CLOUDFLARE_AI_ACCOUNT_2_TOKEN: ${CLOUDFLARE_AI_ACCOUNT_2_TOKEN:-}
+      CLOUDFLARE_AI_ACCOUNT_3_ID: ${CLOUDFLARE_AI_ACCOUNT_3_ID:-}
+      CLOUDFLARE_AI_ACCOUNT_3_TOKEN: ${CLOUDFLARE_AI_ACCOUNT_3_TOKEN:-}
+      CLOUDFLARE_AI_ACCOUNT_4_ID: ${CLOUDFLARE_AI_ACCOUNT_4_ID:-}
+      CLOUDFLARE_AI_ACCOUNT_4_TOKEN: ${CLOUDFLARE_AI_ACCOUNT_4_TOKEN:-}
       AUTO_APPROVE_LISTINGS: ${AUTO_APPROVE_LISTINGS:-false}
       SHOWCASE_ENABLED: ${SHOWCASE_ENABLED:-false}
       PORT: "9000"
@@ -170,7 +182,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:564607ce67ce1b34ba90f27a91c1659081f1f08d6da35633948d80f63b2c1b32
+    image: ghcr.io/georgekgk2/life-storefront@sha256:cb5fd83da2b8724ce69e7f7579401df942da10c5d4d1ce01d3a272edbf2706d6
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

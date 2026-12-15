@@ -9,7 +9,11 @@ import {
   isInquiryChatEnabled,
   InquiryChatError,
 } from "../../../../../../modules/marketplace/inquiry-chat.js";
-import type { MarketplaceServiceType } from "../../../../../../types/service-types.js";
+import { resolveOptionalAuthenticatedActorId } from "../../../../../../modules/marketplace/authorization.js";
+import type {
+  AuthenticatedReq,
+  MarketplaceServiceType,
+} from "../../../../../../types/service-types.js";
 import {
   notifyPersistedInquiryCreated,
   sendListingInquiry,
@@ -63,9 +67,18 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
 
   if (isInquiryChatEnabled()) {
     try {
+      // Optional customer auth: the showcase matcher runs Medusa
+      // authenticate with `allowUnauthenticated: true`, so a valid customer
+      // Bearer JWT lands in `auth_context` while absent/invalid/actorless
+      // tokens simply leave it empty — creation must never 401 a would-be
+      // anonymous buyer. Stamp customer_id only for a resolved actor.
+      const customerId = resolveOptionalAuthenticatedActorId(
+        (req as unknown as AuthenticatedReq).auth_context,
+      );
       const persisted = await service.createPersistedListingInquiry({
         listingId: listing.id,
         vendorId,
+        customerId,
         buyerName: name,
         buyerContactChannel: reply_contact ? reply_contact.channel : "email",
         buyerContactValue: reply_contact ? reply_contact.value : (email ?? ""),

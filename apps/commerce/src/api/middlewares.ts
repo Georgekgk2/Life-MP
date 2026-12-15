@@ -100,6 +100,42 @@ export function isAllowedNativeCustomerStoreRoute(req: {
   return req.method === "GET" && targetPath === "/store/orders";
 }
 
+/**
+ * The customer-inquiries buyer cabinet surface: list + detail (GET) and
+ * buyer replies (POST .../messages) under `/store/customer/inquiries`.
+ * Unlike the synthetic customer orders routes these are real production
+ * routes, so they are deliberately carved out of the dev/test-only local
+ * mode gate on `/store/customer/*` below (synthetic orders, order detail
+ * and order-line reviews stay gated exactly as before). Every other
+ * method/path under inquiries stays closed.
+ */
+export function isCustomerInquiriesRoute(req: {
+  method?: string;
+  originalUrl?: string;
+  path?: string;
+  url?: string;
+}): boolean {
+  const rawUrl = req.originalUrl || req.path || req.url || "";
+  const targetPath = rawUrl.split("?")[0]?.replace(/\/+$/, "") ?? "";
+  if (
+    targetPath.includes("//") ||
+    targetPath.includes("%") ||
+    targetPath.split("/").includes("..")
+  ) {
+    return false;
+  }
+  if (targetPath === "/store/customer/inquiries") {
+    return req.method === "GET";
+  }
+  if (/^\/store\/customer\/inquiries\/[^/]+$/.test(targetPath)) {
+    return req.method === "GET";
+  }
+  if (/^\/store\/customer\/inquiries\/[^/]+\/messages$/.test(targetPath)) {
+    return req.method === "POST";
+  }
+  return false;
+}
+
 function assertArtisanCabinetAccessMiddleware(
   _req: Parameters<ReturnType<typeof authenticate>>[0],
   _res: Parameters<ReturnType<typeof authenticate>>[1],
@@ -572,6 +608,16 @@ export default defineMiddlewares({
           if (isShowcaseEnabled()) return next();
           res.status(404).json({ type: "not_found", message: "Not found." });
         },
+        // Optional customer auth for inquiry creation stamping: with
+        // `allowUnauthenticated: true` Medusa's authenticate never 401s —
+        // missing/invalid/actorless tokens simply leave `auth_context`
+        // empty and the request proceeds anonymously, while a valid
+        // customer Bearer JWT populates it so creation can stamp
+        // `customer_id`. (Verified against framework 2.18 authenticate:
+        // getAuthContextFromJwtToken swallows verify errors to null.)
+        authenticate("customer", ["session", "bearer"], {
+          allowUnauthenticated: true,
+        }),
         // Counts POST requests only, so browsing the showcase is not limited.
         showcaseInquiryRateLimiter.middleware,
       ],
@@ -759,12 +805,19 @@ export default defineMiddlewares({
         authenticate("customer", ["session", "bearer"], {
           allowUnregistered: false,
         }),
-        (
-          req: MedusaRequest,
-          _res: MedusaResponse,
-          next: MedusaNextFunction,
-        ) => {
-          assertMarketplaceCoreLocalMode();
+        (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+          // Customer inquiries are production routes (flag-gated below,
+          // customer JWT already enforced above); every other
+          // /store/customer/* route stays dev/test-only.
+          if (isCustomerInquiriesRoute(req)) {
+            if (!isInquiryChatEnabled()) {
+              return res
+                .status(404)
+                .json({ type: "not_found", message: "Not found." });
+            }
+          } else {
+            assertMarketplaceCoreLocalMode();
+          }
           if (req.body && typeof req.body === "object") {
             (req as unknown as { sanitizedLogBody: unknown }).sanitizedLogBody =
               sanitizeLogPayload(req.body as Record<string, unknown>);
@@ -816,6 +869,8 @@ export default defineMiddlewares({
 
           const isNativeCustomerRoute = isAllowedNativeCustomerStoreRoute(req);
 
+          const isCustomerInquiryRoute = isCustomerInquiriesRoute(req);
+
           if (isArtisanApplicationPost) {
             return publicArtisanIntakeRateLimiter.middleware(req, res, next);
           }
@@ -823,6 +878,7 @@ export default defineMiddlewares({
           if (
             isCatalogGet ||
             isCustomerOrderOrReviewRoute ||
+            isCustomerInquiryRoute ||
             isPublicProductReviewsGet ||
             isNativeCustomerRoute
           ) {

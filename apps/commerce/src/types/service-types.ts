@@ -158,6 +158,8 @@ export type BuyerContactChannel =
 export type CreatePersistedListingInquiryInput = {
   listingId: string;
   vendorId: string;
+  /** Authenticated customer actor at creation, or null for anonymous buyers. */
+  customerId?: string | null;
   buyerName: string;
   buyerContactChannel: BuyerContactChannel;
   buyerContactValue: string;
@@ -207,6 +209,30 @@ export type GetBuyerInquiryThreadInput = {
 
 export type PostBuyerInquiryMessageInput = {
   rawToken: string;
+  body: string;
+};
+
+export type ListCustomerInquiriesInput = {
+  customerId: string;
+  limit?: number | null;
+  cursor?: string | null;
+};
+
+export type ListCustomerInquiriesResult = {
+  inquiries: Record<string, unknown>[];
+  next_cursor: string | null;
+};
+
+export type CustomerInquiryThreadInput = {
+  customerId: string;
+  inquiryId: string;
+  since?: Date | string | null;
+  limit?: number | null;
+};
+
+export type PostCustomerInquiryMessageInput = {
+  customerId: string;
+  inquiryId: string;
   body: string;
 };
 
@@ -353,6 +379,15 @@ export type MarketplaceServiceType = {
   ) => Promise<Record<string, unknown>>;
   postBuyerInquiryMessage: (
     input: PostBuyerInquiryMessageInput,
+  ) => Promise<PostInquiryMessageResult>;
+  listCustomerInquiries: (
+    input: ListCustomerInquiriesInput,
+  ) => Promise<ListCustomerInquiriesResult>;
+  getCustomerInquiryThread: (
+    input: CustomerInquiryThreadInput,
+  ) => Promise<Record<string, unknown>>;
+  postCustomerInquiryMessage: (
+    input: PostCustomerInquiryMessageInput,
   ) => Promise<PostInquiryMessageResult>;
   createListingReviews: (
     data: Record<string, unknown>,

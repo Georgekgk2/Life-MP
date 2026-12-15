@@ -47,6 +47,7 @@ const LISTING_DETAIL_COLUMNS = {
 };
 
 const EXPECTED_INDEXES = [
+  "IDX_listing_inquiry_customer_last_message_at",
   "IDX_listing_media_listing_id",
   "UQ_listing_media_active_listing_position",
   "UQ_parent_order_order_number",
@@ -101,6 +102,13 @@ describe("Migration contract (catalog-provider-core)", () => {
       expect(tables.rows.map((row) => row.table_name)).toEqual(
         [...EXPECTED_TABLES].sort(),
       );
+
+      const customerIdColumn = await client.query(
+        `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'listing_inquiry' AND column_name = 'customer_id'`,
+      );
+      expect(customerIdColumn.rows).toEqual([
+        { data_type: "text", is_nullable: "YES", column_default: null },
+      ]);
 
       const contacts = await client.query(
         `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'vendor_profile' AND column_name = 'public_contacts'`,
@@ -270,6 +278,28 @@ describe("Migration contract (catalog-provider-core)", () => {
       expect(mediaPositionIndex.rows).toHaveLength(1);
       expect(mediaPositionIndex.rows[0]?.indisunique).toBe(true);
       expect(mediaPositionIndex.rows[0]?.predicate).toMatch(
+        /deleted_at\s+IS\s+NULL/,
+      );
+
+      const customerInquiryIndex = await client.query<{
+        indisunique: boolean;
+        predicate: string | null;
+      }>(
+        `
+        SELECT
+          index_class.relname AS indexname,
+          pg_index.indisunique,
+          pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+        FROM pg_index
+        INNER JOIN pg_class AS index_class
+          ON index_class.oid = pg_index.indexrelid
+        WHERE index_class.relname = 'IDX_listing_inquiry_customer_last_message_at';
+      `,
+      );
+
+      expect(customerInquiryIndex.rows).toHaveLength(1);
+      expect(customerInquiryIndex.rows[0]?.indisunique).toBe(false);
+      expect(customerInquiryIndex.rows[0]?.predicate).toMatch(
         /deleted_at\s+IS\s+NULL/,
       );
     } finally {

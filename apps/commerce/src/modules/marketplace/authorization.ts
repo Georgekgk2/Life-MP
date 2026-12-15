@@ -41,6 +41,19 @@ export function resolveAuthenticatedActorId(
   return requireActorId(authContext);
 }
 
+/**
+ * Optional-auth counterpart used only where anonymous use stays legal
+ * (buyer inquiry creation): a missing or actorless auth context yields
+ * `null` instead of throwing, so the caller can proceed anonymously and
+ * stamp `customer_id` only when a real customer actor was resolved.
+ */
+export function resolveOptionalAuthenticatedActorId(
+  authContext: AuthContextInput | undefined,
+): string | null {
+  const actorId = authContext?.actor_id;
+  return typeof actorId === "string" && actorId.length > 0 ? actorId : null;
+}
+
 type VendorMemberRecord = {
   id: string;
   vendor_id: string;

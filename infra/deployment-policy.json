@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-ecc3fc7",
+    "id": "DEMO-UPDATE-f287f50",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "ecc3fc7ff1c0f389e17c6a356da5988541dba9e3",
-    "release_run_id": 49644282567,
+    "source_commit": "f287f5084701e6ed2091a2c8b37fa49b9f915930",
+    "release_run_id": 49671806967,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-ecc3fc7",
+    "host_backup_directory": "/var/backups/life-mp/demo-f287f50",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:b2d6ba4388033c434f6d1773140a6a81fcd5789e5065b5123867696821ad2010",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:1b7a45aaba85b73a05ff1596266db1cad06b534a15424e343aed2268652a358e"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:80c61d5bb504a197b9f159d84d56b81ae7c9dee99ce18bb4d0fdd2612f7610c4",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:169497eb50596b929baf3b29447a6f9608f4758604b2567731a58eefb8bc9265"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "ed40095fa0ecee7c40936b8d1b119c14f4bd4f73353508d1899cd07743b59010"
+      "sha256": "7ac1ad8a80d5b4660fc625606973918162222a076398a15b689bb08c8e233e8a"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-ecc3fc7 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-ecc3fc7 adds the orders gate 503 middleware and inquiry created_at reload fixes (PR #291) with no schema migration between 9036736 and ecc3fc7; cumulative schema remains 197 migrations.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-f287f50 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-f287f50 opens artisan registration by removing the invite-code gate (PR #294) with no schema migration between ecc3fc7 and f287f50; cumulative schema remains 197 migrations. Open registration depends on prod ARTISAN_CABINET_MODE=closed-beta remaining set (cabinet-access kill-switch preserved by design; unsetting it fail-closes the cabinet); no env changes in this grant.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

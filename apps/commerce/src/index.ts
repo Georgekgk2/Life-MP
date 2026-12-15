@@ -14,3 +14,5 @@ export type CommerceImplementationBoundary =
 export * from "./services/monobank-payment-adapter";
 export * from "./services/payment-adapter";
 export * from "./services/postgres-webhook-ledger";
+export * from "./services/liqpay-payment-adapter";
+export * from "./services/liqpay-payment-provider";

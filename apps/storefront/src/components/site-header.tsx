@@ -39,7 +39,6 @@ export function SiteHeader({
   const menuToggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (showcase) return;
     let active = true;
     void fetchCustomerMe()
       .then((customer: CustomerDto | null) => {
@@ -135,17 +134,15 @@ export function SiteHeader({
               )}
             </ul>
             <div className="site-navigation__mobile-actions">
-              {showcase ? null : (
-                <Link
-                  className="button button--secondary"
-                  href="/account"
-                  onClick={closeMenu}
-                >
-                  {profileLabel === "Профіль"
-                    ? "Особистий кабінет"
-                    : profileLabel}
-                </Link>
-              )}
+              <Link
+                className="button button--secondary"
+                href="/account"
+                onClick={closeMenu}
+              >
+                {profileLabel === "Профіль"
+                  ? "Особистий кабінет"
+                  : profileLabel}
+              </Link>
               <Link
                 className="button button--primary"
                 href="/join-as-artisan"
@@ -158,21 +155,36 @@ export function SiteHeader({
 
           <div className="site-header__actions">
             {showcase ? (
-              <Link
-                href="/saved"
-                className="site-header__action site-header__saved-link"
-                aria-label={
-                  savedCount > 0 ? `Збережене: ${savedCount}` : "Збережене"
-                }
-              >
-                <span aria-hidden="true">♡</span>
-                <span className="site-header__action-label">Збережене</span>
-                {savedCount > 0 && (
-                  <span className="site-header__saved-badge" aria-hidden="true">
-                    {savedCount}
+              <>
+                <Link
+                  href="/saved"
+                  className="site-header__action site-header__saved-link"
+                  aria-label={
+                    savedCount > 0 ? `Збережене: ${savedCount}` : "Збережене"
+                  }
+                >
+                  <span aria-hidden="true">♡</span>
+                  <span className="site-header__action-label">Збережене</span>
+                  {savedCount > 0 && (
+                    <span
+                      className="site-header__saved-badge"
+                      aria-hidden="true"
+                    >
+                      {savedCount}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/account"
+                  className="site-header__action site-header__profile-link"
+                  aria-label="Особистий кабінет покупця"
+                >
+                  <span aria-hidden="true">◯</span>
+                  <span className="site-header__action-label">
+                    {profileLabel}
                   </span>
-                )}
-              </Link>
+                </Link>
+              </>
             ) : (
               <>
                 <button

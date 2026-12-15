@@ -360,6 +360,14 @@ function handlerFor(options: {
     if (query.includes('FROM "catalog_listing"')) {
       return [{ ...listingInfo }];
     }
+    // Reload-by-id after create: no persisted row registered here, so the
+    // service falls back to the (timestamp-bearing) mock create return.
+    if (
+      query.includes('FROM "inquiry_message"') &&
+      query.includes('"id" = ?')
+    ) {
+      return [];
+    }
     if (query.includes('FROM "inquiry_message"')) {
       return options.messages ?? messages;
     }

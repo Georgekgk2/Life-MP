@@ -123,6 +123,7 @@ function handlerFor(options: {
   row?: Record<string, unknown> | null;
   counts?: number[];
   listRows?: Record<string, unknown>[];
+  createdMessage?: Record<string, unknown> | null;
 }): ManagerHandler {
   const counts = [...(options.counts ?? [])];
   return (query, params) => {
@@ -148,6 +149,15 @@ function handlerFor(options: {
     }
     if (query.includes('FROM "catalog_listing"')) {
       return [{ ...listingInfo }];
+    }
+    // Reload-by-id after create (serializeCreatedInquiryMessage): only the
+    // persisted created row matches; absence exercises the fallback path.
+    if (
+      query.includes('FROM "inquiry_message"') &&
+      query.includes('"id" = ?')
+    ) {
+      const created = options.createdMessage ?? null;
+      return created && created["id"] === params[0] ? [created] : [];
     }
     if (query.includes('FROM "inquiry_message"')) {
       return messages;
@@ -184,6 +194,10 @@ type InquiryServiceInternals = {
     context: object,
   ) => Promise<Record<string, unknown>>;
   postBuyerInquiryMessage_: (
+    input: object,
+    context: object,
+  ) => Promise<Record<string, unknown>>;
+  postVendorInquiryMessage_: (
     input: object,
     context: object,
   ) => Promise<Record<string, unknown>>;
@@ -420,6 +434,102 @@ describe("customer inquiry service: list/detail/post scoping", () => {
     expect(JSON.stringify(service.createAuditEvents.mock.calls)).not.toContain(
       "Дякую!",
     );
+  });
+
+  it("cabinet post returns the persisted created_at when the create return lacks timestamps", async () => {
+    const persistedAt = new Date("2026-12-14T11:00:00.000Z");
+    const { service, manager, tx } = buildService(
+      handlerFor({
+        row: inquiryRow(),
+        counts: [0, 0],
+        createdMessage: {
+          id: "msg_new",
+          inquiry_id: "inq_1",
+          sender: "buyer",
+          body: "Дякую!",
+          created_at: persistedAt,
+        },
+      }),
+    );
+    // Faithful to production MedusaService creates: no DB timestamps on the
+    // returned object (created_at would serialize as null without reload).
+    service.createInquiryMessages = vi.fn(
+      async (data: Record<string, unknown>) => ({ id: "msg_new", ...data }),
+    );
+    const result = await internals(service).postCustomerInquiryMessage_(
+      { customerId: "cus_1", inquiryId: "inq_1", body: "Дякую!" },
+      tx,
+    );
+    const message = result["message"] as Record<string, unknown>;
+    expect(message["created_at"]).toEqual(persistedAt);
+    expect(JSON.stringify(message)).toContain("2026-12-14T11:00:00.000Z");
+    expect(
+      manager.execute.mock.calls.some(
+        ([q, p]) =>
+          String(q).includes('FROM "inquiry_message"') &&
+          String(q).includes('"id" = ?') &&
+          p?.[0] === "msg_new",
+      ),
+    ).toBe(true);
+  });
+
+  it("token post returns the persisted created_at when the create return lacks timestamps", async () => {
+    const persistedAt = new Date("2026-12-14T11:00:00.000Z");
+    const { service, tx } = buildService(
+      handlerFor({
+        row: inquiryRow(),
+        counts: [0, 0],
+        createdMessage: {
+          id: "msg_new",
+          inquiry_id: "inq_1",
+          sender: "buyer",
+          body: "Токенне повідомлення",
+          created_at: persistedAt,
+        },
+      }),
+    );
+    service.createInquiryMessages = vi.fn(
+      async (data: Record<string, unknown>) => ({ id: "msg_new", ...data }),
+    );
+    const result = await internals(service).postBuyerInquiryMessage_(
+      { rawToken: fakeToken, body: "Токенне повідомлення" },
+      tx,
+    );
+    const message = result["message"] as Record<string, unknown>;
+    expect(message["created_at"]).toEqual(persistedAt);
+    expect(JSON.stringify(message)).toContain("2026-12-14T11:00:00.000Z");
+  });
+
+  it("vendor post returns the persisted created_at when the create return lacks timestamps", async () => {
+    const persistedAt = new Date("2026-12-14T11:00:00.000Z");
+    const { service, tx } = buildService(
+      handlerFor({
+        row: inquiryRow(),
+        counts: [0, 0],
+        createdMessage: {
+          id: "msg_new",
+          inquiry_id: "inq_1",
+          sender: "vendor",
+          body: "Так, чашка є в наявності.",
+          created_at: persistedAt,
+        },
+      }),
+    );
+    service.createInquiryMessages = vi.fn(
+      async (data: Record<string, unknown>) => ({ id: "msg_new", ...data }),
+    );
+    const result = await internals(service).postVendorInquiryMessage_(
+      {
+        vendorId: "vnd_1",
+        actorId: "member_1",
+        inquiryId: "inq_1",
+        body: "Так, чашка є в наявності.",
+      },
+      tx,
+    );
+    const message = result["message"] as Record<string, unknown>;
+    expect(message["created_at"]).toEqual(persistedAt);
+    expect(JSON.stringify(message)).toContain("2026-12-14T11:00:00.000Z");
   });
 
   it("token path still audits as public_visitor through the shared core", async () => {

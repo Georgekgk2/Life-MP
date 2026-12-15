@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-29bd99d`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-2bb913c`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -858,3 +858,11 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-a9e6e5f`; схему БД не відновлювати.
 - **Стан:** Merged; promotion pending. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
 - **Обмеження:** env LiqPay і `MEDUSA_PUBLISHABLE_KEY` не додаються (commerce store namespace використовує свій синтетичний publishable key, реєстрація LiqPay лишається env-gated OFF через відсутність env); глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.
+### DEMO-UPDATE-2bb913c — посилання на кабінет покупця в хедері showcase, промоція без міграцій
+
+- **Кандидат збірки:** main `2bb913c1d28e698f760086b1b2a1873458ad2d59`; PR #268 (посилання на кабінет покупця в хедері showcase); GitHub Release Container Images run 49510971183 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:9721c1d720c513441c96641df11a4c5f790971516e358736c169ba9808f151e9`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:cb4bb9ace96063d5f24fa6460953ffe15c0926d20a11066405f04cfe6b90e725`.
+- **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()`: preflight вимагає нуль незастосованих міграцій в образі, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему. Між `29bd99d` і `2bb913c` schema не змінювалася (лише `site-header.tsx` і e2e-тест showcase; міграцій у діапазоні немає).
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-29bd99d`; схему БД не відновлювати.
+- **Стан:** Merged; promotion pending. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
+- **Обмеження:** env продакшн-пара не змінюється; глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

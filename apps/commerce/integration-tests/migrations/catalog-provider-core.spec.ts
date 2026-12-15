@@ -302,6 +302,44 @@ describe("Migration contract (catalog-provider-core)", () => {
       expect(customerInquiryIndex.rows[0]?.predicate).toMatch(
         /deleted_at\s+IS\s+NULL/,
       );
+
+      // Column order and direction are contractual (keyset pagination):
+      // exactly (customer_id ASC, last_message_at DESC). indoption bit 0
+      // marks a DESC column; indkey lists attribute numbers in index order.
+      const customerInquiryIndexColumns = await client.query<{
+        columns: string[];
+        descending: boolean[];
+      }>(
+        `
+        SELECT
+          array_agg(attr.attname ORDER BY key_ord.ordinality) AS columns,
+          array_agg(
+            (((string_to_array(pg_index.indoption::text, ' ')::int[])[key_ord.ordinality] & 1) <> 0)
+            ORDER BY key_ord.ordinality
+          ) AS descending
+        FROM pg_index
+        INNER JOIN pg_class AS index_class
+          ON index_class.oid = pg_index.indexrelid
+        INNER JOIN LATERAL unnest(
+          string_to_array(pg_index.indkey::text, ' ')::smallint[]
+        ) WITH ORDINALITY AS key_ord(attnum, ordinality) ON true
+        INNER JOIN pg_attribute AS attr
+          ON attr.attrelid = pg_index.indrelid
+          AND attr.attnum = key_ord.attnum
+        WHERE index_class.relname = 'IDX_listing_inquiry_customer_last_message_at'
+        GROUP BY pg_index.indexrelid;
+      `,
+      );
+
+      expect(customerInquiryIndexColumns.rows).toHaveLength(1);
+      expect(customerInquiryIndexColumns.rows[0]?.columns).toEqual([
+        "customer_id",
+        "last_message_at",
+      ]);
+      expect(customerInquiryIndexColumns.rows[0]?.descending).toEqual([
+        false,
+        true,
+      ]);
     } finally {
       await client.end();
     }

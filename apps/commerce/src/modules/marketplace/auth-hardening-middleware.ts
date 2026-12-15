@@ -37,6 +37,20 @@ export const staffLoginRateLimiter = createPublicIntakeRateLimiter({
   windowMs: WINDOW_MS,
   message: RATE_LIMIT_MESSAGE,
 });
+/** Mirrors the vendor auth login budget (30 per IP / 600 global per 15 min). */
+export const customerLoginRateLimiter = createPublicIntakeRateLimiter({
+  maxRequests: 30,
+  globalMaxRequests: 600,
+  windowMs: WINDOW_MS,
+  message: RATE_LIMIT_MESSAGE,
+});
+/** Mirrors the vendor auth registration budget (15 per IP / 300 global per 15 min). */
+export const customerRegistrationRateLimiter = createPublicIntakeRateLimiter({
+  maxRequests: 15,
+  globalMaxRequests: 300,
+  windowMs: WINDOW_MS,
+  message: RATE_LIMIT_MESSAGE,
+});
 
 function rejectNotFound(res: MedusaResponse): void {
   res.status(404).json({
@@ -148,6 +162,36 @@ export function validatePasswordUpdateBody(
 }
 
 /**
+ * Customer registration carries the usual register fields (email, password,
+ * profile data), so unlike the password-update validator this only checks
+ * the password length and leaves the rest of the body untouched. Mirrors
+ * the vendor registration password policy in `src/api/middlewares.ts`.
+ */
+export function enforceCustomerRegistrationPasswordPolicy(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+): void {
+  const body =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)
+      : null;
+  const password = body?.["password"];
+  if (
+    typeof password !== "string" ||
+    password.length < 8 ||
+    password.length > 128
+  ) {
+    res.status(400).json({
+      type: "invalid_data",
+      message: "Пароль має містити від 8 до 128 символів.",
+    });
+    return;
+  }
+  next();
+}
+
+/**
  * Entries without `methods` are registered by Medusa as global middleware and
  * run first; single-segment matchers also cover the bare `/admin` and `/auth`.
  */
@@ -164,6 +208,35 @@ export const authHardeningRoutes: MiddlewareRoute[] = [
   },
   {
     matcher: "/auth/vendor/emailpass/update",
+    methods: ["POST"],
+    middlewares: [
+      passwordResetUpdateRateLimiter.middleware,
+      validatePasswordUpdateBody,
+    ],
+  },
+  {
+    matcher: "/auth/customer/emailpass",
+    methods: ["POST"],
+    middlewares: [customerLoginRateLimiter.middleware],
+  },
+  {
+    matcher: "/auth/customer/emailpass/register",
+    methods: ["POST"],
+    middlewares: [
+      customerRegistrationRateLimiter.middleware,
+      enforceCustomerRegistrationPasswordPolicy,
+    ],
+  },
+  {
+    matcher: "/auth/customer/emailpass/reset-password",
+    methods: ["POST"],
+    middlewares: [
+      passwordResetRequestRateLimiter.middleware,
+      validatePasswordResetRequest,
+    ],
+  },
+  {
+    matcher: "/auth/customer/emailpass/update",
     methods: ["POST"],
     middlewares: [
       passwordResetUpdateRateLimiter.middleware,

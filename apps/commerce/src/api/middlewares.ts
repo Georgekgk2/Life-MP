@@ -65,6 +65,41 @@ export function isVendorAuthLoginRequest(req: {
   );
 }
 
+/**
+ * The only native Medusa customer-account routes opened through the
+ * `/store/*` catch-all below: customer creation (actorless register token),
+ * the JWT-scoped `/store/customers/me*` profile/address routes, and the
+ * order list (whose `customer_id` Medusa overwrites from the JWT). The
+ * order detail route (`GET /store/orders/:id`) has no core auth and stays
+ * closed, as do carts and every other native Store API route.
+ */
+export function isAllowedNativeCustomerStoreRoute(req: {
+  method?: string;
+  originalUrl?: string;
+  path?: string;
+  url?: string;
+}): boolean {
+  const rawUrl = req.originalUrl || req.path || req.url || "";
+  const targetPath = rawUrl.split("?")[0]?.replace(/\/+$/, "") ?? "";
+  if (
+    targetPath.includes("//") ||
+    targetPath.includes("%") ||
+    targetPath.split("/").includes("..")
+  ) {
+    return false;
+  }
+  if (req.method === "POST" && targetPath === "/store/customers") {
+    return true;
+  }
+  if (
+    targetPath === "/store/customers/me" ||
+    targetPath.startsWith("/store/customers/me/")
+  ) {
+    return true;
+  }
+  return req.method === "GET" && targetPath === "/store/orders";
+}
+
 function assertArtisanCabinetAccessMiddleware(
   _req: Parameters<ReturnType<typeof authenticate>>[0],
   _res: Parameters<ReturnType<typeof authenticate>>[1],
@@ -779,6 +814,8 @@ export default defineMiddlewares({
             req.method === "GET" &&
             /^\/store\/catalog\/products\/[^/]+\/reviews$/.test(targetPath);
 
+          const isNativeCustomerRoute = isAllowedNativeCustomerStoreRoute(req);
+
           if (isArtisanApplicationPost) {
             return publicArtisanIntakeRateLimiter.middleware(req, res, next);
           }
@@ -786,7 +823,8 @@ export default defineMiddlewares({
           if (
             isCatalogGet ||
             isCustomerOrderOrReviewRoute ||
-            isPublicProductReviewsGet
+            isPublicProductReviewsGet ||
+            isNativeCustomerRoute
           ) {
             return next();
           }

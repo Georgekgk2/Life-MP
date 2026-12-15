@@ -76,7 +76,19 @@ export function SaveButton({
       title={label}
     >
       <span aria-hidden="true" className="save-button__icon">
-        {saved ? "❤️" : "🤍"}
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill={saved ? "currentColor" : "none"}
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M19.8 4.6a5 5 0 0 0-7.1 0l-.7.7-.7-.7a5 5 0 1 0-7.1 7.1l7.8 7.8 7.8-7.8a5 5 0 0 0 0-7.1Z" />
+        </svg>
       </span>
       {showLabel && (
         <span className="save-button__label">

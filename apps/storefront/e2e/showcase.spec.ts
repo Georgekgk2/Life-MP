@@ -142,9 +142,10 @@ test.describe("public showcase", () => {
     const saveButton = page.getByRole("button", {
       name: "Зберегти позицію: Глиняна чашка",
     });
-    // Card save button uses the md size so the «Зберегти» label fits.
-    await expect(saveButton).toHaveClass(/save-button--md/);
-    await expect(saveButton).toContainText("Зберегти");
+    // Redesign slice 1: card save is a 44px icon-only heart overlay (sm);
+    // the labelled md variant remains on the detail page.
+    await expect(saveButton).toHaveClass(/save-button--sm/);
+    await expect(saveButton).toHaveClass(/card-save-overlay/);
     await saveButton.click();
     await page.getByRole("link", { name: "Збережене: 1" }).click();
     await expect(

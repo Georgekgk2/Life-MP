@@ -183,6 +183,31 @@ function Unavailable() {
   );
 }
 
+/** Small maker avatar row media: profile photo when present, else initials. */
+function MakerAvatar({
+  name,
+  photo,
+  handle,
+}: {
+  name: string;
+  photo?: { id: string } | null | undefined;
+  handle?: string | undefined;
+}) {
+  return (
+    <span className="card-maker-avatar" aria-hidden="true">
+      {photo && handle ? (
+        <img
+          src={getPublicArtisanPhotoUrl(handle, photo.id)}
+          alt=""
+          loading="lazy"
+        />
+      ) : (
+        getArtisanInitials(name)
+      )}
+    </span>
+  );
+}
+
 function ListingCard({
   listing,
   returnTo,
@@ -197,58 +222,29 @@ function ListingCard({
 
   return (
     <article className="card product-card">
-      <Link
-        href={returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href}
-        className="card__visual card__visual-link"
-        tabIndex={-1}
-        aria-hidden="true"
-      >
-        {cover ? (
-          <img
-            className="card__image"
-            src={photoSrc(listing, cover.id)}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
-          <span className="card__image-fallback">Фото ще немає</span>
-        )}
-      </Link>
-      <div className="card__content">
-        <p className="card__eyebrow">
-          {artisanListingTypeLabels[listing.listing_type]}
-          {formats ? ` · ${formats}` : ""}
-        </p>
-        <h3 className="card__title">
-          <Link
-            className="card__title-link"
-            href={
-              returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href
-            }
-          >
-            {listing.title}
-          </Link>
-        </h3>
-        <p className="card__description showcase-clamp">
-          {listing.description}
-        </p>
-        {listing.rating_summary && listing.rating_summary.review_count >= 1 ? (
-          <p className="showcase-rating">
-            <RatingPill summary={listing.rating_summary} />
-          </p>
-        ) : null}
-        <div className="card__meta product-card__meta">
-          <strong>{formatListingPrice(listing) ?? "Ціна за запитом"}</strong>
-          <Link
-            className="text-link"
-            href={`/people/${listing.artisan.handle}`}
-          >
-            {listing.artisan.name}
-          </Link>
-        </div>
+      <div className="card-media-wrap">
+        <Link
+          href={
+            returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href
+          }
+          className="card__visual card__visual-link"
+          tabIndex={-1}
+          aria-hidden="true"
+        >
+          {cover ? (
+            <img
+              className="card__image"
+              src={photoSrc(listing, cover.id)}
+              alt=""
+              loading="lazy"
+            />
+          ) : (
+            <span className="card__image-fallback">Фото ще немає</span>
+          )}
+        </Link>
         <SaveButton
-          size="md"
-          showLabel
+          size="sm"
+          className="card-save-overlay"
           priceOnRequest={savedPrice.priceOnRequest}
           priceLabel={savedPrice.priceLabel}
           isShowcase
@@ -267,6 +263,46 @@ function ListingCard({
             isSynthetic: false,
           }}
         />
+      </div>
+      <div className="card__content">
+        <p className="card__eyebrow">
+          {artisanListingTypeLabels[listing.listing_type]}
+          {formats ? ` · ${formats}` : ""}
+        </p>
+        <h3 className="card__title">
+          <Link
+            className="card__title-link"
+            href={
+              returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href
+            }
+          >
+            {listing.title}
+          </Link>
+        </h3>
+        <p className="card-maker-row">
+          <MakerAvatar
+            name={listing.artisan.name}
+            photo={listing.artisan.photo}
+            handle={listing.artisan.handle}
+          />
+          <Link
+            className="text-link"
+            href={`/people/${listing.artisan.handle}`}
+          >
+            {listing.artisan.name}
+          </Link>
+        </p>
+        <p className="card__price">
+          {formatListingPrice(listing) ?? "Ціна за запитом"}
+        </p>
+        <p className="card__description showcase-clamp">
+          {listing.description}
+        </p>
+        {listing.rating_summary && listing.rating_summary.review_count >= 1 ? (
+          <p className="showcase-rating">
+            <RatingPill summary={listing.rating_summary} />
+          </p>
+        ) : null}
       </div>
     </article>
   );
@@ -367,14 +403,19 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
 
   return (
     <article className="card product-card" data-demo-product>
-      <Link
-        href={href}
-        className="card__visual card__visual-link"
-        tabIndex={-1}
-        aria-hidden="true"
-      >
-        <CardImage src={product.imageSrc} alt="" />
-      </Link>
+      <div className="card-media-wrap">
+        <Link
+          href={href}
+          className="card__visual card__visual-link"
+          tabIndex={-1}
+          aria-hidden="true"
+        >
+          <CardImage src={product.imageSrc} alt="" />
+        </Link>
+        <span className="badge badge--demo card-media-badge">
+          Демо-оголошення
+        </span>
+      </div>
       <div className="card__content">
         <p className="card__eyebrow">
           {artisanListingTypeLabels[meta.listing_type]}
@@ -385,6 +426,13 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
             {product.name}
           </Link>
         </h3>
+        <p className="card-maker-row">
+          <MakerAvatar name={product.provider.name} />
+          <span>{product.provider.name}</span>
+        </p>
+        <p className="card__price">
+          {formatListingPrice(meta) ?? formatHryvnia(product.priceUah)}
+        </p>
         <p className="card__description showcase-clamp">
           {product.description}
         </p>
@@ -394,15 +442,6 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
             {[product.duration, participation].filter(Boolean).join(" · ")}
           </p>
         ) : null}
-        <div className="card__meta product-card__meta">
-          <strong>
-            {formatListingPrice(meta) ?? formatHryvnia(product.priceUah)}
-          </strong>
-          <span>{product.provider.name}</span>
-        </div>
-        <p>
-          <span className="badge badge--demo">Демо-оголошення</span>
-        </p>
       </div>
     </article>
   );
@@ -426,7 +465,7 @@ function DemoProductsSection({
     <section
       aria-labelledby="demo-products-title"
       data-demo-products
-      className="showcase-stack"
+      className="showcase-stack showcase-demo-section"
     >
       <div>
         <p className="section-heading__eyebrow">Демо</p>
@@ -494,7 +533,7 @@ function DemoPeopleSection({ people }: { people: readonly Person[] }) {
     <section
       aria-labelledby="demo-people-title"
       data-demo-people
-      className="showcase-stack"
+      className="showcase-stack showcase-demo-section"
     >
       <div>
         <p className="section-heading__eyebrow">Демо</p>

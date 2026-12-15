@@ -97,14 +97,14 @@ afterEach(() => {
 });
 
 describe("customer BFF cookie flags", () => {
-  it("sets httpOnly lax path=/account maxAge=10h, Secure only in production", async () => {
+  it("sets httpOnly lax path=/ maxAge=10h, Secure only in production", async () => {
     const res = customerError("validation");
     setCustomerSessionCookie(res, "tok123");
     const cookie = res.cookies.get(CUSTOMER_SESSION_COOKIE);
     expect(cookie?.value).toBe("tok123");
     expect(cookie?.httpOnly).toBe(true);
     expect(cookie?.sameSite).toBe("lax");
-    expect(cookie?.path).toBe("/account");
+    expect(cookie?.path).toBe("/");
     expect(cookie?.maxAge).toBe(60 * 60 * 10);
     expect(cookie?.secure).toBe(false);
 
@@ -123,7 +123,13 @@ describe("customer BFF cookie flags", () => {
     const cleared = res.cookies.get(CUSTOMER_SESSION_COOKIE);
     expect(cleared?.value).toBe("");
     expect(cleared?.maxAge).toBe(0);
-    expect(cleared?.path).toBe("/account");
+    // `.get()` returns the last-written entry (legacy /account clear), so
+    // path coverage is asserted on the raw Set-Cookie headers below.
+    // Legacy Path=/account cookies must also be cleared, or a pre-upgrade
+    // session would survive logout on the same browser until expiry.
+    const setCookies = res.headers.getSetCookie();
+    expect(setCookies.some((c) => /Path=\/(;|$)/.test(c))).toBe(true);
+    expect(setCookies.some((c) => c.includes("Path=/account"))).toBe(true);
 
     const unauthorized = sanitizeUpstreamErrorResponse(401);
     expect(unauthorized.status).toBe(401);

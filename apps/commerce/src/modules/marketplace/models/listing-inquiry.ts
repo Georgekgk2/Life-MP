@@ -4,6 +4,7 @@ export const ListingInquiry = model.define("listing_inquiry", {
   id: model.id().primaryKey(),
   listing_id: model.text(),
   vendor_id: model.text(),
+  customer_id: model.text().nullable(),
   buyer_name: model.text(),
   buyer_contact_channel: model.enum([
     "email",

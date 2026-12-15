@@ -16,7 +16,11 @@ import {
 
 export const CUSTOMER_SESSION_COOKIE = "life_customer_session";
 
-const CUSTOMER_COOKIE_PATH = "/account";
+// Path "/" (not "/account") so the session cookie also reaches the
+// creation BFF under /showcase/api (and /inquiry/api), which optionally
+// forwards the identity to Commerce when an inquiry is created. The cookie
+// stays httpOnly/lax with the same 10h lifetime; only its scope widens.
+const CUSTOMER_COOKIE_PATH = "/";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 10; // 10 hours
 // The token is echoed into an Authorization header, so control characters and
 // other surprises in a forged cookie must never reach the upstream request.
@@ -30,6 +34,7 @@ const CUSTOMER_ERRORS = {
   cross_site: { status: 403, message: "Cross-site request rejected." },
   not_found: { status: 404, message: "Resource not found." },
   conflict: { status: 409, message: "Resource conflict." },
+  inquiry_closed: { status: 409, message: "Inquiry is closed." },
   rate_limited: { status: 429, message: "Too many requests." },
   server: { status: 502, message: "Upstream request failed." },
   service_unavailable: {
@@ -98,6 +103,7 @@ export function setCustomerSessionCookie(
 }
 
 export function clearCustomerSessionCookie(res: NextResponse): void {
+  const secure = process.env["NODE_ENV"] === "production" ? "; Secure" : "";
   res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
@@ -105,6 +111,15 @@ export function clearCustomerSessionCookie(res: NextResponse): void {
     path: CUSTOMER_COOKIE_PATH,
     maxAge: 0,
   });
+  // Legacy Phase-1 cookies were scoped to Path=/account; browsers key
+  // cookies by (name, path), so clearing only the new Path=/ entry would
+  // leave a pre-upgrade session alive after logout until its 10h expiry.
+  // Appended raw: a second cookies.set with the same name collapses into
+  // the first entry in this Next version and would drop this header.
+  res.headers.append(
+    "Set-Cookie",
+    `${CUSTOMER_SESSION_COOKIE}=; Path=/account; Max-Age=0; HttpOnly; SameSite=lax${secure}`,
+  );
 }
 
 export function isCustomerToken(value: unknown): value is string {

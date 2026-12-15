@@ -194,6 +194,62 @@ export function toVendorInquirySummary(
   };
 }
 
+export function toBuyerInquirySummary(
+  row: InquiryRow,
+  listingTitle: string | null,
+  vendorName: string | null,
+  latestPreview: string | null,
+  unreadCount: number,
+): Record<string, unknown> {
+  // Buyer-safe allow-list: never the token hash, vendor_id, or the buyer's
+  // own stored contact value (the customer already knows their own contact
+  // details; echoing them back here is unnecessary exposure).
+  return {
+    id: row["id"] ?? null,
+    listing_id: row["listing_id"] ?? null,
+    listing_title: listingTitle ?? stringOrNull(row["listing_title"]),
+    vendor_name: vendorName ?? stringOrNull(row["vendor_name"]),
+    status: row["status"] ?? null,
+    quote_label: stringOrNull(row["quote_label"]),
+    quote_price_uah: numberOrNull(row["quote_price_uah"]),
+    last_message_at: dateOrNull(row["last_message_at"]),
+    created_at: dateOrNull(row["created_at"]),
+    completed_at: dateOrNull(row["completed_at"]),
+    latest_message_preview:
+      typeof latestPreview === "string" ? latestPreview.slice(0, 120) : null,
+    unread_count: unreadCount,
+  };
+}
+
+export type BuyerInquiryCursor = {
+  last_message_at: string;
+  id: string;
+};
+
+export function encodeBuyerInquiryCursor(cursor: BuyerInquiryCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+export function decodeBuyerInquiryCursor(
+  raw: string,
+): BuyerInquiryCursor | null {
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(raw, "base64url").toString("utf8"),
+    ) as Record<string, unknown>;
+    const lastMessageAt = parsed["last_message_at"];
+    const id = parsed["id"];
+    if (typeof lastMessageAt !== "string" || typeof id !== "string") {
+      return null;
+    }
+    const time = new Date(lastMessageAt).getTime();
+    if (!Number.isFinite(time) || id.length === 0) return null;
+    return { last_message_at: new Date(time).toISOString(), id };
+  } catch {
+    return null;
+  }
+}
+
 export function toBuyerInquiryThread(
   inquiry: InquiryRow,
   listingInfo: InquiryListingInfo,

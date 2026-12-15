@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -9,20 +15,21 @@ import { useSaved } from "@/context/saved-context";
 import { formatHryvnia } from "@/formatters";
 import {
   createCustomerAddress,
+  CustomerApiError,
   deleteCustomerAddress,
   fetchCustomerAddresses,
+  fetchCustomerInquiries,
+  fetchCustomerInquiry,
   fetchCustomerMe,
   logoutCustomer,
+  postCustomerInquiryMessage,
   updateCustomerAddress,
   updateCustomerMe,
+  type BuyerInquiryMessageDto,
   type CustomerDto,
+  type CustomerInquirySummaryDto,
 } from "@/lib/customer-api";
-import {
-  fetchBuyerInquiryThread,
-  InquiryApiError,
-  type BuyerInquiryThread,
-  type InquiryStatus,
-} from "@/lib/inquiry-api";
+import type { BuyerInquiryThread, InquiryStatus } from "@/lib/inquiry-api";
 import { CustomerOrdersPanel } from "./customer-orders-panel";
 
 type CustomerAddress = Awaited<
@@ -147,28 +154,48 @@ const inquiryStatusLabels: Readonly<Record<InquiryStatus, string>> = {
 
 type InquiriesState =
   | { kind: "loading" }
-  | { kind: "ready"; thread: BuyerInquiryThread }
-  | { kind: "empty" }
+  | {
+      kind: "ready";
+      inquiries: CustomerInquirySummaryDto[];
+      next_cursor: string | null;
+    }
   | { kind: "error"; message: string };
+
+type InquiryDetailState =
+  | { kind: "loading"; id: string }
+  | {
+      kind: "ready";
+      id: string;
+      thread: BuyerInquiryThread;
+      messages: BuyerInquiryMessageDto[];
+    }
+  | { kind: "error"; id: string; message: string };
 
 function CustomerInquiriesPanel() {
   const [state, setState] = useState<InquiriesState>({ kind: "loading" });
+  const [listAttempt, setListAttempt] = useState(0);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [detail, setDetail] = useState<InquiryDetailState | null>(null);
+  const [detailAttempt, setDetailAttempt] = useState(0);
+  const [composerText, setComposerText] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
+  // Primary source is the account-scoped inquiry list. Deliberately no
+  // fallback to the single token-cookie thread on list errors: that thread
+  // belongs to whichever dialogue the visitor once opened from an e-mail
+  // link, so silently showing it when the account list fails would mix up
+  // ownership. Errors get a retry instead; the token flow on /inquiry
+  // (including reviews for completed threads) stays reachable from the
+  // detail footer.
   useEffect(() => {
     let active = true;
-    void fetchBuyerInquiryThread()
-      .then((thread) => {
-        if (active) setState({ kind: "ready", thread });
+    void fetchCustomerInquiries()
+      .then(({ inquiries, next_cursor }) => {
+        if (active) setState({ kind: "ready", inquiries, next_cursor });
       })
       .catch((error: unknown) => {
         if (!active) return;
-        if (
-          error instanceof InquiryApiError &&
-          (error.code === "not_found" || error.code === "unauthorized")
-        ) {
-          setState({ kind: "empty" });
-          return;
-        }
         setState({
           kind: "error",
           message: errorText(
@@ -180,126 +207,461 @@ function CustomerInquiriesPanel() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [listAttempt]);
+
+  const selectedId = detail?.id ?? null;
+
+  useEffect(() => {
+    if (!selectedId) return;
+    let active = true;
+    setDetail((current) =>
+      current?.id === selectedId && current.kind === "ready"
+        ? current
+        : { kind: "loading", id: selectedId },
+    );
+    void fetchCustomerInquiry(selectedId)
+      .then(({ thread, messages }) => {
+        if (active) {
+          setDetail({ kind: "ready", id: selectedId, thread, messages });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setDetail({
+          kind: "error",
+          id: selectedId,
+          message: errorText(
+            error,
+            "Не вдалося завантажити діалог. Спробуйте ще раз за хвилину.",
+          ),
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedId, detailAttempt]);
 
   const heading = (
     <>
       <h3 style={{ fontSize: "1.2rem", margin: 0 }}>
-        Ваше звернення до майстра
+        Ваші звернення до майстрів
       </h3>
       <p style={{ color: "var(--color-ink-muted)", fontSize: "0.9rem" }}>
-        Тут показано останнє звернення з діалогу за посиланням із листа. Сам
-        діалог відкривається на сторінці звернення.
+        Тут зібрано всі діалоги, які ви почали з картки виробу чи послуги.
+        Натисніть на звернення, щоб відкрити діалог і написати майстру.
       </p>
     </>
   );
 
-  if (state.kind === "loading") {
-    return (
-      <section
-        aria-labelledby="customer-inquiries-title"
-        style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
-      >
-        <div id="customer-inquiries-title">{heading}</div>
-        <div className="card" style={{ padding: "2rem", textAlign: "center" }}>
-          <p>Завантаження звернення…</p>
-        </div>
-      </section>
-    );
-  }
-
-  if (state.kind === "empty") {
-    return (
-      <section
-        aria-labelledby="customer-inquiries-title"
-        style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
-      >
-        <div id="customer-inquiries-title">{heading}</div>
-        <div
-          className="card"
-          style={{ padding: "2.5rem", textAlign: "center" }}
-        >
-          <p
-            style={{
-              fontSize: "1.1rem",
-              color: "var(--color-ink-muted)",
-              marginBottom: "1rem",
-            }}
-          >
-            Звернень поки немає. Коли ви надішлете запит майстру з картки виробу
-            чи послуги, діалог з’явиться тут і на сторінці звернення.
-          </p>
-          <Link href="/catalog" className="button button--primary">
-            Перейти до каталогу
-          </Link>
-        </div>
-      </section>
-    );
-  }
-
-  if (state.kind === "error") {
-    return (
-      <section
-        aria-labelledby="customer-inquiries-title"
-        style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
-      >
-        <div id="customer-inquiries-title">{heading}</div>
-        <div className="notice" role="status">
-          <p>{state.message}</p>
-        </div>
-      </section>
-    );
-  }
-
-  const { thread } = state;
-  const lastMessage = thread.messages.at(-1);
-
-  return (
+  const shell = (children: ReactNode) => (
     <section
       aria-labelledby="customer-inquiries-title"
       style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
     >
       <div id="customer-inquiries-title">{heading}</div>
-      <article className="card" style={{ padding: "1.25rem" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: "1rem",
-            flexWrap: "wrap",
-            alignItems: "baseline",
+      {children}
+    </section>
+  );
+
+  if (state.kind === "loading") {
+    return shell(
+      <div className="card" style={{ padding: "2rem", textAlign: "center" }}>
+        <p>Завантаження звернень…</p>
+      </div>,
+    );
+  }
+
+  if (state.kind === "error") {
+    return shell(
+      <div className="notice" role="status">
+        <p>{state.message}</p>
+        <button
+          type="button"
+          className="button button--secondary button--sm"
+          onClick={() => {
+            setState({ kind: "loading" });
+            setListAttempt((current) => current + 1);
           }}
         >
-          <div>
-            <h4 style={{ margin: 0 }}>
-              {thread.listing_title || "Звернення майстру"}
-            </h4>
-            <p
-              style={{ color: "var(--color-ink-muted)", margin: "0.25rem 0 0" }}
+          Спробувати ще раз
+        </button>
+      </div>,
+    );
+  }
+
+  const { inquiries, next_cursor: nextCursor } = state;
+
+  if (detail) {
+    const isArchived =
+      detail.kind === "ready" && detail.thread.status === "archived";
+    return shell(
+      <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <button
+          type="button"
+          className="button button--secondary button--sm"
+          style={{ alignSelf: "flex-start" }}
+          onClick={() => {
+            setDetail(null);
+            setComposerText("");
+            setSendError(null);
+          }}
+        >
+          ← Усі звернення
+        </button>
+        {detail.kind === "loading" ? (
+          <div
+            className="card"
+            style={{ padding: "2rem", textAlign: "center" }}
+          >
+            <p>Завантаження діалогу…</p>
+          </div>
+        ) : detail.kind === "error" ? (
+          <div className="notice" role="status">
+            <p>{detail.message}</p>
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              onClick={() => setDetailAttempt((current) => current + 1)}
             >
-              {thread.vendor_name ? `${thread.vendor_name} · ` : ""}
-              {inquiryStatusLabels[thread.status]}
+              Спробувати ще раз
+            </button>
+          </div>
+        ) : (
+          <article className="card" style={{ padding: "1.25rem" }}>
+            <h4 style={{ margin: "0 0 0.25rem" }}>
+              {detail.thread.listing_title || "Звернення майстру"}
+            </h4>
+            <p style={{ color: "var(--color-ink-muted)", margin: "0 0 1rem" }}>
+              {detail.thread.vendor_name
+                ? `${detail.thread.vendor_name} · `
+                : ""}
+              {inquiryStatusLabels[detail.thread.status]}
+              {detail.thread.quote_label ||
+              detail.thread.quote_price_uah != null
+                ? ` · ${[
+                    detail.thread.quote_label,
+                    detail.thread.quote_price_uah != null
+                      ? formatHryvnia(detail.thread.quote_price_uah)
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}`
+                : ""}
+            </p>
+            {detail.messages.length === 0 ? (
+              <p style={{ color: "var(--color-ink-muted)" }}>
+                Повідомлень у діалозі поки немає.
+              </p>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
+              >
+                {detail.messages.map((message) => (
+                  <div key={message.id}>
+                    <p style={{ margin: 0 }}>
+                      <strong>
+                        {message.sender === "buyer" ? "Ви" : "Майстер"}:
+                      </strong>{" "}
+                      {message.body}
+                    </p>
+                    <p
+                      style={{
+                        color: "var(--color-ink-muted)",
+                        margin: "0.15rem 0 0",
+                        fontSize: "0.85rem",
+                      }}
+                    >
+                      {formatInquiryDate(message.created_at)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {isArchived ? (
+              <p
+                role="status"
+                style={{ color: "var(--color-ink-muted)", margin: "1rem 0 0" }}
+              >
+                Діалог архівовано — нові повідомлення недоступні.
+              </p>
+            ) : (
+              <form
+                aria-label="Написати майстру"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                  marginTop: "1.25rem",
+                }}
+                onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                  event.preventDefault();
+                  const text = composerText.trim();
+                  if (!text || isSending) return;
+                  setIsSending(true);
+                  setSendError(null);
+                  void postCustomerInquiryMessage(detail.id, text)
+                    .then(({ message, thread_status }) => {
+                      setDetail((current) =>
+                        current?.kind === "ready" && current.id === detail.id
+                          ? {
+                              ...current,
+                              messages: [...current.messages, message],
+                              thread: {
+                                ...current.thread,
+                                status:
+                                  thread_status === "archived" ||
+                                  thread_status === "completed" ||
+                                  thread_status === "in_progress" ||
+                                  thread_status === "new"
+                                    ? thread_status
+                                    : current.thread.status,
+                                last_message_at: message.created_at,
+                              },
+                            }
+                          : current,
+                      );
+                      setComposerText("");
+                      // Keep the list preview/unread fresh behind the detail.
+                      void fetchCustomerInquiries()
+                        .then((fresh) =>
+                          setState({
+                            kind: "ready",
+                            inquiries: fresh.inquiries,
+                            next_cursor: fresh.next_cursor,
+                          }),
+                        )
+                        .catch(() => undefined);
+                    })
+                    .catch((error: unknown) => {
+                      setSendError(
+                        error instanceof CustomerApiError &&
+                          error.code === "inquiry_closed"
+                          ? "Діалог архівовано — нові повідомлення недоступні."
+                          : errorText(
+                              error,
+                              "Не вдалося надіслати повідомлення. Спробуйте ще раз за хвилину.",
+                            ),
+                      );
+                      if (
+                        error instanceof CustomerApiError &&
+                        error.code === "inquiry_closed"
+                      ) {
+                        setDetailAttempt((current) => current + 1);
+                      }
+                    })
+                    .finally(() => setIsSending(false));
+                }}
+              >
+                <div className="form-group">
+                  <label
+                    htmlFor="customer-inquiry-message"
+                    style={{
+                      display: "block",
+                      fontWeight: "600",
+                      marginBottom: "0.35rem",
+                      fontSize: "0.9rem",
+                    }}
+                  >
+                    Нове повідомлення
+                  </label>
+                  <textarea
+                    id="customer-inquiry-message"
+                    className="artisan-cabinet__control"
+                    rows={3}
+                    maxLength={2000}
+                    value={composerText}
+                    onChange={(event) => setComposerText(event.target.value)}
+                  />
+                </div>
+                {sendError ? (
+                  <div className="notice notice--warning" role="alert">
+                    <p>{sendError}</p>
+                  </div>
+                ) : null}
+                <div>
+                  <button
+                    type="submit"
+                    className="button button--primary button--sm"
+                    disabled={isSending || !composerText.trim()}
+                    aria-busy={isSending || undefined}
+                  >
+                    {isSending ? "Надсилаємо…" : "Надіслати"}
+                  </button>
+                </div>
+              </form>
+            )}
+            {detail.thread.status === "completed" ? (
+              <div style={{ marginTop: "1rem" }}>
+                <Link
+                  href="/inquiry"
+                  className="button button--secondary button--sm"
+                >
+                  Залишити відгук
+                </Link>
+              </div>
+            ) : null}
+          </article>
+        )}
+      </div>,
+    );
+  }
+
+  if (inquiries.length === 0) {
+    return shell(
+      <div className="card" style={{ padding: "2.5rem", textAlign: "center" }}>
+        <p
+          style={{
+            fontSize: "1.1rem",
+            color: "var(--color-ink-muted)",
+            marginBottom: "1rem",
+          }}
+        >
+          Звернень поки немає. Відкрийте картку виробу чи послуги в каталозі,
+          натисніть «Написати майстру» та надішліть перше повідомлення — діалог
+          з’явиться тут.
+        </p>
+        <Link href="/catalog" className="button button--primary">
+          Перейти до каталогу
+        </Link>
+      </div>,
+    );
+  }
+
+  return shell(
+    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      {inquiries.map((inquiry) => (
+        <article
+          key={inquiry.id}
+          className="card"
+          style={{ padding: "1.25rem" }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              gap: "1rem",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+            }}
+          >
+            <div>
+              <h4 style={{ margin: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComposerText("");
+                    setSendError(null);
+                    setDetail({ kind: "loading", id: inquiry.id });
+                  }}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    cursor: "pointer",
+                    font: "inherit",
+                    color: "inherit",
+                    textAlign: "left",
+                  }}
+                >
+                  {inquiry.listing_title || "Звернення майстру"}
+                </button>
+              </h4>
+              <p
+                style={{
+                  color: "var(--color-ink-muted)",
+                  margin: "0.25rem 0 0",
+                }}
+              >
+                {inquiry.vendor_name ? `${inquiry.vendor_name} · ` : ""}
+                {inquiryStatusLabels[inquiry.status]}
+                {inquiry.quote_label || inquiry.quote_price_uah != null
+                  ? ` · ${[
+                      inquiry.quote_label,
+                      inquiry.quote_price_uah != null
+                        ? formatHryvnia(inquiry.quote_price_uah)
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}`
+                  : ""}
+              </p>
+            </div>
+            <p style={{ color: "var(--color-ink-muted)", margin: 0 }}>
+              {formatInquiryDate(inquiry.last_message_at || inquiry.created_at)}
+              {inquiry.unread_count > 0 ? (
+                <span
+                  className="badge"
+                  aria-label={`Непрочитаних повідомлень: ${inquiry.unread_count}`}
+                  style={{ marginLeft: "0.5rem" }}
+                >
+                  {inquiry.unread_count}
+                </span>
+              ) : null}
             </p>
           </div>
-          <p style={{ color: "var(--color-ink-muted)", margin: 0 }}>
-            Останнє повідомлення: {formatInquiryDate(thread.last_message_at)}
-          </p>
+          {inquiry.latest_message_preview ? (
+            <p style={{ margin: "0.75rem 0 0" }}>
+              {inquiry.latest_message_preview}
+            </p>
+          ) : null}
+          <div style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              aria-label={`Відкрити діалог: ${inquiry.listing_title || "Звернення майстру"}`}
+              onClick={() => {
+                setComposerText("");
+                setSendError(null);
+                setDetail({ kind: "loading", id: inquiry.id });
+              }}
+            >
+              Відкрити діалог
+            </button>
+          </div>
+        </article>
+      ))}
+      {nextCursor ? (
+        <div>
+          <button
+            type="button"
+            className="button button--secondary button--sm"
+            disabled={isLoadingMore}
+            aria-busy={isLoadingMore || undefined}
+            onClick={() => {
+              setIsLoadingMore(true);
+              void fetchCustomerInquiries({ cursor: nextCursor })
+                .then((page) => {
+                  setState((current) =>
+                    current.kind === "ready"
+                      ? {
+                          kind: "ready",
+                          inquiries: [...current.inquiries, ...page.inquiries],
+                          next_cursor: page.next_cursor,
+                        }
+                      : current,
+                  );
+                })
+                .catch((error: unknown) => {
+                  setState({
+                    kind: "error",
+                    message: errorText(
+                      error,
+                      "Не вдалося завантажити звернення. Спробуйте ще раз за хвилину.",
+                    ),
+                  });
+                })
+                .finally(() => setIsLoadingMore(false));
+            }}
+          >
+            {isLoadingMore ? "Завантажуємо…" : "Завантажити ще"}
+          </button>
         </div>
-        {lastMessage ? (
-          <p style={{ margin: "1rem 0 0" }}>
-            <strong>
-              {lastMessage.sender === "buyer" ? "Ви" : "Майстер"}:
-            </strong>{" "}
-            {lastMessage.body}
-          </p>
-        ) : null}
-        <div style={{ marginTop: "1rem" }}>
-          <Link href="/inquiry" className="button button--primary button--sm">
-            Відкрити діалог
-          </Link>
-        </div>
-      </article>
-    </section>
+      ) : null}
+    </div>,
   );
 }
 

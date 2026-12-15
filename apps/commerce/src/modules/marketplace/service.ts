@@ -95,7 +95,10 @@ import {
   InquiryChatError,
   inquiryNotFoundError,
   sanitizeInquiryMessageBody,
+  decodeBuyerInquiryCursor,
+  encodeBuyerInquiryCursor,
   serializeInquiryMessage,
+  toBuyerInquirySummary,
   toBuyerInquiryThread,
   toVendorInquirySummary,
   toVendorInquiryThread,
@@ -105,6 +108,10 @@ import type {
   CreatePersistedListingInquiryInput,
   CreatePersistedListingInquiryResult,
   BuyerInquiryReviewState,
+  CustomerInquiryThreadInput,
+  ListCustomerInquiriesInput,
+  ListCustomerInquiriesResult,
+  PostCustomerInquiryMessageInput,
   GetBuyerInquiryThreadInput,
   ListAdminServiceReviewsInput,
   ListPublicListingReviewsInput,
@@ -1675,6 +1682,21 @@ class MarketplaceModuleService extends MedusaService({
     return row ?? null;
   }
 
+  protected async fetchInquiryByCustomerId(
+    manager: EntityManager,
+    inquiryId: string,
+    customerId: string,
+    lock: boolean,
+  ): Promise<Record<string, unknown> | null> {
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "listing_inquiry"
+       WHERE "id" = ? AND "customer_id" = ? AND "deleted_at" IS NULL
+       ${lock ? "FOR UPDATE" : ""}`,
+      [inquiryId, customerId],
+    );
+    return row ?? null;
+  }
+
   protected async assertInquiryMessageCaps(
     manager: EntityManager,
     inquiryId: string,
@@ -1806,6 +1828,11 @@ class MarketplaceModuleService extends MedusaService({
     const raw = input as unknown as Record<string, unknown>;
     const listingId = String(raw["listingId"] ?? raw["listing_id"] ?? "");
     const vendorId = String(raw["vendorId"] ?? raw["vendor_id"] ?? "");
+    const rawCustomerId = raw["customerId"] ?? raw["customer_id"] ?? null;
+    const customerId =
+      typeof rawCustomerId === "string" && rawCustomerId.length > 0
+        ? rawCustomerId
+        : null;
     const buyerName = String(raw["buyerName"] ?? raw["buyer_name"] ?? "");
     const buyerContactChannel = String(
       raw["buyerContactChannel"] ?? raw["buyer_contact_channel"] ?? "email",
@@ -1822,6 +1849,7 @@ class MarketplaceModuleService extends MedusaService({
       {
         listing_id: listingId,
         vendor_id: vendorId,
+        customer_id: customerId,
         buyer_name: buyerName,
         buyer_contact_channel: buyerContactChannel as
           "email" | "phone" | "telegram" | "viber" | "whatsapp" | "messenger",
@@ -1856,8 +1884,8 @@ class MarketplaceModuleService extends MedusaService({
     )) as unknown as Record<string, unknown>;
     await this.createAuditEvents(
       {
-        actor_id: "public",
-        actor_type: "public_visitor",
+        actor_id: customerId ?? "public",
+        actor_type: customerId ? "customer" : "public_visitor",
         action: "listing_inquiry.sent",
         tenant_id: vendorId,
         listing_id: listingId,
@@ -2233,10 +2261,33 @@ class MarketplaceModuleService extends MedusaService({
     if (!row || this.isInquiryTokenExpired(row)) {
       throw inquiryNotFoundError();
     }
+    return await this.postBuyerMessageToResolvedInquiry_(
+      sharedContext,
+      row,
+      input.body,
+      { actor_id: "public", actor_type: "public_visitor" },
+    );
+  }
+
+  /**
+   * Shared buyer-post core for an already-resolved (and locked) inquiry row:
+   * archived guard, sanitize/empty check, per-thread caps, message insert,
+   * read stamps, and the audit event live here exactly once so the raw-token
+   * path and the authenticated-customer path cannot drift apart. Callers
+   * resolve ownership first — by token hash or by customer_id — and pass
+   * their own audit actor; everything downstream of resolution is identical.
+   */
+  protected async postBuyerMessageToResolvedInquiry_(
+    sharedContext: Context<EntityManager> | undefined,
+    row: Record<string, unknown>,
+    rawBody: string,
+    auditActor: { actor_id: string; actor_type: string },
+  ): Promise<PostInquiryMessageResult> {
+    const manager = this.inquiryManager(sharedContext);
     if (row["status"] === "archived") {
       throw new InquiryChatError(409, "inquiry_closed", "Звернення закрито.");
     }
-    const body = sanitizeInquiryMessageBody(input.body);
+    const body = sanitizeInquiryMessageBody(rawBody);
     if (!body) {
       throw new InquiryChatError(
         422,
@@ -2260,8 +2311,8 @@ class MarketplaceModuleService extends MedusaService({
     );
     await this.createAuditEvents(
       {
-        actor_id: "public",
-        actor_type: "public_visitor",
+        actor_id: auditActor.actor_id,
+        actor_type: auditActor.actor_type,
         action: "inquiry_message.sent",
         tenant_id: (row["vendor_id"] as string) ?? null,
         listing_id: (row["listing_id"] as string) ?? null,
@@ -2277,6 +2328,185 @@ class MarketplaceModuleService extends MedusaService({
       status,
       thread_status: status,
     };
+  }
+
+  @InjectManager()
+  async listCustomerInquiries(
+    input: ListCustomerInquiriesInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<ListCustomerInquiriesResult> {
+    const manager = this.inquiryManager(sharedContext);
+    const limit =
+      typeof input.limit === "number" && Number.isFinite(input.limit)
+        ? Math.max(1, Math.min(50, Math.trunc(input.limit)))
+        : 20;
+    const params: unknown[] = [input.customerId];
+    let cursorSql = "";
+    if (input.cursor) {
+      const cursor = decodeBuyerInquiryCursor(input.cursor);
+      if (!cursor) {
+        throw new InquiryChatError(
+          422,
+          "invalid_cursor",
+          "Некоректний курсор пагінації.",
+        );
+      }
+      cursorSql =
+        ' AND (inquiry."last_message_at" < ? OR (inquiry."last_message_at" = ? AND inquiry."id" < ?))';
+      params.push(
+        new Date(cursor.last_message_at),
+        new Date(cursor.last_message_at),
+        cursor.id,
+      );
+    }
+    params.push(limit + 1);
+    const rows = await manager.execute<Record<string, unknown>[]>(
+      `SELECT inquiry.*,
+              listing."title" AS "listing_title",
+              vendor."name" AS "vendor_name",
+              (
+                SELECT message."body" FROM "inquiry_message" AS message
+                WHERE message."inquiry_id" = inquiry."id"
+                  AND message."deleted_at" IS NULL
+                ORDER BY message."created_at" DESC
+                LIMIT 1
+              ) AS "latest_message_body",
+              (
+                SELECT COUNT(*)::int FROM "inquiry_message" AS message
+                WHERE message."inquiry_id" = inquiry."id"
+                  AND message."sender" = 'vendor'
+                  AND message."deleted_at" IS NULL
+                  AND (
+                    inquiry."buyer_last_read_at" IS NULL
+                    OR message."created_at" > inquiry."buyer_last_read_at"
+                  )
+              ) AS "unread_count"
+       FROM "listing_inquiry" AS inquiry
+       LEFT JOIN "catalog_listing" AS listing
+         ON listing."id" = inquiry."listing_id"
+       LEFT JOIN "vendor" AS vendor
+         ON vendor."id" = inquiry."vendor_id"
+       WHERE inquiry."customer_id" = ?${cursorSql}
+         AND inquiry."deleted_at" IS NULL
+       ORDER BY inquiry."last_message_at" DESC, inquiry."id" DESC
+       LIMIT ?`,
+      params,
+    );
+    const page = rows.slice(0, limit);
+    const nextRow = rows[limit];
+    let nextCursor: string | null = null;
+    if (nextRow) {
+      const last = page[page.length - 1];
+      const lastAt = last?.["last_message_at"];
+      const lastTime =
+        lastAt instanceof Date
+          ? lastAt.getTime()
+          : new Date(String(lastAt)).getTime();
+      if (last && typeof last["id"] === "string" && Number.isFinite(lastTime)) {
+        nextCursor = encodeBuyerInquiryCursor({
+          last_message_at: new Date(lastTime).toISOString(),
+          id: last["id"],
+        });
+      }
+    }
+    return {
+      inquiries: page.map((row) =>
+        toBuyerInquirySummary(
+          row,
+          typeof row["listing_title"] === "string"
+            ? row["listing_title"]
+            : null,
+          typeof row["vendor_name"] === "string" ? row["vendor_name"] : null,
+          typeof row["latest_message_body"] === "string"
+            ? row["latest_message_body"].slice(0, 120)
+            : null,
+          Number(row["unread_count"] ?? 0),
+        ),
+      ),
+      next_cursor: nextCursor,
+    };
+  }
+
+  @InjectManager()
+  async getCustomerInquiryThread(
+    input: CustomerInquiryThreadInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    return await this.getCustomerInquiryThread_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async getCustomerInquiryThread_(
+    input: CustomerInquiryThreadInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<Record<string, unknown>> {
+    const manager = this.inquiryManager(sharedContext);
+    const row = await this.fetchInquiryByCustomerId(
+      manager,
+      input.inquiryId,
+      input.customerId,
+      true,
+    );
+    if (!row) throw inquiryNotFoundError();
+    const now = new Date();
+    await this.updateListingInquiries(
+      { id: String(row["id"]), buyer_last_read_at: now },
+      sharedContext,
+    );
+    await this.flushInquiryManager(sharedContext);
+    const limit =
+      typeof input.limit === "number" && Number.isFinite(input.limit)
+        ? Math.max(1, Math.min(50, Math.trunc(input.limit)))
+        : null;
+    const messages = await this.fetchInquiryMessages(manager, row["id"], {
+      since: input.since ?? null,
+      limit,
+    });
+    const listingInfo = await this.fetchInquiryListingInfo(
+      manager,
+      row["listing_id"],
+    );
+    const thread = toBuyerInquiryThread(
+      { ...row, buyer_last_read_at: now },
+      listingInfo,
+      messages,
+    );
+    if (isServiceReviewsEnabled()) {
+      thread["review_state"] = await this.getServiceReviewStateForInquiryRow(
+        manager,
+        row,
+      );
+    }
+    return thread;
+  }
+
+  @InjectManager()
+  async postCustomerInquiryMessage(
+    input: PostCustomerInquiryMessageInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<PostInquiryMessageResult> {
+    return await this.postCustomerInquiryMessage_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async postCustomerInquiryMessage_(
+    input: PostCustomerInquiryMessageInput,
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<PostInquiryMessageResult> {
+    const manager = this.inquiryManager(sharedContext);
+    const row = await this.fetchInquiryByCustomerId(
+      manager,
+      input.inquiryId,
+      input.customerId,
+      true,
+    );
+    if (!row) throw inquiryNotFoundError();
+    return await this.postBuyerMessageToResolvedInquiry_(
+      sharedContext,
+      row,
+      input.body,
+      { actor_id: input.customerId, actor_type: "customer" },
+    );
   }
 
   protected isServiceReviewUniqueViolation(error: unknown): boolean {

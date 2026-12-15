@@ -110,6 +110,27 @@ export function renderPasswordResetEmail(resetUrl: string): EmailContent {
   });
 }
 
+/**
+ * Buyer (customer) password reset. Like the artisan one it is sent directly
+ * through Resend, never via the Notification module, because the reset URL
+ * carries the raw token.
+ */
+export function renderCustomerPasswordResetEmail(
+  resetUrl: string,
+): EmailContent {
+  return renderLayout({
+    subject: "ЛАЙФ: відновлення пароля",
+    paragraphs: [
+      "Вітаємо!",
+      "Ми отримали запит на відновлення пароля до вашого облікового запису покупця. Щоб задати новий пароль, відкрийте посилання нижче. Воно діє 15 хвилин і спрацює лише один раз.",
+      "Якщо ви не надсилали цей запит, просто проігноруйте лист: ваш пароль не зміниться.",
+    ],
+    action: { label: "Задати новий пароль", url: resetUrl },
+    footer:
+      "Ви отримали цей лист, бо для цієї адреси надіслали запит на відновлення пароля.",
+  });
+}
+
 export type InquiryEmailInput = {
   listingTitle: string;
   listingUrl: string;

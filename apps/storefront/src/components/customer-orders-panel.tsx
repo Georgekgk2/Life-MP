@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { z } from "zod";
 import type { CustomerOrderDTO } from "@life/types";
 import { formatHryvnia } from "@/formatters";
+import { fetchCustomerOrders } from "@/lib/customer-api";
 
 const CustomerOrderLineSchema = z
   .object({
@@ -119,7 +121,7 @@ type OrdersState =
   | { kind: "loading" }
   | { kind: "ready"; orders: readonly ParsedCustomerOrder[] }
   | { kind: "unauthenticated" }
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; message?: string };
 
 const statusLabels: Readonly<
   Record<CustomerOrderDTO["lifecycleStatus"], string>
@@ -142,19 +144,20 @@ const fulfillmentLabels: Readonly<
   cancelled: "Скасовано",
 };
 
-function getBackendUrl(): string | null {
-  const configuredValue = process.env["NEXT_PUBLIC_MEDUSA_API_URL"]?.trim();
-  const value =
-    configuredValue ||
-    (process.env["NODE_ENV"] === "development"
-      ? "http://127.0.0.1:9000"
-      : null);
-  return value ? value.replace(/\/+$/, "") : null;
+function isUnauthorizedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { status?: unknown; code?: unknown };
+  return (
+    record.status === 401 ||
+    record.status === 403 ||
+    record.code === "unauthorized"
+  );
 }
 
-function getPublishableKey(): string | null {
-  const value = process.env["NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY"]?.trim();
-  return value || null;
+function errorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : "Серверна історія замовлень недоступна.";
 }
 
 function formatDate(value: string): string {
@@ -168,50 +171,30 @@ export function CustomerOrdersPanel() {
   const [state, setState] = useState<OrdersState>({ kind: "loading" });
 
   useEffect(() => {
-    const backendUrl = getBackendUrl();
-    if (!backendUrl) {
-      setState({ kind: "unavailable" });
-      return;
-    }
+    let active = true;
 
-    const controller = new AbortController();
-    const headers: Record<string, string> = {};
-    const publishableKey = getPublishableKey();
-    if (publishableKey) {
-      headers["x-publishable-api-key"] = publishableKey;
-    }
-
-    void fetch(`${backendUrl}/store/customer/orders`, {
-      credentials: "include",
-      headers,
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (response.status === 401 || response.status === 403) {
-          setState({ kind: "unauthenticated" });
-          return;
-        }
-        if (!response.ok) {
-          setState({ kind: "unavailable" });
-          return;
-        }
-
-        const parsed = CustomerOrderResponseSchema.safeParse(
-          await response.json(),
-        );
+    void fetchCustomerOrders()
+      .then((data: unknown) => {
+        if (!active) return;
+        const parsed = CustomerOrderResponseSchema.safeParse(data);
         if (!parsed.success) {
           setState({ kind: "unavailable" });
           return;
         }
         setState({ kind: "ready", orders: parsed.data.orders });
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setState({ kind: "unavailable" });
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (isUnauthorizedError(error)) {
+          setState({ kind: "unauthenticated" });
+          return;
         }
+        setState({ kind: "unavailable", message: errorMessage(error) });
       });
 
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -244,14 +227,19 @@ export function CustomerOrdersPanel() {
             Увійдіть до облікового запису покупця, щоб переглянути свої
             замовлення. Номер замовлення сам по собі не надає доступу.
           </p>
+          <p>
+            <Link href="/account/login" className="text-link">
+              Увійти в кабінет покупця
+            </Link>
+          </p>
         </div>
       )}
 
       {state.kind === "unavailable" && (
         <div className="notice" role="status">
           <p>
-            Серверна історія замовлень недоступна в цьому sandbox-режимі. Дані з
-            локального сховища браузера тут не відображаються.
+            {state.message ??
+              "Серверна історія замовлень тимчасово недоступна. Дані з локального сховища браузера тут не відображаються."}
           </p>
         </div>
       )}

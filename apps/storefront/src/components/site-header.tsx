@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useSaved } from "@/context/saved-context";
 import { useCart } from "@/context/cart-context";
+import { fetchCustomerMe, type CustomerDto } from "@/lib/customer-api";
 import { SearchAutocompleteModal } from "./search-autocomplete-modal";
 
 type NavigationItem = Readonly<{
@@ -34,8 +35,31 @@ export function SiteHeader({
   const [mounted, setMounted] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [showProfileNotice, setShowProfileNotice] = useState(false);
+  const [customerLabel, setCustomerLabel] = useState<string | null>(null);
   const menuToggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (showcase) return;
+    let active = true;
+    void fetchCustomerMe()
+      .then((customer: CustomerDto | null) => {
+        if (!active) return;
+        if (!customer) {
+          setCustomerLabel(null);
+          return;
+        }
+        const firstName = customer.first_name?.trim();
+        setCustomerLabel(firstName ? firstName : "Мій кабінет");
+      })
+      .catch(() => {
+        if (active) setCustomerLabel(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showcase]);
+
+  const profileLabel = customerLabel ?? "Профіль";
 
   useEffect(() => {
     setMounted(true);
@@ -112,16 +136,15 @@ export function SiteHeader({
             </ul>
             <div className="site-navigation__mobile-actions">
               {showcase ? null : (
-                <button
-                  type="button"
+                <Link
                   className="button button--secondary"
-                  onClick={() => {
-                    closeMenu();
-                    setShowProfileNotice(true);
-                  }}
+                  href="/account"
+                  onClick={closeMenu}
                 >
-                  Особистий кабінет
-                </button>
+                  {profileLabel === "Профіль"
+                    ? "Особистий кабінет"
+                    : profileLabel}
+                </Link>
               )}
               <Link
                 className="button button--primary"
@@ -198,15 +221,16 @@ export function SiteHeader({
                     </span>
                   )}
                 </button>
-                <button
-                  type="button"
+                <Link
+                  href="/account"
                   className="site-header__action site-header__profile-link"
-                  aria-label="Особистий кабінет покупця (у розробці)"
-                  onClick={() => setShowProfileNotice((prev) => !prev)}
+                  aria-label="Особистий кабінет покупця"
                 >
                   <span aria-hidden="true">◯</span>
-                  <span className="site-header__action-label">Профіль</span>
-                </button>
+                  <span className="site-header__action-label">
+                    {profileLabel}
+                  </span>
+                </Link>
               </>
             )}
             <Link
@@ -232,40 +256,6 @@ export function SiteHeader({
         </div>
       </header>
 
-      {showProfileNotice && (
-        <aside
-          className="notice notice--warning"
-          role="status"
-          style={{
-            margin: "0.5rem auto",
-            maxWidth: "var(--page-max-width)",
-            position: "relative",
-          }}
-        >
-          <h2 className="notice__title">Особистий кабінет у розробці</h2>
-          <p>
-            У демонстраційній версії Life-MP функціонал особистого кабінету,
-            авторизація та збереження даних покупця вимкнені.
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowProfileNotice(false)}
-            aria-label="Закрити повідомлення"
-            style={{
-              position: "absolute",
-              right: "1rem",
-              top: "0.5rem",
-              background: "none",
-              border: "none",
-              fontSize: "1.25rem",
-              cursor: "pointer",
-              color: "inherit",
-            }}
-          >
-            ✕
-          </button>
-        </aside>
-      )}
       <SearchAutocompleteModal
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}

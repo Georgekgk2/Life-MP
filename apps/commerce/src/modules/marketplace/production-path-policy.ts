@@ -19,6 +19,12 @@ const VENDOR_AUTH_PATHS: readonly string[] = [
   "/auth/vendor/emailpass/reset-password",
   "/auth/vendor/emailpass/update",
 ];
+const CUSTOMER_AUTH_PATHS: readonly string[] = [
+  "/auth/customer/emailpass",
+  "/auth/customer/emailpass/register",
+  "/auth/customer/emailpass/reset-password",
+  "/auth/customer/emailpass/update",
+];
 const STAFF_LOGIN_PATH = "/auth/user/emailpass";
 
 /**
@@ -55,5 +61,9 @@ export function isProductionAuthRequestAllowed(
 ): boolean {
   const path = canonicalPath(rawUrl);
   if (!closedBeta || !path || method !== "POST") return false;
-  return path === STAFF_LOGIN_PATH || VENDOR_AUTH_PATHS.includes(path);
+  return (
+    path === STAFF_LOGIN_PATH ||
+    VENDOR_AUTH_PATHS.includes(path) ||
+    CUSTOMER_AUTH_PATHS.includes(path)
+  );
 }

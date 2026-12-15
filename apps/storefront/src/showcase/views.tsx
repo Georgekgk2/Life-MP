@@ -235,7 +235,7 @@ function ListingCard({
             <img
               className="card__image"
               src={photoSrc(listing, cover.id)}
-              alt=""
+              alt={listing.title}
               loading="lazy"
             />
           ) : (
@@ -410,7 +410,7 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
           tabIndex={-1}
           aria-hidden="true"
         >
-          <CardImage src={product.imageSrc} alt="" />
+          <CardImage src={product.imageSrc} alt={product.name} />
         </Link>
         <span className="badge badge--demo card-media-badge">
           Демо-оголошення
@@ -563,7 +563,7 @@ function ArtisanAvatar({ artisan }: { artisan: ShowcaseArtisan }) {
         <img
           className="card__image"
           src={getPublicArtisanPhotoUrl(artisan.handle, artisan.photo.id)}
-          alt=""
+          alt={artisan.name}
           width={artisan.photo.width ?? undefined}
           height={artisan.photo.height ?? undefined}
           loading="lazy"
@@ -674,13 +674,18 @@ export async function ShowcaseHome() {
               actionHref="/people"
               actionLabel="Усі майстри"
             />
-            <div className="content-grid showcase-grid">
-              {getShowcaseArtisans(listings)
-                .slice(0, 3)
-                .map((entry) => (
-                  <ArtisanCard key={entry.artisan.handle} {...entry} />
-                ))}
-            </div>
+            {(() => {
+              const makers = getShowcaseArtisans(listings).slice(0, 3);
+              return (
+                <div
+                  className={`content-grid showcase-grid showcase-makers showcase-makers--count-${makers.length}`}
+                >
+                  {makers.map((entry) => (
+                    <ArtisanCard key={entry.artisan.handle} {...entry} />
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </section>
       ) : null}
@@ -725,14 +730,24 @@ export async function ShowcaseCatalog({
   const visibleListings = typeListings.filter(
     (listing) => !category || listing.category_slug === category,
   );
-  const categories = vendorCategoryOptions
-    .map((option) => ({
-      ...option,
-      count: typeListings.filter(
-        ({ category_slug }) => category_slug === option.value,
-      ).length,
-    }))
-    .filter(({ count }) => count > 0);
+  // Category chips always list every canonical category. Counts reflect
+  // real listings within the selected offer type (not the search text, so
+  // the navigation context survives a no-result search). Categories with
+  // no real listings but demo examples are labelled as example-only.
+  const typeScopedListings = (listings ?? []).filter(
+    (listing) => !type || listing.listing_type === type,
+  );
+  const categories = vendorCategoryOptions.map((option) => ({
+    ...option,
+    count: typeScopedListings.filter(
+      ({ category_slug }) => category_slug === option.value,
+    ).length,
+    demoCount: demoProducts.filter(
+      (product) =>
+        product.categorySlug === option.value &&
+        (!type || demoListingType(product) === type),
+    ).length,
+  }));
   // Demo examples follow the same category/type scope as real listings.
   // They stay hidden while a search query is present, so search results
   // remain real-only (previous behaviour, kept deliberately).
@@ -741,6 +756,10 @@ export async function ShowcaseCatalog({
     if (type && demoListingType(product) !== type) return false;
     return true;
   });
+  const showDemoSection = !normalizedQuery && visibleDemoProducts.length > 0;
+  const showRealEmptyState =
+    visibleListings.length === 0 &&
+    (!showDemoSection || Boolean(normalizedQuery));
 
   return (
     <section className="page-section page-section--spacious showcase-catalog">
@@ -755,35 +774,38 @@ export async function ShowcaseCatalog({
           type={type}
           clearHref={catalogCategoryHref(category, "", type)}
         />
-        {categories.length > 0 ? (
-          <nav
-            className="showcase-catalog__category-nav"
-            aria-label="Категорії"
-          >
-            <ul className="chip-list">
-              <li>
+        <nav className="showcase-catalog__category-nav" aria-label="Категорії">
+          <ul className="chip-list">
+            <li>
+              <Link
+                className="chip"
+                href={catalogCategoryHref(undefined, query, type)}
+                aria-current={category ? undefined : "page"}
+              >
+                Усі ({typeScopedListings.length})
+              </Link>
+            </li>
+            {categories.map(({ value, label: name, count, demoCount }) => (
+              <li key={value}>
                 <Link
-                  className="chip"
-                  href={catalogCategoryHref(undefined, query, type)}
-                  aria-current={category ? undefined : "page"}
+                  className={
+                    count === 0 && demoCount > 0
+                      ? "chip chip--examples-only"
+                      : "chip"
+                  }
+                  href={catalogCategoryHref(value, query, type)}
+                  aria-current={category === value ? "page" : undefined}
                 >
-                  Усі ({typeListings.length})
+                  {count > 0
+                    ? `${name} (${count})`
+                    : demoCount > 0
+                      ? `${name} · лише приклади`
+                      : `${name} (0)`}
                 </Link>
               </li>
-              {categories.map(({ value, label: name, count }) => (
-                <li key={value}>
-                  <Link
-                    className="chip"
-                    href={catalogCategoryHref(value, query, type)}
-                    aria-current={category === value ? "page" : undefined}
-                  >
-                    {name} ({count})
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        ) : null}
+            ))}
+          </ul>
+        </nav>
         <nav aria-label="Тип пропозиції">
           <ul className="chip-list">
             <li>
@@ -823,26 +845,30 @@ export async function ShowcaseCatalog({
               aria-live="polite"
             >
               {normalizedQuery
-                ? visibleListings.length
-                  ? `Знайдено позицій: ${visibleListings.length}`
-                  : "За цим запитом позицій не знайдено"
-                : `Позицій у каталозі: ${visibleListings.length}`}
+                ? `Знайдено реальних позицій: ${visibleListings.length}`
+                : `Реальних позицій: ${visibleListings.length}${
+                    visibleDemoProducts.length > 0
+                      ? ` · прикладів: ${visibleDemoProducts.length}`
+                      : ""
+                  }`}
             </p>
-            <div className="showcase-catalog__results-heading">
-              <p className="section-heading__eyebrow">Реальні оголошення</p>
-              <h2>
-                {category
-                  ? "Схвалені позиції в цій категорії"
-                  : "Схвалені позиції майстрів"}
-              </h2>
-            </div>
+            {visibleListings.length > 0 || showRealEmptyState ? (
+              <div className="showcase-catalog__results-heading">
+                <p className="section-heading__eyebrow">Реальні оголошення</p>
+                <h2>
+                  {category
+                    ? "Схвалені позиції в цій категорії"
+                    : "Схвалені позиції майстрів"}
+                </h2>
+              </div>
+            ) : null}
             {visibleListings.length ? (
               <ListingGrid
                 listings={visibleListings}
                 query={query}
                 returnTo={catalogCategoryHref(category, query, type)}
               />
-            ) : (
+            ) : showRealEmptyState ? (
               <EmptyState
                 title={
                   normalizedQuery
@@ -851,11 +877,21 @@ export async function ShowcaseCatalog({
                 }
                 description={
                   normalizedQuery
-                    ? "Змініть слова пошуку або оберіть іншу категорію."
+                    ? "Пошук працює лише серед реальних оголошень — демонстраційні приклади під час пошуку приховані. Змініть слова, очистіть пошук або оберіть категорію вище."
                     : "Оберіть інший тип пропозиції або категорію."
                 }
+                {...(normalizedQuery
+                  ? {
+                      href: catalogCategoryHref(
+                        category,
+                        "",
+                        type,
+                      ) as `/${string}`,
+                      linkLabel: "Очистити пошук",
+                    }
+                  : {})}
               />
-            )}
+            ) : null}
           </>
         ) : (
           <Unavailable />
@@ -1020,7 +1056,7 @@ export async function ShowcasePeople() {
   const artisans = getShowcaseArtisans(listings ?? []);
 
   return (
-    <section className="page-section page-section--spacious">
+    <section className="page-section page-section--spacious showcase-people-section">
       <div className="page-shell showcase-stack">
         <div className="page-intro">
           <p className="page-intro__eyebrow">Майстри</p>
@@ -1054,7 +1090,7 @@ export async function ShowcaseArtisanView({ handle }: { handle: string }) {
   if (listings && !entry) notFound();
 
   return (
-    <section className="page-section page-section--spacious">
+    <section className="page-section page-section--spacious showcase-people-section">
       <div className="page-shell showcase-stack">
         {entry ? (
           <>

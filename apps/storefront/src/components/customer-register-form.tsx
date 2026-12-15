@@ -198,14 +198,14 @@ export function CustomerRegisterForm() {
                 ) : null}
               </div>
 
-              <div className="form-group">
+              <div className="form-group artisan-auth__full">
                 <label
                   htmlFor="customer-reg-password"
                   className="artisan-cabinet__label"
                 >
                   Пароль <span className="artisan-cabinet__required">*</span>
                 </label>
-                <div className="artisan-password-field">
+                <div className="artisan-password-field artisan-password-field--overlay">
                   <input
                     id="customer-reg-password"
                     type={showPassword ? "text" : "password"}
@@ -225,7 +225,7 @@ export function CustomerRegisterForm() {
                   />
                   <button
                     type="button"
-                    className="button button--secondary button--sm"
+                    className="button button--secondary button--sm artisan-password-field__toggle"
                     aria-controls="customer-reg-password"
                     aria-label={
                       showPassword ? "Сховати пароль" : "Показати пароль"
@@ -251,7 +251,7 @@ export function CustomerRegisterForm() {
                 ) : null}
               </div>
 
-              <div className="form-group">
+              <div className="form-group artisan-auth__full">
                 <label
                   htmlFor="customer-reg-password-confirm"
                   className="artisan-cabinet__label"

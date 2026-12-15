@@ -23,6 +23,17 @@
   align-self: start;
 }
 
+/* Block layout so the active photo's aspect-ratio + width:100% resolve
+   against the definite column width (grid-item stretch would collapse
+   the photo to its intrinsic height). */
+.gallery :global(.showcase-gallery) {
+  display: block;
+}
+
+.gallery :global(.showcase-gallery__choices) {
+  margin-top: var(--space-3);
+}
+
 .detailInfo {
   grid-area: details;
   min-width: 0;
@@ -110,8 +121,8 @@
   }
 
   .gallery :global(.showcase-gallery__active) {
-    max-height: min(45svh, 22rem);
-    object-fit: contain;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
   }
 
   .gallery :global(.showcase-gallery > .card__image-fallback) {
@@ -125,7 +136,15 @@
     grid-template-areas:
       "gallery intro"
       "gallery details";
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
     gap: var(--space-8) var(--space-10);
+  }
+
+  /* Keep the (fill-cropped) photo in view while the details and the
+     inquiry form scroll in the right column — no empty column under
+     a pillarboxed photo. */
+  .gallery {
+    position: sticky;
+    top: calc(var(--header-height) + 1rem);
   }
 }

@@ -50,6 +50,9 @@ export function CatalogSearch({
           ) : null}
         </div>
       </div>
+      <p className="catalog-search-hint">
+        Пошук: лише реальні оголошення (без демо-прикладів).
+      </p>
     </form>
   );
 }

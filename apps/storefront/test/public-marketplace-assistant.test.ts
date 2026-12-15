@@ -381,9 +381,10 @@ describe("ChatBotWidget SSR markup", () => {
     expect(markup).toMatch(/maxlength="500"/i);
     expect(markup).toContain("Напишіть запитання");
     expect(markup).toContain("Надіслати");
-    // Static FAQ pills stay available as a quick fallback.
-    expect(markup).toContain("Часті питання:");
-    expect(markup).toContain("Як працює демо?");
+    // One suggestion set only: the AI starter questions above. The static
+    // static FAQ pills belong to demo mode (see UX audit F5/F6).
+    expect(markup).not.toContain("Часті питання:");
+    expect(markup).not.toContain("Як працює демо?");
     expect(markup).not.toContain("Демо-довідка");
   });
 });

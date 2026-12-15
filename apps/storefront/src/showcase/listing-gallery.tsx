@@ -40,13 +40,14 @@ export function ListingGallery({ listing }: { listing: GalleryListing }) {
 
   return (
     <div className="product-detail-media showcase-gallery">
+      {/* No width/height attributes on the active photo: with both
+          present, browsers pin the intrinsic height and the CSS
+          aspect-ratio (fill-crop) never applies. */}
       {active ? (
         <img
           className="showcase-gallery__active"
           src={photoSrc(listing, active.id)}
           alt={`${listing.title}, фото ${activeIndex + 1} з ${listing.media.length}`}
-          width={active.width ?? undefined}
-          height={active.height ?? undefined}
           fetchPriority="high"
         />
       ) : (

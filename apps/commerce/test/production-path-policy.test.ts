@@ -191,19 +191,43 @@ describe("production path policy", () => {
       ).toBe(false);
     });
 
-    it("denies customer auth, session and refresh routes", () => {
+    it("allows only the four customer emailpass routes in closed-beta", () => {
+      for (const path of [
+        "/auth/customer/emailpass",
+        "/auth/customer/emailpass/register",
+        "/auth/customer/emailpass/reset-password",
+        "/auth/customer/emailpass/update",
+      ]) {
+        expect(isProductionAuthRequestAllowed("POST", path, true), path).toBe(
+          true,
+        );
+      }
+    });
+
+    it("denies session, refresh, verification and other customer auth routes", () => {
+      for (const path of [
+        "/auth/session",
+        "/auth/token/refresh",
+        "/auth/customer/emailpass/verify",
+        "/auth/customer/emailpass/register/extra",
+        "/auth/customer/oauth",
+        "/auth/customer/emailpass/",
+      ]) {
+        expect(isProductionAuthRequestAllowed("POST", path, true), path).toBe(
+          false,
+        );
+      }
+      // Customer login stays POST-only, like vendor and staff login.
+      expect(
+        isProductionAuthRequestAllowed("GET", "/auth/customer/emailpass", true),
+      ).toBe(false);
+      // The whole customer actor stays closed when closedBeta is false.
       expect(
         isProductionAuthRequestAllowed(
           "POST",
           "/auth/customer/emailpass",
-          true,
+          false,
         ),
-      ).toBe(false);
-      expect(
-        isProductionAuthRequestAllowed("POST", "/auth/session", true),
-      ).toBe(false);
-      expect(
-        isProductionAuthRequestAllowed("POST", "/auth/token/refresh", true),
       ).toBe(false);
     });
 

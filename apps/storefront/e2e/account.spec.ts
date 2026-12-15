@@ -50,7 +50,91 @@ const ORDERS_PAYLOAD = {
   next_cursor: null,
 };
 
-type MockOptions = Readonly<{ authenticated: boolean }>;
+const INQUIRIES_LIST = {
+  inquiries: [
+    {
+      id: "inq_e2e_01",
+      listing_id: "lst_e2e_01",
+      listing_title: "Глечик «Роса»",
+      vendor_name: "Майстерня «Глина та Світло»",
+      status: "in_progress",
+      quote_label: "Стандарт",
+      quote_price_uah: 78000,
+      last_message_at: "2026-12-14T10:00:00.000Z",
+      created_at: "2026-12-14T09:00:00.000Z",
+      completed_at: null,
+      latest_message_preview: "Доброго дня! Глечик є в наявності.",
+      unread_count: 2,
+    },
+    {
+      id: "inq_e2e_02",
+      listing_id: "lst_e2e_02",
+      listing_title: "Свічка «Мед»",
+      vendor_name: "Майстерня «Бджілка»",
+      status: "completed",
+      quote_label: null,
+      quote_price_uah: null,
+      last_message_at: "2026-12-13T10:00:00.000Z",
+      created_at: "2026-12-13T09:00:00.000Z",
+      completed_at: "2026-12-13T12:00:00.000Z",
+      latest_message_preview: "Послугу надано, дякую!",
+      unread_count: 0,
+    },
+  ],
+  next_cursor: null,
+};
+
+const INQUIRY_THREAD = {
+  thread: {
+    id: "inq_e2e_01",
+    listing_id: "lst_e2e_01",
+    listing_title: "Глечик «Роса»",
+    vendor_name: "Майстерня «Глина та Світло»",
+    buyer_name: "Олена Ковальчук",
+    quote_label: "Стандарт",
+    quote_price_uah: 78000,
+    status: "in_progress",
+    completed_at: null,
+    last_message_at: "2026-12-14T10:00:00.000Z",
+    messages: [
+      {
+        id: "msg_e2e_01",
+        inquiry_id: "inq_e2e_01",
+        sender: "buyer",
+        body: "Доброго дня! Чи є глечик у наявності?",
+        created_at: "2026-12-14T09:05:00.000Z",
+      },
+      {
+        id: "msg_e2e_02",
+        inquiry_id: "inq_e2e_01",
+        sender: "vendor",
+        body: "Доброго дня! Глечик є в наявності.",
+        created_at: "2026-12-14T10:00:00.000Z",
+      },
+    ],
+  },
+  messages: [
+    {
+      id: "msg_e2e_01",
+      inquiry_id: "inq_e2e_01",
+      sender: "buyer",
+      body: "Доброго дня! Чи є глечик у наявності?",
+      created_at: "2026-12-14T09:05:00.000Z",
+    },
+    {
+      id: "msg_e2e_02",
+      inquiry_id: "inq_e2e_01",
+      sender: "vendor",
+      body: "Доброго дня! Глечик є в наявності.",
+      created_at: "2026-12-14T10:00:00.000Z",
+    },
+  ],
+};
+
+type MockOptions = Readonly<{
+  authenticated: boolean;
+  inquiries?: "empty" | "list";
+}>;
 
 async function mockAccountApi(page: Page, options: MockOptions) {
   await page.route("**/account/api/**", async (route) => {
@@ -73,6 +157,42 @@ async function mockAccountApi(page: Page, options: MockOptions) {
     }
     if (!options.authenticated) {
       return fulfill(200, { customer: null });
+    }
+    if (path.includes("/inquiries")) {
+      if (request.method() === "POST" && path.endsWith("/messages")) {
+        const posted = request.postDataJSON() as { body?: string };
+        return fulfill(201, {
+          message: {
+            id: "msg_e2e_sent",
+            inquiry_id: "inq_e2e_01",
+            sender: "buyer",
+            body: posted.body ?? "",
+            created_at: "2026-12-14T11:00:00.000Z",
+          },
+          thread_status: "in_progress",
+        });
+      }
+      if (path.endsWith("/inquiries/inq_e2e_02")) {
+        return fulfill(200, {
+          ...INQUIRY_THREAD,
+          thread: {
+            ...INQUIRY_THREAD.thread,
+            id: "inq_e2e_02",
+            listing_title: "Свічка «Мед»",
+            status: "completed",
+            completed_at: "2026-12-13T12:00:00.000Z",
+          },
+        });
+      }
+      if (path.endsWith("/inquiries/inq_e2e_01")) {
+        return fulfill(200, INQUIRY_THREAD);
+      }
+      return fulfill(
+        200,
+        options.inquiries === "list"
+          ? INQUIRIES_LIST
+          : { inquiries: [], next_cursor: null },
+      );
     }
     if (path.endsWith("/me")) {
       return fulfill(200, { customer: CUSTOMER });
@@ -186,7 +306,7 @@ test.describe("Buyer account cabinet E2E", () => {
     await expect(page.getByText("Замовлення #LIFE-1001")).toBeVisible();
     await expect(page.getByText("Глечик «Роса»")).toBeVisible();
 
-    // Звернення tab: no buyer thread cookie -> empty state with a hint.
+    // Звернення tab: empty account inquiry list -> empty state with a hint.
     await page.getByRole("tab", { name: /Звернення/ }).click();
     await expect(page.getByText("Звернень поки немає")).toBeVisible();
 
@@ -203,5 +323,60 @@ test.describe("Buyer account cabinet E2E", () => {
     ).toBeVisible();
     await page.getByRole("tab", { name: /Сповіщення/ }).click();
     await expect(page.getByText("Налаштування сповіщень")).toBeVisible();
+  });
+
+  test("inquiries tab lists threads, opens detail and sends a message", async ({
+    page,
+  }) => {
+    await mockAccountApi(page, { authenticated: true, inquiries: "list" });
+
+    await page.goto("/account");
+    await expect(page.locator("h1")).toContainText("Особистий кабінет покупця");
+
+    await page.getByRole("tab", { name: /Звернення/ }).click();
+    await expect(page.getByText("Глечик «Роса»")).toBeVisible();
+    await expect(page.getByText("Свічка «Мед»")).toBeVisible();
+    await expect(
+      page.getByText("Доброго дня! Глечик є в наявності."),
+    ).toBeVisible();
+    await expect(page.getByLabel("Непрочитаних повідомлень: 2")).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Відкрити діалог: Глечик «Роса»" })
+      .click();
+    await expect(
+      page.getByText("Доброго дня! Чи є глечик у наявності?"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Майстер: Доброго дня! Глечик є в наявності."),
+    ).toBeVisible();
+
+    await page.locator("#customer-inquiry-message").fill("Дякую, замовляю!");
+    await page.getByRole("button", { name: "Надіслати" }).click();
+    await expect(page.getByText("Ви: Дякую, замовляю!")).toBeVisible();
+
+    await page.getByRole("button", { name: /Усі звернення/ }).click();
+    await expect(page.getByText("Свічка «Мед»")).toBeVisible();
+
+    // Completed thread keeps the token-flow review link in its footer.
+    await page
+      .getByRole("button", { name: "Відкрити діалог: Свічка «Мед»" })
+      .click();
+    const reviewLink = page.getByRole("link", { name: "Залишити відгук" });
+    await expect(reviewLink).toBeVisible();
+    await expect(reviewLink).toHaveAttribute("href", "/inquiry");
+  });
+
+  test("inquiries tab shows the empty state when the list is empty", async ({
+    page,
+  }) => {
+    await mockAccountApi(page, { authenticated: true, inquiries: "empty" });
+
+    await page.goto("/account");
+    await page.getByRole("tab", { name: /Звернення/ }).click();
+    await expect(page.getByText("Звернень поки немає")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Перейти до каталогу" }),
+    ).toBeVisible();
   });
 });

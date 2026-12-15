@@ -196,7 +196,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-629a703)**  | Редакційний редизайн вітрини, slice 1: editorial craft storefront refresh (PR #281), run 49575290621; без міграцій | **Promoted and verified 15.12.2026**              |
 | **Scoped Demo Update (DEMO-UPDATE-4927206)**  | Виправлення UX-аудиту F1–F12 у вітрині (PR #285), run 49602562126; без міграцій | **Promoted and verified 15.12.2026**              |
 | **Scoped Demo Update (DEMO-UPDATE-9036736)** | Синтетичний publishable `api_key`: виправлення блокування реєстрації покупця Medusa publishable-key gate (PR #288), run 49628777674; одна адитивна міграція `Migration20261215130000` (seed рядка `apk_synthetic_catalog` без sales-channel зв'язків) | **Promoted and verified 15.12.2026** |
-| **Scoped Demo Update (DEMO-UPDATE-ecc3fc7)** | Виправлення orders-gate 503 у customer middleware і `created_at` серіалізації повідомлень звернень (PR #291), run 49644282567; без міграцій | **Merged; promotion pending** |
+| **Scoped Demo Update (DEMO-UPDATE-ecc3fc7)** | Виправлення orders-gate 503 у customer middleware і `created_at` серіалізації повідомлень звернень (PR #291), run 49644282567; без міграцій | **Promoted and verified 15.12.2026** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

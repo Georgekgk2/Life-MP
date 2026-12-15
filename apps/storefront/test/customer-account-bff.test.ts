@@ -291,10 +291,11 @@ describe("customer register BFF choreography", () => {
 });
 
 describe("customer session routes", () => {
-  it("returns 401 without a session cookie on GET me", async () => {
+  it("returns 200 {customer:null} without a session cookie on GET me (anonymous header probe stays console-clean)", async () => {
     const { fetchMock } = stubFetch(() => jsonResponse({}, 500));
     const res = await meRoute(new NextRequest(`${BASE}/account/api/me`));
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(await res.text())).toEqual({ customer: null });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

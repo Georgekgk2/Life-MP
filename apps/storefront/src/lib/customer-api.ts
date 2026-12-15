@@ -231,12 +231,21 @@ export async function logoutCustomer(): Promise<void> {
   }
 }
 
-export async function fetchCustomerMe(): Promise<CustomerDto> {
+/**
+ * Resolves to `null` when there is no session cookie (the BFF answers
+ * `200 {customer: null}` for anonymous probes so the header probe on public
+ * pages does not emit a browser console 401). Throws on real errors.
+ */
+export async function fetchCustomerMe(): Promise<CustomerDto | null> {
   const res = await fetchWithTimeout(`${CUSTOMER_API_BASE}/me`, {
     method: "GET",
   });
   if (!res.ok) throw await mapResponseToError(res);
-  return parseCustomerResponse(res);
+  const data = await safeJson<{ customer?: unknown }>(res);
+  if (data?.customer === null) return null;
+  const parsed = customerDtoSchema.safeParse(data?.customer);
+  if (!parsed.success) throw serverError();
+  return toCustomerDto(parsed.data);
 }
 
 export async function updateCustomerMe(

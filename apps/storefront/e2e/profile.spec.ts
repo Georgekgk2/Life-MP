@@ -12,9 +12,9 @@ const CUSTOMER = {
 async function mockCustomerMe401(page: import("@playwright/test").Page) {
   await page.route("**/account/api/**", (route) =>
     route.fulfill({
-      status: 401,
+      status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ error: "Не авторизовано" }),
+      body: JSON.stringify({ customer: null }),
     }),
   );
 }

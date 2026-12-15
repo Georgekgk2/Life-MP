@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { safeParseJson } from "@/lib/artisan-bff";
 import {
+  CUSTOMER_SESSION_COOKIE,
   customerError,
   customerJson,
   fetchCustomerUpstream,
@@ -14,6 +15,14 @@ import {
 import { customerProfileUpdateSchema } from "@/schema/customer-account";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  // Anonymous probe (header label on every public page): answer 200 with a
+  // null customer instead of 401 so browsers do not log a console error for
+  // the expected unauthenticated state. A present-but-invalid cookie still
+  // flows through resolveCustomerSession/upstream and 401s (and clears).
+  if (!request.cookies.get(CUSTOMER_SESSION_COOKIE)?.value) {
+    return customerJson({ customer: null }, 200);
+  }
+
   const session = resolveCustomerSession(request);
   if (session instanceof NextResponse) return session;
 

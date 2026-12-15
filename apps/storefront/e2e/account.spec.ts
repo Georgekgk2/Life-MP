@@ -72,7 +72,7 @@ async function mockAccountApi(page: Page, options: MockOptions) {
       return fulfill(200, {});
     }
     if (!options.authenticated) {
-      return fulfill(401, { error: "Не авторизовано" });
+      return fulfill(200, { customer: null });
     }
     if (path.endsWith("/me")) {
       return fulfill(200, { customer: CUSTOMER });

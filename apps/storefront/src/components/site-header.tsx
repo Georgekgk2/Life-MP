@@ -42,8 +42,12 @@ export function SiteHeader({
     if (showcase) return;
     let active = true;
     void fetchCustomerMe()
-      .then((customer: CustomerDto) => {
+      .then((customer: CustomerDto | null) => {
         if (!active) return;
+        if (!customer) {
+          setCustomerLabel(null);
+          return;
+        }
         const firstName = customer.first_name?.trim();
         setCustomerLabel(firstName ? firstName : "Мій кабінет");
       })

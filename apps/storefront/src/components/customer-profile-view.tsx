@@ -401,8 +401,12 @@ export function CustomerProfileView() {
   useEffect(() => {
     let active = true;
     void fetchCustomerMe()
-      .then((me: CustomerDto) => {
+      .then((me: CustomerDto | null) => {
         if (!active) return;
+        if (!me) {
+          router.replace("/account/login");
+          return;
+        }
         setCustomer(me);
         setEditFirstName(me.first_name ?? "");
         setEditLastName(me.last_name ?? "");

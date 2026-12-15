@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-2bb913c`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-d71f3bf`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -867,4 +867,12 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-29bd99d`; схему БД не відновлювати.
 - **Стан:** PR #269 (`e6aabc6`) об’єднано після дев’яти обов’язкових перевірок; promotion виконано 15.12.2026.
 - **Перевірка 15.12.2026 на life-mp.pp.ua.** Cosign offline-перевірка й `verify` пройшли на обох digest-ах; резервна копія `/var/backups/life-mp/demo-2bb913c` має `BACKUP_COMPLETE`, `PROMOTION_COMPLETE` і `sha256sum -c` OK; міграцій не було — у базі як і раніше 195. `/`, `/catalog`, `/account`, `/account/login` → `200`, `/profile` лишилася `404`; у браузері на головній видимий лінк «Профіль» на `/account` у showcase-шапці (десктоп і мобільне меню); `0` помилок у логах commerce/storefront за 5 хв після промоції. Відкатним лишається застосунків `DEMO-UPDATE-29bd99d`.
+- **Обмеження:** env продакшн-пара не змінюється; глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.
+### DEMO-UPDATE-d71f3bf — кабінет покупця Phase 2: усі мої треди звернень, одна адитивна міграція
+
+- **Кандидат збірки:** main `d71f3bf2223f9fc7fc164e8710d593a5822a1830`; PR #272 (кабінет покупця Phase 2: список усіх тредів звернень покупця); GitHub Release Container Images run 49528025129 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:887f85871cfe398f3a9ff8c8a2836a1e0ed5ba3902b94365524a88410509e70d`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:7dee477b65c12c9723109014c5981cd4a648c39926f120d96dba18fd33ce1418`.
+- **Схема:** одна адитивна міграція `Migration20261215120000` (sha256 `bd8afb9929f2dfd754bc297c8d512d78082a1ecc96b2b0421f20a0f69775978d`; nullable text-колонка `listing_inquiry.customer_id` та частковий індекс `(customer_id, last_message_at DESC) WHERE deleted_at IS NULL`). `EXPECTED_MIGRATIONS=("Migration20261215120000|bd8afb9929f2dfd754bc297c8d512d78082a1ecc96b2b0421f20a0f69775978d")`: preflight вимагає pending set рівно `{Migration20261215120000}` (міграцій 195 → 196), одноразовий candidate migrator (`db:migrate --skip-scripts --skip-links --all-or-nothing`) із зупиненими застосунками після перевіреної резервної копії; `verify_schema` кумулятивно перевіряє запис міграції та колонку `customer_id` (`text:YES`).
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-2bb913c`; схема адитивна/сумісна, тому відкат = лише пара образів, БД не відновлювати, `down()` не виконувати.
+- **Стан:** Merged; promotion pending.
 - **Обмеження:** env продакшн-пара не змінюється; глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

@@ -7,12 +7,12 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-2bb913c
+STATE=/var/backups/life-mp/demo-d71f3bf
 # Credential checksum anchors live outside backup rotation and must never be
 # deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
 CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:9721c1d720c513441c96641df11a4c5f790971516e358736c169ba9808f151e9
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:cb4bb9ace96063d5f24fa6460953ffe15c0926d20a11066405f04cfe6b90e725
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:887f85871cfe398f3a9ff8c8a2836a1e0ed5ba3902b94365524a88410509e70d
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:7dee477b65c12c9723109014c5981cd4a648c39926f120d96dba18fd33ce1418
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
@@ -147,7 +147,7 @@ schema_column() {
 # Declare the migrations this grant introduces as "Name|sha256" entries. The list MAY be empty
 # (release without schema change). Preflight requires the pending set (candidate image minus
 # mikro_orm_migrations) to equal this list exactly, in any order.
-EXPECTED_MIGRATIONS=()
+EXPECTED_MIGRATIONS=("Migration20261215120000|bd8afb9929f2dfd754bc297c8d512d78082a1ecc96b2b0421f20a0f69775978d")
 MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
 MIGRATION_RUNNER="life-mp-migrate-${STATE##*demo-}"
 expected_names() {
@@ -176,6 +176,9 @@ migration_recorded() {
 }
 photo_schema_columns() {
   psql_scalar <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vendor_profile' AND column_name IN ('photo_id','photo_storage_key','photo_mime_type','photo_width','photo_height','photo_size_bytes','photo_moderation_status','photo_moderation_advisory','photo_updated_at')"
+}
+inquiry_customer_column() {
+  psql_scalar <<< "SELECT data_type||':'||is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='listing_inquiry' AND column_name='customer_id'"
 }
 migration_counts() {
   psql_scalar <<< "SELECT (SELECT count(*) FROM mikro_orm_migrations)||' '||(SELECT count(*) FROM link_module_migrations)||' '||(SELECT count(*) FROM script_migrations)||' '||(SELECT count(*) FROM catalog_listing)"
@@ -260,6 +263,8 @@ verify_schema() {
   test "$(release_88a8026_tables_count)" = 4 || return 1
   test "$(migration_recorded Migration20261214200000)" = 1 || return 1
   test "$(photo_schema_columns)" = 9 || return 1
+  test "$(migration_recorded Migration20261215120000)" = 1 || return 1
+  test "$(inquiry_customer_column)" = 'text:YES' || return 1
   local expected
   while IFS= read -r expected; do
     test -z "$expected" || test "$(migration_recorded "$expected")" = 1 || return 1

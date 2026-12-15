@@ -103,12 +103,22 @@ export function setCustomerSessionCookie(
 }
 
 export function clearCustomerSessionCookie(res: NextResponse): void {
-  res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
+  const clearing = {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "lax" as const,
     secure: process.env["NODE_ENV"] === "production",
-    path: CUSTOMER_COOKIE_PATH,
     maxAge: 0,
+  };
+  res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
+    ...clearing,
+    path: CUSTOMER_COOKIE_PATH,
+  });
+  // Legacy Phase-1 cookies were scoped to Path=/account; browsers key
+  // cookies by (name, path), so clearing only the new Path=/ entry would
+  // leave a pre-upgrade session alive after logout until its 10h expiry.
+  res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
+    ...clearing,
+    path: "/account",
   });
 }
 

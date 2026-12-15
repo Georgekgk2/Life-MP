@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { inquiryStatusSchema } from "@/schema/inquiry-chat";
+
 const emailSchema = z
   .string()
   .trim()
@@ -158,3 +160,39 @@ export const customerAddressDtoSchema = z.object({
 });
 
 export type CustomerAddressDtoParsed = z.infer<typeof customerAddressDtoSchema>;
+
+/**
+ * Server-side shape of one buyer-cabinet inquiry summary as serialized by
+ * Commerce (`toBuyerInquirySummary`). Unlike the tolerant client-side DTO
+ * parsing in customer-api, this BFF schema is strict about types: a
+ * malformed upstream item must fail validation so the BFF can answer with a
+ * sanitized 502 instead of proxying unvalidated data to the browser.
+ * Nullable fields mirror the serializer, which may emit nulls.
+ */
+export const customerInquirySummarySchema = z.object({
+  id: z.string().min(1),
+  listing_id: z.string().min(1),
+  listing_title: z.string().nullable(),
+  vendor_name: z.string().nullable(),
+  status: inquiryStatusSchema,
+  quote_label: z.string().nullable(),
+  quote_price_uah: z.number().finite().nullable(),
+  last_message_at: z.string().min(1),
+  created_at: z.string().min(1),
+  completed_at: z.string().nullable(),
+  latest_message_preview: z.string().nullable(),
+  unread_count: z.number().int().min(0),
+});
+
+export type CustomerInquirySummaryParsed = z.infer<
+  typeof customerInquirySummarySchema
+>;
+
+export const customerInquiriesListSchema = z.object({
+  inquiries: z.array(customerInquirySummarySchema),
+  next_cursor: z.string().nullable().optional().catch(null),
+});
+
+export type CustomerInquiriesListParsed = z.infer<
+  typeof customerInquiriesListSchema
+>;

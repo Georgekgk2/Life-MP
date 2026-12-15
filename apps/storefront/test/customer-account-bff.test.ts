@@ -379,10 +379,10 @@ describe("customer password reset BFF", () => {
 });
 
 describe("publishable key resolution", () => {
-  it("prefers MEDUSA_PUBLISHABLE_KEY over the NEXT_PUBLIC fallback", () => {
+  it("uses only the server MEDUSA_PUBLISHABLE_KEY, never the NEXT_PUBLIC fallback", () => {
     expect(getPublishableKey()).toBe("pk_test_secret");
     delete process.env["MEDUSA_PUBLISHABLE_KEY"];
     process.env["NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY"] = "pk_fallback";
-    expect(getPublishableKey()).toBe("pk_fallback");
+    expect(getPublishableKey()).toBe("");
   });
 });

@@ -49,12 +49,15 @@ const CUSTOMER_ERRORS = {
 
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;
 
+/**
+ * Server env only — deliberately no NEXT_PUBLIC fallback. This helper runs
+ * exclusively in the customer BFF (server-side upstream fetches), so a
+ * browser-exposed key must never be picked up here; when
+ * MEDUSA_PUBLISHABLE_KEY is unset the header is simply omitted (the
+ * Commerce synthetic publishable key covers /store/* in production).
+ */
 export function getPublishableKey(): string {
-  return (
-    process.env["MEDUSA_PUBLISHABLE_KEY"] ||
-    process.env["NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY"] ||
-    ""
-  ).trim();
+  return (process.env["MEDUSA_PUBLISHABLE_KEY"] || "").trim();
 }
 
 export function customerJson(body: unknown, status = 200): NextResponse {

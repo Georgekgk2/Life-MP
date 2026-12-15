@@ -1,0 +1,271 @@
+import { NextResponse, type NextRequest } from "next/server";
+import type { z } from "zod";
+
+import {
+  buildForwardedIpHeaders,
+  fetchCommerce,
+  getCommerceBackendUrl,
+  rejectCrossSiteRequest,
+  safeParseJson,
+} from "@/lib/artisan-bff";
+import {
+  customerDtoSchema,
+  customerResponseSchema,
+  type CustomerDtoParsed,
+} from "@/schema/customer-account";
+
+export const CUSTOMER_SESSION_COOKIE = "life_customer_session";
+
+const CUSTOMER_COOKIE_PATH = "/account";
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 10; // 10 hours
+// The token is echoed into an Authorization header, so control characters and
+// other surprises in a forged cookie must never reach the upstream request.
+const TOKEN_REGEX = /^[A-Za-z0-9._~+/=-]{1,3500}$/;
+
+const CUSTOMER_ERRORS = {
+  validation: { status: 400, message: "Validation failed." },
+  unauthorized: { status: 401, message: "Authentication required." },
+  invalid_token: { status: 401, message: "Reset link is invalid or expired." },
+  forbidden: { status: 403, message: "Access denied." },
+  cross_site: { status: 403, message: "Cross-site request rejected." },
+  not_found: { status: 404, message: "Resource not found." },
+  conflict: { status: 409, message: "Resource conflict." },
+  rate_limited: { status: 429, message: "Too many requests." },
+  server: { status: 502, message: "Upstream request failed." },
+  service_unavailable: {
+    status: 503,
+    message: "Commerce backend is temporarily unavailable.",
+  },
+  unavailable: {
+    status: 503,
+    message: "Commerce backend is temporarily unavailable.",
+  },
+} as const;
+
+export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;
+
+export function getPublishableKey(): string {
+  return (
+    process.env["MEDUSA_PUBLISHABLE_KEY"] ||
+    process.env["NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY"] ||
+    ""
+  ).trim();
+}
+
+export function customerJson(body: unknown, status = 200): NextResponse {
+  return NextResponse.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+/**
+ * A 401 always drops the session cookie — except `invalid_token`, which is
+ * about an emailed reset link and must not clear an existing session.
+ */
+export function customerError(code: CustomerErrorCode): NextResponse {
+  const { status, message } = CUSTOMER_ERRORS[code];
+  const res = customerJson({ code, message }, status);
+  if (code === "unauthorized") {
+    clearCustomerSessionCookie(res);
+  }
+  return res;
+}
+
+export function backendUnavailableResponse(): NextResponse {
+  return customerError("service_unavailable");
+}
+
+export function unauthorizedResponse(): NextResponse {
+  return customerError("unauthorized");
+}
+
+export function invalidTokenResponse(): NextResponse {
+  return customerError("invalid_token");
+}
+
+export function setCustomerSessionCookie(
+  res: NextResponse,
+  token: string,
+): void {
+  res.cookies.set(CUSTOMER_SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env["NODE_ENV"] === "production",
+    path: CUSTOMER_COOKIE_PATH,
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  });
+}
+
+export function clearCustomerSessionCookie(res: NextResponse): void {
+  res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env["NODE_ENV"] === "production",
+    path: CUSTOMER_COOKIE_PATH,
+    maxAge: 0,
+  });
+}
+
+export function isCustomerToken(value: unknown): value is string {
+  return typeof value === "string" && TOKEN_REGEX.test(value);
+}
+
+export function upstreamErrorCode(status: number): CustomerErrorCode {
+  switch (status) {
+    case 400:
+    case 422:
+      return "validation";
+    case 401:
+      return "unauthorized";
+    case 403:
+      return "forbidden";
+    case 404:
+      return "not_found";
+    case 409:
+      return "conflict";
+    case 429:
+      return "rate_limited";
+    case 503:
+      return "service_unavailable";
+    default:
+      return "server";
+  }
+}
+
+/** Sanitized upstream error. A 401 clears the session (via customerError). */
+export function sanitizeUpstreamErrorResponse(status: number): NextResponse {
+  return customerError(upstreamErrorCode(status));
+}
+
+export function invalidUpstreamResponse(): NextResponse {
+  return customerError("server");
+}
+
+/** CSRF guard for mutating routes; mirrors artisan-bff's cross-site check. */
+export function rejectCustomerCrossSiteRequest(
+  request: Request,
+): NextResponse | null {
+  const rejected = rejectCrossSiteRequest(request);
+  if (!rejected) {
+    return null;
+  }
+  return customerError("cross_site");
+}
+
+export async function readCustomerBody<Schema extends z.ZodType>(
+  request: Request,
+  schema: Schema,
+): Promise<z.infer<Schema> | null> {
+  const parsed = schema.safeParse(await safeParseJson<unknown>(request));
+  return parsed.success ? parsed.data : null;
+}
+
+/** Pick only the known customer fields so upstream extras never leak. */
+export function toCustomerDto(input: CustomerDtoParsed): CustomerDtoParsed {
+  return {
+    id: input.id,
+    email: input.email,
+    first_name: input.first_name ?? null,
+    last_name: input.last_name ?? null,
+    phone: input.phone ?? null,
+    company_name: input.company_name ?? null,
+  };
+}
+
+export function parseCustomerResponse(data: unknown): CustomerDtoParsed | null {
+  const parsed = customerResponseSchema.safeParse(data);
+  return parsed.success ? toCustomerDto(parsed.data.customer) : null;
+}
+
+export function parseCustomerDto(data: unknown): CustomerDtoParsed | null {
+  const parsed = customerDtoSchema.safeParse(data);
+  return parsed.success ? toCustomerDto(parsed.data) : null;
+}
+
+/**
+ * Server-side upstream fetch. The publishable key is injected only for
+ * `/store/*` paths and never reaches the browser; the JWT only travels in
+ * the Authorization header to Medusa.
+ */
+export async function fetchCustomerUpstream(
+  request: Request,
+  path: string,
+  init: {
+    method: "GET" | "POST" | "DELETE";
+    token?: string;
+    body?: unknown;
+  },
+): Promise<Response | null> {
+  const backend = getCommerceBackendUrl();
+  if (!backend) {
+    return null;
+  }
+  const publishableKey = path.startsWith("/store/") ? getPublishableKey() : "";
+  const hasBody = init.body !== undefined;
+  return fetchCommerce(`${backend}${path}`, {
+    method: init.method,
+    redirect: "manual",
+    headers: {
+      ...buildForwardedIpHeaders(request),
+      ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
+      ...(publishableKey ? { "x-publishable-api-key": publishableKey } : {}),
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
+  });
+}
+
+export type CustomerSession = {
+  backend: string;
+  token: string;
+};
+
+/**
+ * Resolves the customer session cookie. A missing/invalid token is a 401
+ * (which clears any forged cookie); a missing backend config is a 503.
+ */
+export function resolveCustomerSession(
+  request: NextRequest,
+): CustomerSession | NextResponse {
+  const token = request.cookies.get(CUSTOMER_SESSION_COOKIE)?.value;
+  if (!isCustomerToken(token)) {
+    return unauthorizedResponse();
+  }
+  const backend = getCommerceBackendUrl();
+  if (!backend) {
+    return backendUnavailableResponse();
+  }
+  return { backend, token };
+}
+
+/** GET /store/customers/me with the given token; sanitized customer or error. */
+export async function fetchCustomerMeWithToken(
+  request: Request,
+  token: string,
+  options: { clearOnUnauthorized?: boolean } = {},
+): Promise<CustomerDtoParsed | NextResponse> {
+  const upstream = await fetchCustomerUpstream(request, "/store/customers/me", {
+    method: "GET",
+    token,
+  });
+  if (!upstream) {
+    return backendUnavailableResponse();
+  }
+  if (!upstream.ok) {
+    if (upstream.status === 401 && !options.clearOnUnauthorized) {
+      // Login/register verification: never touch the session cookie here.
+      return customerJson(
+        { code: "unauthorized", message: "Authentication required." },
+        401,
+      );
+    }
+    return sanitizeUpstreamErrorResponse(upstream.status);
+  }
+  const customer = parseCustomerResponse(
+    await safeParseJson<unknown>(upstream),
+  );
+  return customer ?? invalidUpstreamResponse();
+}
+
+export { buildForwardedIpHeaders, safeParseJson };

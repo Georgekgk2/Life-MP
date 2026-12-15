@@ -446,8 +446,10 @@ function DemoProductsSection({
 }
 
 /**
- * Deterministic home highlights: round-robin over the canonical categories,
- * alternating product then service demos, capped at `limit`.
+ * Deterministic home highlights: one demo per canonical category per sweep,
+ * alternating the preferred type by category parity (even categories lead
+ * with a product, odd with a service), capped at `limit`. With the default
+ * limit of 12 this covers every category once, half products / half services.
  */
 function pickHomeDemoProducts(
   products: DemoCatalogProduct[],
@@ -458,9 +460,16 @@ function pickHomeDemoProducts(
   let progressed = true;
   while (picked.length < limit && progressed) {
     progressed = false;
-    for (const { value: categorySlug } of vendorCategoryOptions) {
-      for (const type of ["product", "service"] as const) {
-        if (picked.length >= limit) break;
+    for (const [
+      index,
+      { value: categorySlug },
+    ] of vendorCategoryOptions.entries()) {
+      if (picked.length >= limit) break;
+      const preferred =
+        index % 2 === 0
+          ? (["product", "service"] as const)
+          : (["service", "product"] as const);
+      for (const type of preferred) {
         const next = products.find(
           (product) =>
             product.categorySlug === categorySlug &&
@@ -471,9 +480,9 @@ function pickHomeDemoProducts(
           used.add(next.slug);
           picked.push(next);
           progressed = true;
+          break;
         }
       }
-      if (picked.length >= limit) break;
     }
   }
   return picked;

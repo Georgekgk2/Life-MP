@@ -69,7 +69,7 @@ describe("storefront src/catalog/server.ts", () => {
     const slugs = new Set(products.map((p) => p.slug));
     expect(slugs.size).toBe(products.length);
 
-    // Every canonical category has >=2 product demos and >=1 service demo.
+    // Every canonical category has >=2 product demos and >=2 service demos.
     for (const { value: categorySlug } of vendorCategoryOptions) {
       const inCategory = products.filter(
         (p) => p.categorySlug === categorySlug,
@@ -81,7 +81,7 @@ describe("storefront src/catalog/server.ts", () => {
       expect(
         inCategory.filter((p) => p.listing_type === "service").length,
         categorySlug,
-      ).toBeGreaterThanOrEqual(1);
+      ).toBeGreaterThanOrEqual(2);
     }
 
     // Service demos carry the fields the demo rendering reads.

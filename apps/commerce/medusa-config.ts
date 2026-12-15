@@ -5,6 +5,7 @@ import {
   reactRouterJsonShim,
 } from "./admin-vite.js";
 import { resendNotificationModules } from "./src/modules/resend-notification/config.js";
+import { liqpayPaymentModules } from "./src/modules/liqpay-payment/config.js";
 
 export const MARKETPLACE_MODULE = "marketplace";
 
@@ -110,5 +111,6 @@ export default defineConfig({
     },
     ...buildFileModules(),
     ...resendNotificationModules(),
+    ...liqpayPaymentModules(),
   ],
 });

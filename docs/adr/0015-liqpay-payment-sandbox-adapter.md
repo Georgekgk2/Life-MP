@@ -1,0 +1,144 @@
+# ADR 0015 — Адаптер LiqPay у пісочниці (Sandbox Payment Adapter)
+
+- **Статус:** `Прийнято` (як архітектурне рішення для тестового контуру пісочниці)
+- **Дата:** 2026-09-18
+- **Власник:** технічний власник Life-MP + фінансовий архітектор
+- **Межа:** це рішення визначає технічний контракт та архітектуру sandbox-адаптера LiqPay для Medusa v2. Воно **не авторизує** підключення бойових ключів LiqPay, не є дозволом на здійснення реальних фінансових розрахунків і не скасовує блокування комерційних гейтів (`COM-1`, `COM-2`, `COM-3`, `COM-5`). Бойове ввімкнення вимагає закриття `COM-1`/`COM-2`/`COM-3` та окремого GO.
+- **Замінює / замінено:** Немає. Розширює [ADR 0014](0014-payment-gateway-sandbox-architecture.md) (контрактне ядро Monobank/HMAC) та правила [ADR 0004](0004-production-isolation.md). Зв'язок із рішенням COM-7: LiqPay обрано кандидатом на бойового провайдера (див. [open-questions](../decisions/open-questions.md)); цей ADR покриває **лише sandbox-код**.
+
+---
+
+## 1. Контекст
+
+За рішенням COM-7 (`docs/decisions/open-questions.md`) LiqPay визначено обраним кандидатом на платіжного провайдера маркетплейсу. Комерційний запуск залишається заблокованим (`COM-1`, `COM-2`, `COM-3` — юридичні та податкові погодження моделі продавця й оператора коштів), тому потрібен ізольований sandbox-контур LiqPay, який не торкається production і не приймає бойових ключів.
+
+Архітектурний контракт sandbox-шлюзу вже задано [ADR 0014](0014-payment-gateway-sandbox-architecture.md): fail-closed вебхуки, ідемпотентність через durable ledger, односпрямований FSM, заборона ретраїв на мутуючих запитах, мінімізація PII. Цей ADR застосовує той самий контракт до LiqPay, перевикористовуючи спільні типи та FSM із Monobank-ядра шляхом імпорту (`MedusaPaymentStatus`, `ALLOWED_STATUS_TRANSITIONS`/`isValidStatusTransition`, `WebhookEventLedger`, `LedgerInvoiceRecord` із `paymentType: "hold"` та `currency = 980` для UAH).
+
+---
+
+## 2. Рішення
+
+### 2.1. Архітектура: framework-free ядро + тонка Medusa-обгортка
+
+Sandbox-адаптер LiqPay складається з двох шарів:
+
+1. **Ядро** `apps/commerce/src/services/liqpay-payment-adapter.ts` — не залежить від Medusa:
+   - `LiqpayTransport` (інтерфейс `requestAction(action, params)`), `FakeLiqpayTransport` (in-memory Map за `order_id`: `hold -> hold_wait`, `hold_completion -> success`, `refund -> reversed`, `status -> поточний`) та `LiqpayHttpTransport` (urlencoded POST `data`+`signature` на `{baseUrl}request`, `AbortController`-таймаут, без ретраїв на мутуючих діях, ретраї ≤2 лише для `status`, захисне base64-декодування відповіді, суворі Zod-схеми, структуровані логи без секретів і PII);
+   - `LiqpaySandboxPaymentAdapter` — методи `createPayment`, `processCallback`, `captureHold`, `cancelHold`, `refundPayment`, `syncStatus` (команди: лок -> перевірки -> транспорт -> ledger; помилка ledger після успіху провайдера -> явна `LiqpayReconciliationError`).
+2. **Обгортка** `apps/commerce/src/services/liqpay-payment-provider.ts` — тонкий `AbstractPaymentProvider` (Medusa v2.18 контракт) із `static identifier = "liqpay"`, який делегує всю логіку ядру.
+
+### 2.2. Sandbox-ключі як жорсткий fail-closed арм
+
+- `validateOptions` провайдера та конструктори ядра/транспорту **відхиляють** будь-які ключі без префікса `sandbox_`; бойові ключі неможливо подати в цей контур у принципі.
+- Реєстрація модуля в `medusa-config.ts` виконується через `liqpayPaymentModules()` (`apps/commerce/src/modules/liqpay-payment/config.ts`), який повертає `[]`, доки обидва env (`LIQPAY_SANDBOX_PUBLIC_KEY`, `LIQPAY_SANDBOX_PRIVATE_KEY`) не присутні та не мають префікса `sandbox_`. Без них prod-поведінка незмінна (прецедент Resend). `pg.Pool` створюється лише всередині env-present гілки.
+- Прапор **`allow_live_payment_gateway: false`** у `infra/deployment-policy.json` залишається недоторканим; жодних змін у `deploy/docker-compose*.yml` не вноситься; провайдер у production compose не реєструється.
+
+### 2.3. Підпис: підписання SHA1, верифікація SHA1 або SHA3-256
+
+- Формат LiqPay: `data = base64(JSON)`, підпис обчислюється над `privateKey + data + privateKey`; у JSON надсилаються `version: 7` та `public_key`, `private_key` ніколи не потрапляє в payload.
+- **Підписання (signer): SHA1** — як у офіційному SDK.
+- **Верифікація (verifier): SHA1 або SHA3-256** — документація LiqPay у прозі згадує SHA3-256, а SDK використовує SHA1; розбіжність недостовірно задокументована, тому верифікатор приймає обидва алгоритми (constant-time порівняння `timingSafeEqual` на буферах рівної довжини) і логує, який алгоритм спрацював, без секретів.
+- **Step-zero spike не виконано:** який саме алгоритм (і чи обидва) реально використовує sandbox LiqPay, треба підтвердити реальними sandbox-ключами до будь-якого розгляду бойового ввімкнення. До цього моменту dual-verify — свідомий захисний компроміс, а не доведений факт.
+
+### 2.4. Вебхук (callback): fail-closed, ідемпотентно, без PII
+
+Конвеєр `processCallback({ dataB64, signature })` повторює контракт ADR 0014:
+
+1. Відсутній підпис -> `401`; невалідний підпис (обидва алгоритми) -> `401`; жодних змін стану.
+2. Base64/JSON-парсинг -> `400`; сувора Zod-валідація `LiqpayCallbackSchema` (коерція числових рядків `payment_id`/`amount`/epoch-ms дат, `currency: "UAH"`, обов'язкові `order_id` і `public_key`) -> `400`.
+3. **Мінімізація PII:** поля `sender_*` та `card_token` вирізаються з raw payload перед збереженням у ledger.
+4. Бізнес-інваріанти (збіг `public_key`, валюта UAH, сума у копійках == сумі інвойсу) -> `422`; невідомий інвойс -> `422`.
+5. `payloadHash = sha256(dataB64)`; атомарне застосування в ledger (`PostgresWebhookEventLedger(pool, "liqpay")` у prod, in-memory фейк у тестах); конфлікт хешу на тому самому ключі події -> `409`; дубль -> валідна відповідь-дубль (200-еквівалент).
+6. Помилки інфраструктури -> санітизована `503`, ніколи не маскуються під успіх.
+
+Статус події в ledger зберігається за наявною типізацією (`hold_wait` -> `"hold"`, прецедент HMAC-адаптера).
+
+### 2.5. Матриця статусів та FSM
+
+| Статус LiqPay                                  | Статус Medusa | Семантика                                                  |
+| ---------------------------------------------- | ------------- | ---------------------------------------------------------- |
+| `hold_wait`                                    | `authorized`  | Кошти заблоковано (hold)                                   |
+| `success`                                      | `captured`    | Кошти списано після `hold_completion`                      |
+| `failure` / `error`                            | `failed`      | Помилка оплати                                             |
+| `reversed` (контекстно)                        | `canceled` / `refunded` | `authorized -> canceled` (void), `captured -> refunded` |
+| проміжні (`processing`, `wait_*`, `*_verify`)  | `pending`     | Обробка триває                                             |
+
+FSM — виключно односпрямований (перевикористано з ADR 0014): захоплення лише з `authorized`, прямий перехід `pending -> captured` заборонено і в callback, і в `syncStatus`. Часткове захоплення у v1 заборонено (повна сума); частковий refund лишає статус `captured`, повний -> `refunded`.
+
+### 2.6. Обмеження зіставлення сесії (session-id mapping)
+
+LiqPay у callback ехо́їть лише мерчантський `order_id` — Medusa session id там немає. Тому:
+
+- провайдер використовує `context.idempotency_key` як `order_id`, коли Medusa його надає; інакше генерує `lp_<uuid>`;
+- якщо storefront/Medusa не надають idempotency_key, вебхук може не знайти сесію Medusa, і джерелом правди стає **реконсиляція**: `authorizePayment`/`getPaymentStatus` (status-дія) + ledger;
+- штучне зіставлення не вигадується.
+
+### 2.7. Межі sandbox-реалізації (Scope)
+
+1. Dev/checkout payload: `createPayment` зберігає pending-інвойс у ledger (hold, 980) і повертає `{ checkoutUrl: "https://www.liqpay.ua/api/3/checkout", data, signature, action: "hold" }`; split rules передаються дослівно після базової валідації (масив ≤5, сума == сумі платежу).
+2. Команди: `captureHold` (лише повна сума, лише з `authorized`, ідемпотентно), `cancelHold` (лише з `authorized`, через `refund`), `refundPayment` (лише з `captured`), `syncStatus`.
+3. Транспорт: мутації без ретраїв, `status` — до 2 ретраїв; відповіді валідуються Zod; логи без секретів/PII.
+4. Реєстрація провайдера — лише за наявності sandbox env; у compose-файлах змін немає.
+5. Тести — лише фейковий транспорт та stubbed `fetch`; реальних мережевих викликів у тестах немає.
+
+---
+
+## 3. Наслідки
+
+### Позитивні
+
+- Повний sandbox-контур LiqPay (ядро + Medusa-провайдер) готовий до ізольованого тестування без жодної зміни prod-поведінки за відсутності env.
+- Перевикористання FSM/ledger-типізацій ADR 0014 зменшує ризик розсинхрону контрактів між провайдерами.
+- Жорсткий `sandbox_`-арм робить випадкове підключення бойових ключів технічно неможливим у цьому контурі.
+
+### Негативні та ризики
+
+- **Алгоритм підпису sandbox не підтверджено spike-ом** (SHA1 за SDK vs SHA3-256 за прозою документації) — потрібен step-zero прогін із реальними sandbox-ключами.
+- Обмеження session-id mapping (п. 2.6): без idempotency_key вебхук може промахнутися повз сесію Medusa; потрібна дисципліна виклику з боку storefront/Medusa або реконсиляційний воркфлоу.
+- Сувора Zod-схема callback може відхиляти нові поля LiqPay; розширення полів — лише через оновлення схеми з тестами.
+- Реєстрація hold через server API (`{baseUrl}request`) потребує підтвердження splice-ом: класичний checkout-flow LiqPay — це браузерний POST на `/api/3/checkout`.
+
+### Що залишається суворо заблокованим
+
+- **`allow_live_payment_gateway: false`** у `infra/deployment-policy.json` — без змін;
+- бойові ключі LiqPay заборонені в конфігураціях, env і коді цього контуру;
+- реєстрація провайдера в production compose заборонена до окремого GO.
+
+---
+
+## 4. Докази та критерії приймання
+
+| Критерій                              | Необхідний доказ                                                                                     | Поточний статус                                  | Відповідальний    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------- |
+| **Fail-Closed верифікація підпису**   | Тести: відсутній/битий підпис -> `401`, стан не змінено; обидва алгоритми приймаються                | `ВЕРИФІКОВАНО (unit)`                            | Security-власник  |
+| **Idempotency & FSM**                 | Тести: дубль -> duplicate, hash-конфлікт -> `409`, backward-перехід заборонено                       | `ВЕРИФІКОВАНО (unit)`                            | Технічний власник |
+| **Sandbox-арм**                       | Тести: `validateOptions` і конфіг відхиляють non-`sandbox_` ключі; без env реєструється `[]`          | `ВЕРИФІКОВАНО (unit)`                            | Security-власник  |
+| **PII minimization**                  | Тест: `sender_*`/`card_token` відсутні у збереженому raw payload                                    | `ВЕРИФІКОВАНО (unit)`                            | Security-власник  |
+| **Step-zero spike із sandbox-ключами** | Реальний sandbox-прогін: алгоритм підпису, поля callback, реєстрація hold через API                  | `НЕ ВИКОНАНО — spike pending`                    | Технічний власник |
+| **Збереження заборони бойових оплат** | `verify-deployment-containment.mjs` проходить; політика та compose без змін                          | `ДІЄ / VERIFIED`                                 | Security-власник  |
+
+---
+
+## 5. Безпека та приватність
+
+1. **Мінімізація PII:** номери карток/CVV не обробляються й не зберігаються; `sender_*` та `card_token` вирізаються перед ledger.
+2. **Санітизоване логування:** лише `order_id`, статус, дія, `durationMs`, correlation id та ім'я спрацьованого алгоритму підпису.
+3. **Ізоляція ключів:** ключі — лише серверні env/options; приватний ключ ніколи не надсилається в JSON і не логується; `GET`/`POST`-тіла з підписами не потрапляють у логи.
+
+## 6. Відкат або заміна
+
+1. Видалення env-змінних `LIQPAY_SANDBOX_*` (або їхніх `sandbox_`-значень) вимикає реєстрацію провайдера без жодних інших змін;
+2. Поліморфна архітектура Medusa v2 дозволяє замінити провайдера без міграцій структури замовлень.
+
+## 7. Етапи впровадження та подальші кроки
+
+1. **Цей слайс — Sandbox Core + Provider:**
+   - Ядро `LiqpaySandboxPaymentAdapter` (hold-only, повне захоплення у v1);
+   - Тонка Medusa-обгортка `LiqpayPaymentProvider` (контракт v2.18);
+   - Env-gated реєстрація через `liqpayPaymentModules()`; ledger — `PostgresWebhookEventLedger(pool, "liqpay")`;
+   - Повний unit-набір: підписи, FSM, ідемпотентність, HTTP-транспорт із stubbed fetch, provider-юніти, env-gating.
+2. **Step-zero spike із реальними sandbox-ключами (обов'язково перед будь-яким live-розглядом):**
+   - Підтвердити алгоритм підпису на живих sandbox callback;
+   - Підтвердити повний набір полів callback та відповідей API;
+   - Підтвердити маршрут реєстрації hold (server `request` vs браузерний checkout POST).
+3. **Live enablement (окремий GO):** лише після закриття `COM-1`/`COM-2`/`COM-3`, юридичного рев'ю та окремого рішення власника; до того моменту `allow_live_payment_gateway: false` і відсутність реєстрації у production compose незмінні.

@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-6570626`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-794f182`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -883,5 +883,14 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:6e1878d90e426ec1d03807b36f7813cb13c050287fbc7aecf99a53b93846675b`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:6dcfd21e3bf971fea2011608e708b33dff89b82cf27c56a303cd5fc3be25bba2`.
 - **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()`: preflight вимагає нуль незастосованих міграцій в образі, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему включно із уже застосованою `Migration20261215120000` (196 у проді) і колонкою `listing_inquiry.customer_id`. Між `d71f3bf` і `6570626` нових міграцій немає (у діапазоні лише зміна assertion в інтеграційному тесті `catalog-provider-core.spec.ts` із PR #275; файлів міграцій немає).
 - **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-d71f3bf`; схему БД не відновлювати.
+- **Стан:** PR #277 (`26e0903`) об’єднано після дев’яти обов’язкових перевірок; promotion виконано 15.12.2026.
+- **Перевірка 15.12.2026 на life-mp.pp.ua.** Cosign offline-перевірка й `verify` пройшли на обох digest-ах; резервна копія `/var/backups/life-mp/demo-6570626` має `BACKUP_COMPLETE`, `PROMOTION_COMPLETE`, `NO_MIGRATION` і `sha256sum -c` OK; міграцій не було — у базі як і раніше 196. `/`, `/catalog`, `/account`, `/account/login` → `200`, `/profile` лишилася `404`; анонімний `GET /account/api/me` повертає `200 {"customer":null}`, анонімний `GET /account/api/inquiries` — санітизований `401 {"code":"unauthorized"}`; `0` помилок у логах commerce/storefront за 5 хв після промоції. Відкатним лишається застосунків `DEMO-UPDATE-d71f3bf`.
+- **Обмеження:** env продакшн-пара не змінюється (env `LIQPAY_*` і `MEDUSA_PUBLISHABLE_KEY` не додаються); глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.
+### DEMO-UPDATE-794f182 — видиме демо-покриття всіх категорій і виправлення артефактів карток лістингів, промоція без міграцій
+
+- **Кандидат збірки:** main `794f182175d152153649c1845f1f29bbd952f8e9`; PR #278 (видиме демо-покриття всіх категорій + виправлення артефактів карток лістингів); GitHub Release Container Images run 49554444890 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:056308e74bb825e92080b12518a44587b2bf1c63f02f01bbe832976b2e56367a`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:6fd42d9c4b9febc9ea85079e5b702fb4c3e13787d716ca6c8ffea25d311370d3`.
+- **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()`: preflight вимагає нуль незастосованих міграцій в образі, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему включно із уже застосованою `Migration20261215120000` (196 у проді) і колонкою `listing_inquiry.customer_id`. Між `6570626` і `794f182` нових міграцій немає (файлів міграцій у діапазоні немає; продуктовий diff — лише storefront fixtures/views/e2e та тести каталогу).
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-6570626`; схему БД не відновлювати.
 - **Стан:** Merged; promotion pending. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
 - **Обмеження:** env продакшн-пара не змінюється (env `LIQPAY_*` і `MEDUSA_PUBLISHABLE_KEY` не додаються); глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

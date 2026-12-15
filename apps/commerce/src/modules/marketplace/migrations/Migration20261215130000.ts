@@ -17,10 +17,15 @@ import { Migration } from "@mikro-orm/migrations";
  *
  * Publishable keys are stored in plain text by Medusa by design
  * (`salt` is empty; `redacted` is `pk_syn***log` for this token).
- * The insert is idempotent and a no-op when the core `api_key` table does
- * not exist yet (fresh databases get the core table from the api-key
- * module's own migrations; `createDefaultsWorkflow` remains the fallback
- * publishable-key creator there).
+ * When the core `api_key` table exists, the `to_regclass` guard plus
+ * `NOT EXISTS` make the insert idempotent (a re-run inserts nothing).
+ * There is deliberately no runtime no-op for a *missing* table: an
+ * `INSERT ... SELECT` into a nonexistent relation fails at parse time
+ * regardless of any `WHERE` condition. On a fresh database this migration
+ * therefore relies on Medusa's runner ordering — the core api-key
+ * module's own migrations create `api_key` before marketplace migrations
+ * run (verified: fresh-DB `medusa db:migrate` exits 0 with this row
+ * seeded) — not on any guard here.
  */
 export class Migration20261215130000 extends Migration {
   override async up(): Promise<void> {

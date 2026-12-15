@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   MedusaNextFunction,
   MedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http";
-import { isAllowedNativeCustomerStoreRoute } from "../src/api/middlewares.js";
+import {
+  isAllowedNativeCustomerStoreRoute,
+  SYNTHETIC_PUBLISHABLE_KEY,
+} from "../src/api/middlewares.js";
 import {
   authHardeningRoutes,
   enforceCustomerRegistrationPasswordPolicy,
@@ -49,6 +53,26 @@ describe("native customer store allowlist", () => {
     expect(
       isAllowedNativeCustomerStoreRoute({ method, originalUrl: path }),
     ).toBe(false);
+  });
+});
+
+describe("synthetic publishable key seeding", () => {
+  it("matches the api_key row seeded by the marketplace migration", () => {
+    expect(SYNTHETIC_PUBLISHABLE_KEY).toBe("pk_synthetic_catalog");
+    const migration = readFileSync(
+      new URL(
+        "../src/modules/marketplace/migrations/Migration20261215130000.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    // The migration must seed this exact token as an unrevoked publishable
+    // api_key (empty salt, Medusa's redacted form) with no sales channels,
+    // so core's header gate passes for the storefront BFF's synthetic token.
+    expect(migration).toContain(`'${SYNTHETIC_PUBLISHABLE_KEY}'`);
+    expect(migration).toContain("'publishable'");
+    expect(migration).toContain("'pk_syn***log'");
+    expect(migration).toContain("'apk_synthetic_catalog'");
   });
 });
 

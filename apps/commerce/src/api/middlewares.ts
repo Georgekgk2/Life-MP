@@ -39,6 +39,23 @@ import type { AuthenticatedReq } from "../types/service-types.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
 import { validateBetaInviteCode } from "./vendor/marketplace/register/route.js";
 
+/**
+ * Token of the contained synthetic publishable key. Medusa core registers
+ * `ensurePublishableApiKeyMiddleware` on `/store` *before* any custom
+ * middleware and validates the `x-publishable-api-key` header against the
+ * `api_key` table — a custom middleware therefore cannot bypass that gate
+ * by stamping `req.publishableKey`. The gate passes only when the header
+ * carries a token that exists as an unrevoked publishable `api_key`, so the
+ * marketplace migration `Migration20261215130000` seeds this exact token as
+ * a publishable key with no sales-channel links (publishable keys are
+ * public by design in Medusa; this one carries no privileges beyond
+ * passing the core gate, and the `/store/*` middleware below still 404s
+ * every non-allowlisted route). The storefront BFF sends this token when
+ * `MEDUSA_PUBLISHABLE_KEY` is unset (see `getPublishableKey` in
+ * `apps/storefront/src/lib/customer-bff.ts`); keep the values in sync.
+ */
+export const SYNTHETIC_PUBLISHABLE_KEY = "pk_synthetic_catalog";
+
 export function isVendorMarketplaceRegistrationRequest(req: {
   method?: string;
   originalUrl?: string;
@@ -830,11 +847,23 @@ export default defineMiddlewares({
       matcher: "/store/*",
       middlewares: [
         (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
-          // Bypasses Medusa native publishable key DB lookup by defining publishableKey directly
+          // NOTE: this runs *after* Medusa core's publishable-key middleware
+          // (registered on `/store` before custom routes), which already
+          // validated the header against the migrated synthetic `api_key`
+          // row (see SYNTHETIC_PUBLISHABLE_KEY above). Stamping the request
+          // here only informs our own/custom handlers; it cannot and does
+          // not bypass the core gate.
           (
             req as unknown as { publishableKey: Record<string, unknown> }
           ).publishableKey = {
-            id: "pk_synthetic_catalog",
+            id: SYNTHETIC_PUBLISHABLE_KEY,
+            sales_channel_ids: [],
+          };
+          const publishableReq = req as unknown as {
+            publishable_key_context?: Record<string, unknown>;
+          };
+          publishableReq.publishable_key_context ??= {
+            key: SYNTHETIC_PUBLISHABLE_KEY,
             sales_channel_ids: [],
           };
 

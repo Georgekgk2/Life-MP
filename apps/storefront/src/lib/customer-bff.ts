@@ -50,14 +50,31 @@ const CUSTOMER_ERRORS = {
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;
 
 /**
+ * Token of Commerce's contained synthetic publishable key. Medusa core
+ * validates the `x-publishable-api-key` header against its `api_key` table
+ * before any custom Commerce middleware runs, so omitting the header (the
+ * previous behaviour when the env var was unset) makes every native
+ * `/store/customers*` request fail with 400. Commerce seeds this exact
+ * token as a publishable `api_key` with no sales-channel links
+ * (marketplace migration `Migration20261215130000`); publishable keys are
+ * public by design in Medusa, and this synthetic one carries no privileges
+ * beyond passing core's gate — customer JWT checks still apply upstream.
+ * Keep in sync with `SYNTHETIC_PUBLISHABLE_KEY` in
+ * `apps/commerce/src/api/middlewares.ts`.
+ */
+export const SYNTHETIC_PUBLISHABLE_KEY = "pk_synthetic_catalog";
+
+/**
  * Server env only — deliberately no NEXT_PUBLIC fallback. This helper runs
  * exclusively in the customer BFF (server-side upstream fetches), so a
- * browser-exposed key must never be picked up here; when
- * MEDUSA_PUBLISHABLE_KEY is unset the header is simply omitted (the
- * Commerce synthetic publishable key covers /store/* in production).
+ * browser-exposed key must never be picked up here. A configured
+ * MEDUSA_PUBLISHABLE_KEY wins; otherwise the contained synthetic token is
+ * sent so the native customer routes pass Commerce's publishable-key gate
+ * without any real key in the storefront environment.
  */
 export function getPublishableKey(): string {
-  return (process.env["MEDUSA_PUBLISHABLE_KEY"] || "").trim();
+  const configured = (process.env["MEDUSA_PUBLISHABLE_KEY"] || "").trim();
+  return configured || SYNTHETIC_PUBLISHABLE_KEY;
 }
 
 export function customerJson(body: unknown, status = 200): NextResponse {

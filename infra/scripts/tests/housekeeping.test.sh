@@ -7,7 +7,11 @@
 #    with their demo-<sha>.preflight.* siblings
 #  - *.lock files (incl. demo-3d12005.lock) and protected legacy dirs
 #    (demo-cloudflare, demo-9e484fc, demo-3d12005) and credential-anchors survive
-#  - docker: USED images exempt; 2 newest UNUSED kept per repo, rest removed
+#  - docker: USED images (newest and oldest) exempt and consuming no unused
+#    slots; 2 newest UNUSED kept per repo, rest removed
+#  - pre-*/rel-* cleanup also goes through the guard: old pre-*.lock survives,
+#    normal old pre-* is removed; young (<30d) bases beyond newest 5 are kept;
+#    REL rotation keeps current + newest 2; empty BK runs cleanly
 #  - DRY_RUN=1 removes nothing
 # Fixtures synthesize >30d ages via `touch -d` (GNU) with a python3 utime
 # fallback (BSD/macOS), rather than relying on real creation dates.
@@ -50,12 +54,13 @@ cat > "$STUB_BIN/docker" <<'EOF'
 #!/usr/bin/env bash
 cmd=${1:-}
 case "$cmd" in
-  ps) printf 'c1\nc2\n' ;;
+  ps) printf 'c1\nc2\nc3\n' ;;
   inspect)
     for a in "$@"; do
       case "$a" in
         c1) echo 'sha256:aaaa-used-commerce' ;;
         c2) echo 'sha256:1111-used-storefront' ;;
+        c3) echo 'sha256:ffff-used-oldest' ;;
       esac
     done ;;
   images)
@@ -63,6 +68,7 @@ case "$cmd" in
     for a in "$@"; do repo=$a; done
     case "$repo" in
       *life-commerce)
+        echo '2026-12-01 00:00:00 +0000 UTC|sha256:ffff-used-oldest'
         echo '2026-12-06 00:00:00 +0000 UTC|sha256:eeee-unused4-oldest'
         echo '2026-12-10 00:00:00 +0000 UTC|sha256:aaaa-used-commerce'
         echo '2026-12-08 00:00:00 +0000 UTC|sha256:cccc-unused2'
@@ -120,6 +126,8 @@ for i in 1 2 3 4 5 6 7; do
   mk_old_dir "$S1/bk/$base.preflight.2026$pfday" "$((days - 1))"  # 1d newer than base
 done
 mk_old_dir "$S1/bk/credential-anchors" 90
+mk_old_dir "$S1/bk/pre-oldnormal" 60
+mk_old_dir "$S1/bk/pre-weird.lock" 60
 run_housekeeping "$S1" 0
 
 assert_not_exists "$S1/bk/demo-a000001" "s1: oldest base removed"
@@ -136,10 +144,14 @@ for i in 1 2; do
   assert_not_exists "$S1/bk/$base.preflight.2026$pfday" "s1: $base preflight removed with base"
 done
 assert_exists "$S1/bk/credential-anchors" "s1: credential-anchors untouched"
-# Docker: USED newest exempt; 2 newest unused (bbbb, cccc) kept; older unused removed.
+assert_not_exists "$S1/bk/pre-oldnormal" "s1/pre-*: normal old pre-* dir removed"
+assert_exists "$S1/bk/pre-weird.lock" "s1/pre-*: old pre-weird.lock dir survives (lock guard)"
+# Docker: USED newest+oldest exempt and consuming no unused-keep slots; 2 newest
+# unused (bbbb, cccc) kept; older unused removed.
 assert_contains "$S1/stub/rmi.log" 'sha256:dddd-unused3' "s1/docker: older unused (dddd) removed"
 assert_contains "$S1/stub/rmi.log" 'sha256:eeee-unused4-oldest' "s1/docker: oldest unused (eeee) removed"
 assert_not_contains "$S1/stub/rmi.log" 'sha256:aaaa-used-commerce' "s1/docker: USED newest image kept"
+assert_not_contains "$S1/stub/rmi.log" 'sha256:ffff-used-oldest' "s1/docker: USED oldest image neither removed nor consuming an unused-keep slot"
 assert_not_contains "$S1/stub/rmi.log" 'sha256:bbbb-unused1' "s1/docker: newest unused #1 kept"
 assert_not_contains "$S1/stub/rmi.log" 'sha256:cccc-unused2' "s1/docker: newest unused #2 kept"
 assert_not_contains "$S1/stub/rmi.log" 'sha256:1111-used-storefront' "s1/docker: storefront USED kept"
@@ -189,6 +201,8 @@ done
 mk_old_dir "$S3/bk/demo-3d12005" 90
 printf 'lock\n' > "$S3/bk/demo-3d12005.lock"
 mk_old_dir "$S3/bk/credential-anchors" 90
+mk_old_dir "$S3/bk/pre-dryold" 60
+mk_old_dir "$S3/bk/pre-weird.lock" 60
 run_housekeeping "$S3" 1
 
 for i in 1 2 3 4 5 6 7; do
@@ -199,8 +213,52 @@ done
 assert_exists "$S3/bk/demo-3d12005" "dry: protected demo-3d12005 kept"
 assert_exists "$S3/bk/demo-3d12005.lock" "dry: demo-3d12005.lock kept"
 assert_exists "$S3/bk/credential-anchors" "dry: credential-anchors kept"
+assert_exists "$S3/bk/pre-dryold" "dry: old pre-* dir survives under DRY_RUN"
+assert_exists "$S3/bk/pre-weird.lock" "dry: old pre-weird.lock dir survives under DRY_RUN"
 assert_contains "$S3/output.log" 'would remove' "dry: logs 'would remove'"
+assert_contains "$S3/output.log" 'would remove '"$S3/bk/pre-dryold" "dry: pre-* would-remove is logged"
 if [[ -s "$S3/stub/rmi.log" ]]; then FAIL=$((FAIL + 1)); echo "FAIL - dry: docker rmi log not empty"; else PASS=$((PASS + 1)); echo "ok - dry: no docker rmi calls"; fi
+
+# --- Scenario 4: young beyond-5 kept, old protected survive, REL rotation --
+S4="$TMP/s4"; make_tree "$S4"
+mk_old_dir "$S4/bk/demo-e000001" 40   # rank 7, >30d -> removed
+mk_old_dir "$S4/bk/demo-e000002" 10   # rank 6, <30d -> kept despite beyond newest 5
+mk_old_dir "$S4/bk/demo-e000003" 5
+mk_old_dir "$S4/bk/demo-e000004" 4
+mk_old_dir "$S4/bk/demo-e000005" 3
+mk_old_dir "$S4/bk/demo-e000006" 2
+mk_old_dir "$S4/bk/demo-e000007" 1
+mk_old_dir "$S4/bk/demo-cloudflare" 90   # old + protected -> survives (non-dry)
+mk_old_dir "$S4/bk/demo-9e484fc" 91
+mk_old_dir "$S4/bk/demo-3d12005" 92
+printf 'lock\n' > "$S4/bk/demo-3d12005.lock"
+mk_old_dir "$S4/bk/credential-anchors" 90
+mk_old_dir "$S4/rel/rel-new000001" 1
+mk_old_dir "$S4/rel/rel-new000002" 2
+mk_old_dir "$S4/rel/rel-old000003" 60
+run_housekeeping "$S4" 0
+
+assert_exists "$S4/bk/demo-e000002" "s4: young (<30d) base beyond newest 5 is kept"
+assert_not_exists "$S4/bk/demo-e000001" "s4: old (>30d) base beyond newest 5 is removed"
+for i in 3 4 5 6 7; do
+  printf -v base 'demo-e00000%d' "$i"
+  assert_exists "$S4/bk/$base" "s4: $base kept (newest 5)"
+done
+assert_exists "$S4/bk/demo-cloudflare" "s4: old protected demo-cloudflare survives (non-dry)"
+assert_exists "$S4/bk/demo-9e484fc" "s4: old protected demo-9e484fc survives (non-dry)"
+assert_exists "$S4/bk/demo-3d12005" "s4: old protected demo-3d12005 survives (non-dry)"
+assert_exists "$S4/bk/demo-3d12005.lock" "s4: demo-3d12005.lock survives"
+assert_exists "$S4/bk/credential-anchors" "s4: credential-anchors untouched"
+assert_not_exists "$S4/rel/rel-old000003" "s4/rel: old rel beyond newest 2 + current removed"
+assert_exists "$S4/rel/rel-new000001" "s4/rel: newest rel kept"
+assert_exists "$S4/rel/rel-new000002" "s4/rel: 2nd newest rel kept"
+assert_exists "$S4/rel/rel-current000" "s4/rel: current target kept"
+
+# --- Scenario 5: empty BK runs cleanly ---------------------------------------
+S5="$TMP/s5"; make_tree "$S5"
+run_housekeeping "$S5" 0   # helper records FAIL if exit is non-zero
+assert_exists "$S5/bk" "s5: empty BK still exists after run"
+assert_contains "$S5/output.log" 'OK disk=' "s5: empty BK runs cleanly to completion"
 
 echo "---"
 echo "passed=$PASS failed=$FAIL"

@@ -103,11 +103,11 @@ while read -r d; do
   fi
 done < <(ls -1dt "$BK"/demo-*/ 2>/dev/null)
 # The pre-*/rel-* patterns below cannot match credential-anchors by name.
-if [[ "$DRY_RUN" == "1" ]]; then
-  find "$BK" -mindepth 1 -maxdepth 1 -type d \( -name 'pre-*' -o -name 'rel-*' \) -mtime +30 -print | sed "s|^|$(date -u +%FT%TZ) would remove |"
-else
-  find "$BK" -mindepth 1 -maxdepth 1 -type d \( -name 'pre-*' -o -name 'rel-*' \) -mtime +30 -print -exec rm -rf -- {} + | sed "s/^/$(date -u +%FT%TZ) removed /"
-fi
+# ALL deletions go through remove_path so the *.lock / protected-dir guard
+# applies here too (e.g. an old pre-*.lock dir must never be removed).
+while read -r d; do
+  remove_path "$d"
+done < <(find "$BK" -mindepth 1 -maxdepth 1 -type d \( -name 'pre-*' -o -name 'rel-*' \) -mtime +30 -print)
 
 # 3. Old release trees
 CUR=$(readlink -f "$CURRENT_LINK")

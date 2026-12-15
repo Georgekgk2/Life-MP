@@ -123,11 +123,12 @@ describe("customer BFF cookie flags", () => {
     const cleared = res.cookies.get(CUSTOMER_SESSION_COOKIE);
     expect(cleared?.value).toBe("");
     expect(cleared?.maxAge).toBe(0);
-    expect(cleared?.path).toBe("/");
+    // `.get()` returns the last-written entry (legacy /account clear), so
+    // path coverage is asserted on the raw Set-Cookie headers below.
     // Legacy Path=/account cookies must also be cleared, or a pre-upgrade
     // session would survive logout on the same browser until expiry.
     const setCookies = res.headers.getSetCookie();
-    expect(setCookies.some((c) => /Path=\/;/.test(c))).toBe(true);
+    expect(setCookies.some((c) => /Path=\/(;|$)/.test(c))).toBe(true);
     expect(setCookies.some((c) => c.includes("Path=/account"))).toBe(true);
 
     const unauthorized = sanitizeUpstreamErrorResponse(401);

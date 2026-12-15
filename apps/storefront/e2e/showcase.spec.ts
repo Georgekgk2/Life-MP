@@ -178,6 +178,15 @@ test.describe("public showcase", () => {
       "ЛАЙФ — на головну",
     );
 
+    const cabinetLink = page.locator(
+      'a.site-header__profile-link[href="/account"]',
+    );
+    await expect(cabinetLink.first()).toHaveAttribute("href", "/account");
+    // Header actions collapse behind the menu button on narrow viewports.
+    if ((page.viewportSize()?.width ?? 1280) > 768) {
+      await expect(cabinetLink.first()).toBeVisible();
+    }
+
     await page.goto("/join-as-artisan");
     await expect(
       page.getByRole("heading", { name: "Стати частиною спільноти ЛАЙФ" }),

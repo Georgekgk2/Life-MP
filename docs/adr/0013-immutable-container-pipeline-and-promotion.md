@@ -189,7 +189,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-7d7535e)** | Видалено автоматичні застереження покупцю на сторінках позицій (PR #257), run 49365888041; без міграцій | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-a9e6e5f)** | Dependabot batch PR #261 (deps-only, PR #240–#248), run 49391842866; без міграцій | **Promoted and verified 14.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-29bd99d)** | Кабінет покупця (PR #266) і sandbox-провайдер LiqPay (PR #265, інертний без env), run 49504226010; без міграцій | **Promoted and verified 15.12.2026** |
-| **Scoped Demo Update (DEMO-UPDATE-2bb913c)** | Посилання на кабінет покупця в хедері showcase (PR #268), run 49510971183; без міграцій | **Merged; promotion pending** |
+| **Scoped Demo Update (DEMO-UPDATE-2bb913c)** | Посилання на кабінет покупця в хедері showcase (PR #268), run 49510971183; без міграцій | **Promoted and verified 15.12.2026** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

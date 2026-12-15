@@ -12,6 +12,7 @@ import {
   CUSTOMER_SESSION_COOKIE,
   customerError,
   getPublishableKey,
+  SYNTHETIC_PUBLISHABLE_KEY,
   rejectCustomerCrossSiteRequest,
   sanitizeUpstreamErrorResponse,
   setCustomerSessionCookie,
@@ -383,6 +384,17 @@ describe("publishable key resolution", () => {
     expect(getPublishableKey()).toBe("pk_test_secret");
     delete process.env["MEDUSA_PUBLISHABLE_KEY"];
     process.env["NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY"] = "pk_fallback";
-    expect(getPublishableKey()).toBe("");
+    // Falls back to Commerce's contained synthetic publishable key (seeded
+    // as an `api_key` row by commerce migration Migration20261215130000),
+    // never to the browser-exposed NEXT_PUBLIC value.
+    expect(getPublishableKey()).toBe(SYNTHETIC_PUBLISHABLE_KEY);
+    expect(getPublishableKey()).toBe("pk_synthetic_catalog");
+  });
+
+  it("trims a configured key and falls back when it is blank", () => {
+    process.env["MEDUSA_PUBLISHABLE_KEY"] = "  pk_configured  ";
+    expect(getPublishableKey()).toBe("pk_configured");
+    process.env["MEDUSA_PUBLISHABLE_KEY"] = "   ";
+    expect(getPublishableKey()).toBe(SYNTHETIC_PUBLISHABLE_KEY);
   });
 });

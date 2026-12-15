@@ -21,6 +21,7 @@ import {
   fetchCustomerInquiries,
   fetchCustomerInquiry,
   fetchCustomerMe,
+  isCookieInquiryThread,
   logoutCustomer,
   postCustomerInquiryMessage,
   updateCustomerAddress,
@@ -29,7 +30,11 @@ import {
   type CustomerDto,
   type CustomerInquirySummaryDto,
 } from "@/lib/customer-api";
-import type { BuyerInquiryThread, InquiryStatus } from "@/lib/inquiry-api";
+import {
+  fetchBuyerInquiryThread,
+  type BuyerInquiryThread,
+  type InquiryStatus,
+} from "@/lib/inquiry-api";
 import { CustomerOrdersPanel } from "./customer-orders-panel";
 
 type CustomerAddress = Awaited<
@@ -175,19 +180,44 @@ function CustomerInquiriesPanel() {
   const [state, setState] = useState<InquiriesState>({ kind: "loading" });
   const [listAttempt, setListAttempt] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  // Id of the single buyer-cookie thread (token flow on /inquiry), fetched
+  // once when this panel mounts and then cached for the panel's lifetime.
+  // `undefined` = not resolved yet, `null` = no cookie thread available.
+  const [cookieThreadId, setCookieThreadId] = useState<
+    string | null | undefined
+  >(undefined);
   const [detail, setDetail] = useState<InquiryDetailState | null>(null);
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [composerText, setComposerText] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
+  // Resolve the buyer-cookie thread once (cached in state for the panel
+  // lifetime) so the completed-thread review CTA can be offered only when
+  // the selected account thread IS the cookie thread. A missing/expired
+  // cookie thread is not an error here — it just means no match.
+  useEffect(() => {
+    let active = true;
+    void fetchBuyerInquiryThread()
+      .then((thread) => {
+        if (active) setCookieThreadId(thread.id);
+      })
+      .catch(() => {
+        if (active) setCookieThreadId(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Primary source is the account-scoped inquiry list. Deliberately no
   // fallback to the single token-cookie thread on list errors: that thread
   // belongs to whichever dialogue the visitor once opened from an e-mail
   // link, so silently showing it when the account list fails would mix up
-  // ownership. Errors get a retry instead; the token flow on /inquiry
-  // (including reviews for completed threads) stays reachable from the
-  // detail footer.
+  // ownership. Errors get a retry instead. The token flow on /inquiry
+  // (including reviews for completed threads) is linked from the detail
+  // footer only when the selected thread is that cookie thread.
   useEffect(() => {
     let active = true;
     void fetchCustomerInquiries()
@@ -240,6 +270,40 @@ function CustomerInquiriesPanel() {
       active = false;
     };
   }, [selectedId, detailAttempt]);
+
+  // Load-more appends one page at `cursor`. A failure keeps the already
+  // loaded threads rendered and only surfaces an inline error whose retry
+  // re-attempts the SAME next page (same cursor) — never a page-1 refetch.
+  const handleLoadMore = useCallback(
+    (cursor: string) => {
+      if (isLoadingMore) return;
+      setIsLoadingMore(true);
+      setLoadMoreError(null);
+      void fetchCustomerInquiries({ cursor })
+        .then((page) => {
+          setState((current) =>
+            current.kind === "ready"
+              ? {
+                  kind: "ready",
+                  inquiries: [...current.inquiries, ...page.inquiries],
+                  next_cursor: page.next_cursor,
+                }
+              : current,
+          );
+          setLoadMoreError(null);
+        })
+        .catch((error: unknown) => {
+          setLoadMoreError(
+            errorText(
+              error,
+              "Не вдалося завантажити ще звернення. Спробуйте ще раз за хвилину.",
+            ),
+          );
+        })
+        .finally(() => setIsLoadingMore(false));
+    },
+    [isLoadingMore],
+  );
 
   const heading = (
     <>
@@ -427,13 +491,14 @@ function CustomerInquiriesPanel() {
                       setComposerText("");
                       // Keep the list preview/unread fresh behind the detail.
                       void fetchCustomerInquiries()
-                        .then((fresh) =>
+                        .then((fresh) => {
+                          setLoadMoreError(null);
                           setState({
                             kind: "ready",
                             inquiries: fresh.inquiries,
                             next_cursor: fresh.next_cursor,
-                          }),
-                        )
+                          });
+                        })
                         .catch(() => undefined);
                     })
                     .catch((error: unknown) => {
@@ -496,12 +561,26 @@ function CustomerInquiriesPanel() {
             )}
             {detail.thread.status === "completed" ? (
               <div style={{ marginTop: "1rem" }}>
-                <Link
-                  href="/inquiry"
-                  className="button button--secondary button--sm"
-                >
-                  Залишити відгук
-                </Link>
+                {isCookieInquiryThread(cookieThreadId, detail.id) ? (
+                  <Link
+                    href="/inquiry"
+                    className="button button--secondary button--sm"
+                  >
+                    Залишити відгук
+                  </Link>
+                ) : (
+                  <p
+                    role="status"
+                    style={{
+                      color: "var(--color-ink-muted)",
+                      margin: 0,
+                      fontSize: "0.9rem",
+                    }}
+                  >
+                    Відгук можна залишити в діалозі, відкритому за посиланням із
+                    листа.
+                  </p>
+                )}
               </div>
             ) : null}
           </article>
@@ -624,38 +703,29 @@ function CustomerInquiriesPanel() {
           </div>
         </article>
       ))}
-      {nextCursor ? (
+      {loadMoreError ? (
+        <div className="notice" role="alert">
+          <p>{loadMoreError}</p>
+          {nextCursor ? (
+            <button
+              type="button"
+              className="button button--secondary button--sm"
+              disabled={isLoadingMore}
+              aria-busy={isLoadingMore || undefined}
+              onClick={() => handleLoadMore(nextCursor)}
+            >
+              {isLoadingMore ? "Завантажуємо…" : "Спробувати ще раз"}
+            </button>
+          ) : null}
+        </div>
+      ) : nextCursor ? (
         <div>
           <button
             type="button"
             className="button button--secondary button--sm"
             disabled={isLoadingMore}
             aria-busy={isLoadingMore || undefined}
-            onClick={() => {
-              setIsLoadingMore(true);
-              void fetchCustomerInquiries({ cursor: nextCursor })
-                .then((page) => {
-                  setState((current) =>
-                    current.kind === "ready"
-                      ? {
-                          kind: "ready",
-                          inquiries: [...current.inquiries, ...page.inquiries],
-                          next_cursor: page.next_cursor,
-                        }
-                      : current,
-                  );
-                })
-                .catch((error: unknown) => {
-                  setState({
-                    kind: "error",
-                    message: errorText(
-                      error,
-                      "Не вдалося завантажити звернення. Спробуйте ще раз за хвилину.",
-                    ),
-                  });
-                })
-                .finally(() => setIsLoadingMore(false));
-            }}
+            onClick={() => handleLoadMore(nextCursor)}
           >
             {isLoadingMore ? "Завантажуємо…" : "Завантажити ще"}
           </button>

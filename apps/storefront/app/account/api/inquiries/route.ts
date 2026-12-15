@@ -9,6 +9,7 @@ import {
   resolveCustomerSession,
   sanitizeUpstreamErrorResponse,
 } from "@/lib/customer-bff";
+import { customerInquiriesListSchema } from "@/schema/customer-account";
 
 /** Only `limit` (1..50) and an opaque `cursor` are forwarded upstream. */
 function buildInquiriesQuery(request: NextRequest): URLSearchParams {
@@ -43,21 +44,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return sanitizeUpstreamErrorResponse(upstream.status);
   }
 
-  const data = await safeParseJson<unknown>(upstream);
-  if (
-    !data ||
-    typeof data !== "object" ||
-    Array.isArray(data) ||
-    !Array.isArray((data as { inquiries?: unknown }).inquiries)
-  ) {
+  // Validate the upstream list server-side (mirror of the detail route):
+  // a malformed summary item must surface as a sanitized 502, never be
+  // proxied to the browser unvalidated. `invalidUpstreamResponse` is the
+  // 502 `server` code path used by the other customer BFF routes for
+  // upstream shape failures.
+  const parsed = customerInquiriesListSchema.safeParse(
+    await safeParseJson<unknown>(upstream),
+  );
+  if (!parsed.success) {
     return invalidUpstreamResponse();
   }
 
-  const nextCursor = (data as { next_cursor?: unknown }).next_cursor;
   return customerJson(
     {
-      inquiries: (data as { inquiries: unknown[] }).inquiries,
-      next_cursor: typeof nextCursor === "string" ? nextCursor : null,
+      inquiries: parsed.data.inquiries,
+      next_cursor: parsed.data.next_cursor ?? null,
     },
     200,
   );

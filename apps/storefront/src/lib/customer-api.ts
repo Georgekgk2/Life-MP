@@ -408,6 +408,23 @@ function withMessageInquiryId(message: unknown, inquiryId: string): unknown {
     : { ...record, inquiry_id: inquiryId };
 }
 
+/**
+ * True only when the buyer cookie thread (`fetchBuyerInquiryThread`) is the
+ * very thread selected in the cabinet. The token-flow review CTA on
+ * /inquiry acts on the cookie thread, so it must be offered only for that
+ * thread — never for a different account thread.
+ */
+export function isCookieInquiryThread(
+  cookieThreadId: string | null | undefined,
+  selectedThreadId: string,
+): boolean {
+  return (
+    typeof cookieThreadId === "string" &&
+    cookieThreadId.length > 0 &&
+    cookieThreadId === selectedThreadId
+  );
+}
+
 export async function fetchCustomerInquiries(input?: {
   limit?: number;
   cursor?: string | null;

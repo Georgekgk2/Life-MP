@@ -134,9 +134,27 @@ const INQUIRY_THREAD = {
 type MockOptions = Readonly<{
   authenticated: boolean;
   inquiries?: "empty" | "list";
+  cookieThreadId?: string;
+  inquiriesPaging?: boolean;
 }>;
 
+const PAGE2_INQUIRY = {
+  id: "inq_e2e_03",
+  listing_id: "lst_e2e_03",
+  listing_title: "Рушник «Льон»",
+  vendor_name: "Майстерня «Ткаля»",
+  status: "new",
+  quote_label: null,
+  quote_price_uah: null,
+  last_message_at: "2026-12-12T10:00:00.000Z",
+  created_at: "2026-12-12T09:00:00.000Z",
+  completed_at: null,
+  latest_message_preview: "Доброго дня!",
+  unread_count: 0,
+};
+
 async function mockAccountApi(page: Page, options: MockOptions) {
+  let loadMoreAttempts = 0;
   await page.route("**/account/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -187,6 +205,23 @@ async function mockAccountApi(page: Page, options: MockOptions) {
       if (path.endsWith("/inquiries/inq_e2e_01")) {
         return fulfill(200, INQUIRY_THREAD);
       }
+      if (options.inquiriesPaging) {
+        const cursor = url.searchParams.get("cursor");
+        if (cursor) {
+          loadMoreAttempts += 1;
+          if (loadMoreAttempts === 1) {
+            return fulfill(503, { code: "service_unavailable" });
+          }
+          return fulfill(200, {
+            inquiries: [PAGE2_INQUIRY],
+            next_cursor: null,
+          });
+        }
+        return fulfill(200, {
+          inquiries: INQUIRIES_LIST.inquiries,
+          next_cursor: "cur_page2",
+        });
+      }
       return fulfill(
         200,
         options.inquiries === "list"
@@ -206,13 +241,26 @@ async function mockAccountApi(page: Page, options: MockOptions) {
     return fulfill(200, { customer: CUSTOMER });
   });
 
-  await page.route("**/inquiry/api/thread**", (route) =>
-    route.fulfill({
-      status: 404,
+  await page.route("**/inquiry/api/thread**", (route) => {
+    if (!options.cookieThreadId) {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Діалог не знайдено" }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ error: "Діалог не знайдено" }),
-    }),
-  );
+      body: JSON.stringify({
+        thread: {
+          ...INQUIRY_THREAD.thread,
+          id: options.cookieThreadId,
+        },
+        messages: INQUIRY_THREAD.messages,
+      }),
+    });
+  });
 }
 
 async function seedSavedItem(page: Page) {
@@ -328,7 +376,11 @@ test.describe("Buyer account cabinet E2E", () => {
   test("inquiries tab lists threads, opens detail and sends a message", async ({
     page,
   }) => {
-    await mockAccountApi(page, { authenticated: true, inquiries: "list" });
+    await mockAccountApi(page, {
+      authenticated: true,
+      inquiries: "list",
+      cookieThreadId: "inq_e2e_02",
+    });
 
     await page.goto("/account");
     await expect(page.locator("h1")).toContainText("Особистий кабінет покупця");
@@ -358,13 +410,63 @@ test.describe("Buyer account cabinet E2E", () => {
     await page.getByRole("button", { name: /Усі звернення/ }).click();
     await expect(page.getByText("Свічка «Мед»")).toBeVisible();
 
-    // Completed thread keeps the token-flow review link in its footer.
+    // Completed thread that IS the cookie thread keeps the review link.
     await page
       .getByRole("button", { name: "Відкрити діалог: Свічка «Мед»" })
       .click();
     const reviewLink = page.getByRole("link", { name: "Залишити відгук" });
     await expect(reviewLink).toBeVisible();
     await expect(reviewLink).toHaveAttribute("href", "/inquiry");
+  });
+
+  test("completed thread different from the cookie thread shows a review hint, not the link", async ({
+    page,
+  }) => {
+    await mockAccountApi(page, {
+      authenticated: true,
+      inquiries: "list",
+      cookieThreadId: "inq_e2e_01",
+    });
+
+    await page.goto("/account");
+    await page.getByRole("tab", { name: /Звернення/ }).click();
+    await page
+      .getByRole("button", { name: "Відкрити діалог: Свічка «Мед»" })
+      .click();
+
+    await expect(
+      page.getByText(/Відгук можна залишити в діалозі/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Залишити відгук" }),
+    ).toHaveCount(0);
+  });
+
+  test("load-more failure keeps loaded threads and retries only the next page", async ({
+    page,
+  }) => {
+    await mockAccountApi(page, {
+      authenticated: true,
+      inquiries: "list",
+      inquiriesPaging: true,
+    });
+
+    await page.goto("/account");
+    await page.getByRole("tab", { name: /Звернення/ }).click();
+    await expect(page.getByText("Глечик «Роса»")).toBeVisible();
+    await expect(page.getByText("Свічка «Мед»")).toBeVisible();
+
+    await page.getByRole("button", { name: "Завантажити ще" }).click();
+    // Inline error with retry; the already-loaded list stays on screen.
+    const retry = page.getByRole("button", { name: "Спробувати ще раз" });
+    await expect(retry).toBeVisible();
+    await expect(page.getByText("Глечик «Роса»")).toBeVisible();
+    await expect(page.getByText("Свічка «Мед»")).toBeVisible();
+
+    await retry.click();
+    await expect(page.getByText("Рушник «Льон»")).toBeVisible();
+    await expect(page.getByText("Глечик «Роса»")).toBeVisible();
+    await expect(retry).toHaveCount(0);
   });
 
   test("inquiries tab shows the empty state when the list is empty", async ({

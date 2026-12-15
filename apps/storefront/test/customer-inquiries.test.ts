@@ -10,6 +10,7 @@ import {
   fetchCustomerInquiry,
   fetchCustomerInquiries,
   fetchCustomerMe,
+  isCookieInquiryThread,
   postCustomerInquiryMessage,
 } from "../src/lib/customer-api";
 import { CUSTOMER_SESSION_COOKIE } from "../src/lib/customer-bff";
@@ -183,6 +184,23 @@ describe("customer inquiries BFF list", () => {
       req("/account/api/inquiries", { cookie: sessionCookie }),
     );
     expect(res.status).toBe(502);
+  });
+
+  it("rejects a malformed upstream list item as a sanitized 502 without leaking raw fields", async () => {
+    stubFetch(() =>
+      jsonResponse({
+        inquiries: [{ ...summary, id: 12345, status: "bogus", secret: LEAK }],
+        next_cursor: "cur2",
+      }),
+    );
+    const res = await listRoute(
+      req("/account/api/inquiries", { cookie: sessionCookie }),
+    );
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(text).not.toContain(LEAK);
+    expect(text).not.toContain("12345");
+    expect(JSON.parse(text).code).toBe("server");
   });
 });
 
@@ -404,6 +422,17 @@ describe("showcase creation Bearer forwarding", () => {
     );
     expect(res.status).toBe(202);
     expect(header(calls[0]?.init, "authorization")).toBeNull();
+  });
+});
+
+describe("review CTA cookie-thread matching", () => {
+  it("matches only when the cookie thread id equals the selected thread id", () => {
+    expect(isCookieInquiryThread(INQUIRY_ID, INQUIRY_ID)).toBe(true);
+    expect(isCookieInquiryThread("inq_other", INQUIRY_ID)).toBe(false);
+    expect(isCookieInquiryThread(null, INQUIRY_ID)).toBe(false);
+    expect(isCookieInquiryThread(undefined, INQUIRY_ID)).toBe(false);
+    expect(isCookieInquiryThread("", INQUIRY_ID)).toBe(false);
+    expect(isCookieInquiryThread(INQUIRY_ID, "")).toBe(false);
   });
 });
 

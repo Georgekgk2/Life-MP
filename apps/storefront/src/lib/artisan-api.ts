@@ -38,7 +38,6 @@ const ARTISAN_API_BASE = "/artisan/api";
 export type ArtisanApiErrorCode =
   | "unauthorized"
   | "forbidden"
-  | "invalid_invite_code"
   | "conflict"
   | "validation"
   | "rate_limited"
@@ -551,14 +550,6 @@ async function mapResponseToError(
   }
 
   if (context === "register") {
-    if (status === 403 || serverCode === "invalid_invite_code") {
-      return new ArtisanApiError(
-        403,
-        "invalid_invite_code",
-        "Неправильний код запрошення. Якщо у вас ще немає коду — подайте заявку на сторінці «Стати майстром».",
-      );
-    }
-
     if (serverCode === "email_exists" || status === 401) {
       return new ArtisanApiError(
         status,
@@ -653,7 +644,6 @@ export async function registerArtisan(
     password: input.password,
     workshop_name: input.workshopName,
     display_name: input.displayName,
-    invite_code: input.inviteCode,
     accepted_terms: true,
     accepted_privacy_policy: true,
   };

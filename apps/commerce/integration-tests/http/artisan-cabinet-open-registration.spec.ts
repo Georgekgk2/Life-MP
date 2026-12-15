@@ -16,26 +16,24 @@ type ListingRecord = {
   synthetic: boolean;
 };
 
-const BETA_INVITE_CODE = "beta-secret-2026";
-
 medusaIntegrationTestRunner({
   inApp: true,
   env: {
     ARTISAN_CABINET_MODE: "closed-beta",
-    ARTISAN_BETA_INVITE_CODE: BETA_INVITE_CODE,
+    // Invite env is intentionally still set: registration must ignore it.
+    ARTISAN_BETA_INVITE_CODE: "beta-secret-2026",
   },
   testSuite: ({ api }) => {
     const authHeaders = (token: string) => ({
       Authorization: `Bearer ${token}`,
     });
 
-    describe("Artisan cabinet closed-beta HTTP hardening", () => {
+    describe("Artisan cabinet open-registration HTTP hardening", () => {
       it("rejects short password on /auth/vendor/emailpass/register with 400", async () => {
         const response = await api
           .post("/auth/vendor/emailpass/register", {
             email: `short-pass-${Date.now()}@example.ua`,
             password: "short7!",
-            invite_code: BETA_INVITE_CODE,
           })
           .catch((err: unknown) => (err as ErrorWithResponse).response);
 
@@ -46,67 +44,33 @@ medusaIntegrationTestRunner({
         });
       });
 
-      it("rejects missing or wrong invite code on auth register and /vendor/marketplace/register with 403", async () => {
-        const email = `invite-check-${Date.now()}@example.ua`;
+      it("registers auth identity and vendor with no invite code even when beta env vars are set (open registration)", async () => {
+        const email = `open-reg-${Date.now()}@example.ua`;
         const password = "ValidPassword2026!";
-
-        const missingAuthInvite = await api
-          .post("/auth/vendor/emailpass/register", {
-            email,
-            password,
-          })
-          .catch((err: unknown) => (err as ErrorWithResponse).response);
-        expect(missingAuthInvite.status).toBe(403);
-        expect(missingAuthInvite.data).toMatchObject({
-          type: "invalid_invite_code",
-        });
 
         const authRegister = await api.post("/auth/vendor/emailpass/register", {
           email,
           password,
-          invite_code: BETA_INVITE_CODE,
         });
         expect(authRegister.status).toBe(200);
         const regToken = authRegister.data.token as string;
         expect(typeof regToken).toBe("string");
 
-        const missingInviteRes = await api
-          .post(
-            "/vendor/marketplace/register",
-            {
-              workshop_name: "Майстерня Без Коду",
-              display_name: "Без Коду",
-              accepted_terms: true,
-              accepted_privacy_policy: true,
-            },
-            { headers: authHeaders(regToken) },
-          )
-          .catch((err: unknown) => (err as ErrorWithResponse).response);
-        expect(missingInviteRes.status).toBe(403);
-        expect(missingInviteRes.data).toMatchObject({
-          type: "invalid_invite_code",
-        });
-
-        const wrongInviteRes = await api
-          .post(
-            "/vendor/marketplace/register",
-            {
-              workshop_name: "Майстерня Невірний Код",
-              display_name: "Невірний Код",
-              invite_code: "wrong-invite-code",
-              accepted_terms: true,
-              accepted_privacy_policy: true,
-            },
-            { headers: authHeaders(regToken) },
-          )
-          .catch((err: unknown) => (err as ErrorWithResponse).response);
-        expect(wrongInviteRes.status).toBe(403);
-        expect(wrongInviteRes.data).toMatchObject({
-          type: "invalid_invite_code",
-        });
+        const vendorRes = await api.post(
+          "/vendor/marketplace/register",
+          {
+            workshop_name: "Майстерня Без Коду",
+            display_name: "Без Коду",
+            accepted_terms: true,
+            accepted_privacy_policy: true,
+          },
+          { headers: authHeaders(regToken) },
+        );
+        expect(vendorRes.status).toBe(201);
+        expect(vendorRes.data.vendor.status).toBe("active");
       });
 
-      it("runs full closed-beta happy path, duplicate handle 409, and cross-tenant 404 isolation", async () => {
+      it("runs full happy path, duplicate handle 409, and cross-tenant 404 isolation", async () => {
         const suffix = Date.now();
         const emailA = `artisan-a-${suffix}@example.ua`;
         const passwordA = "ArtisanPassA2026!";
@@ -116,12 +80,11 @@ medusaIntegrationTestRunner({
         const authRegA = await api.post("/auth/vendor/emailpass/register", {
           email: emailA,
           password: passwordA,
-          invite_code: BETA_INVITE_CODE,
         });
         expect(authRegA.status).toBe(200);
         const regTokenA = authRegA.data.token as string;
 
-        // 2. Register vendor A with valid invite code
+        // 2. Register vendor A (no invite code)
         const vendorRegA = await api.post(
           "/vendor/marketplace/register",
           {
@@ -130,7 +93,6 @@ medusaIntegrationTestRunner({
             handle: sharedHandle,
             location: "Івано-Франківськ",
             summary: "Авторська кераміка ручної роботи.",
-            invite_code: BETA_INVITE_CODE,
             accepted_terms: true,
             accepted_privacy_policy: true,
           },
@@ -162,7 +124,7 @@ medusaIntegrationTestRunner({
           {
             location: "Львів",
             public_contacts: { primary: "telegram", telegram: "craft_ua" },
-            summary: "Оновлений опис майстерні для закритої бети.",
+            summary: "Оновлений опис майстерні.",
           },
           { headers: authHeaders(tokenA) },
         );
@@ -170,7 +132,7 @@ medusaIntegrationTestRunner({
         expect(patchProfileRes.data.profile).toMatchObject({
           public_contacts: { primary: "telegram", telegram: "craft_ua" },
           location: "Львів",
-          summary: "Оновлений опис майстерні для закритої бети.",
+          summary: "Оновлений опис майстерні.",
         });
 
         // 5. POST product & service listings
@@ -233,7 +195,6 @@ medusaIntegrationTestRunner({
         const authRegB = await api.post("/auth/vendor/emailpass/register", {
           email: emailB,
           password: passwordB,
-          invite_code: BETA_INVITE_CODE,
         });
         expect(authRegB.status).toBe(200);
         const regTokenB = authRegB.data.token as string;
@@ -245,7 +206,6 @@ medusaIntegrationTestRunner({
               workshop_name: "Інша Майстерня",
               display_name: "Тарас",
               handle: sharedHandle,
-              invite_code: BETA_INVITE_CODE,
               accepted_terms: true,
               accepted_privacy_policy: true,
             },
@@ -261,7 +221,6 @@ medusaIntegrationTestRunner({
             workshop_name: "Інша Майстерня",
             display_name: "Тарас",
             handle: `beta-other-${suffix}`,
-            invite_code: BETA_INVITE_CODE,
             accepted_terms: true,
             accepted_privacy_policy: true,
           },

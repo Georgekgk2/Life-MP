@@ -16,7 +16,6 @@ type ErrorWithResponse = {
   };
 };
 
-const BETA_INVITE_CODE = "beta-secret-2026";
 const STAFF_EMAIL = "staff.reviewer@life.ua";
 const STAFF_PASSWORD = "StaffPassword2026!";
 const STAFF_ROLE = "compliance_reviewer";
@@ -25,7 +24,6 @@ medusaIntegrationTestRunner({
   inApp: true,
   env: {
     ARTISAN_CABINET_MODE: "closed-beta",
-    ARTISAN_BETA_INVITE_CODE: BETA_INVITE_CODE,
     ALLOW_SYNTHETIC_CATALOG: "true",
   },
   testSuite: ({ api, getContainer }) => {
@@ -61,7 +59,6 @@ medusaIntegrationTestRunner({
         const authReg = await api.post("/auth/vendor/emailpass/register", {
           email: vendorEmail,
           password: initialPassword,
-          invite_code: BETA_INVITE_CODE,
         });
         expect(authReg.status).toBe(200);
         const initialToken = authReg.data.token as string;
@@ -72,7 +69,6 @@ medusaIntegrationTestRunner({
           {
             workshop_name: `Майстерня Скидання ${suffix}`,
             display_name: "Майстер Скидання",
-            invite_code: BETA_INVITE_CODE,
             accepted_terms: true,
             accepted_privacy_policy: true,
           },
@@ -283,7 +279,6 @@ medusaIntegrationTestRunner({
         const vendorAuth = await api.post("/auth/vendor/emailpass/register", {
           email: `vendor-unauth-${Date.now()}@example.ua`,
           password: "VendorPassword2026!",
-          invite_code: BETA_INVITE_CODE,
         });
         const vendorToken = vendorAuth.data.token as string;
 

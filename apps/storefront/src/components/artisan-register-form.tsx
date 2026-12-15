@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import cabinetStyles from "@/components/artisan-cabinet-v3.module.css";
 
 import { ArtisanApiError, registerArtisan } from "@/lib/artisan-api";
@@ -16,7 +16,6 @@ import {
 } from "@/schema/artisan-cabinet";
 
 type RegisterFormState = {
-  inviteCode: string;
   email: string;
   password: string;
   workshopName: string;
@@ -28,7 +27,6 @@ type RegisterFormState = {
 type RegisterFormErrors = Partial<Record<keyof RegisterFormState, string>>;
 
 const REGISTER_FIELD_ORDER = [
-  { field: "inviteCode", id: "artisan-register-invite-code" },
   { field: "email", id: "artisan-reg-email" },
   { field: "password", id: "artisan-reg-password" },
   { field: "workshopName", id: "artisan-reg-workshop" },
@@ -38,7 +36,6 @@ const REGISTER_FIELD_ORDER = [
 ] as const;
 
 const INITIAL_STATE: RegisterFormState = {
-  inviteCode: "",
   email: "",
   password: "",
   workshopName: "",
@@ -49,14 +46,7 @@ const INITIAL_STATE: RegisterFormState = {
 
 export function ArtisanRegisterForm() {
   const router = useRouter();
-  const queryInvite = useSearchParams().get("invite")?.trim() ?? "";
-  const initialInvite =
-    queryInvite.length >= 3 && queryInvite.length <= 128 ? queryInvite : "";
-  const [form, setForm] = useState<RegisterFormState>(() => ({
-    ...INITIAL_STATE,
-    inviteCode: initialInvite,
-  }));
-  const [isEditingInvite, setIsEditingInvite] = useState(!initialInvite);
+  const [form, setForm] = useState<RegisterFormState>(INITIAL_STATE);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<RegisterFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -65,11 +55,6 @@ export function ArtisanRegisterForm() {
     email: string;
     hasPendingRegistration: boolean;
   } | null>(null);
-  const inviteInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (initialInvite && isEditingInvite) inviteInputRef.current?.focus();
-  }, [initialInvite, isEditingInvite]);
 
   useEffect(() => {
     return () => {
@@ -134,9 +119,8 @@ export function ArtisanRegisterForm() {
     } catch (error) {
       if (error instanceof ArtisanApiError) {
         const canRetryStep2 =
-          error.code === "invalid_invite_code" ||
-          (error.code === "conflict" &&
-            (error.status === 409 || error.status === 422));
+          error.code === "conflict" &&
+          (error.status === 409 || error.status === 422);
 
         if (canRetryStep2) {
           pendingRegistrationRef.current = {
@@ -146,7 +130,6 @@ export function ArtisanRegisterForm() {
         } else {
           pendingRegistrationRef.current = null;
         }
-        if (error.code === "invalid_invite_code") setIsEditingInvite(true);
         setSubmitError(error.message);
       } else {
         pendingRegistrationRef.current = null;
@@ -182,67 +165,6 @@ export function ArtisanRegisterForm() {
           <fieldset className="artisan-auth__fieldset">
             <legend className="artisan-auth__legend">Дані для входу</legend>
             <div className="artisan-auth__grid">
-              {!isEditingInvite ? (
-                <div className="artisan-invite-badge artisan-auth__full">
-                  <span>Код запрошення активовано ✓</span>
-                  <button
-                    type="button"
-                    className="button button--secondary button--sm"
-                    onClick={() => setIsEditingInvite(true)}
-                  >
-                    Змінити код
-                  </button>
-                </div>
-              ) : (
-                <div className="form-group artisan-auth__full">
-                  <label
-                    htmlFor="artisan-register-invite-code"
-                    className="artisan-cabinet__label"
-                  >
-                    Код запрошення (закрита бета){" "}
-                    <span className="artisan-cabinet__required">*</span>
-                  </label>
-                  <input
-                    id="artisan-register-invite-code"
-                    ref={inviteInputRef}
-                    type="text"
-                    autoComplete="off"
-                    required
-                    maxLength={128}
-                    className="artisan-cabinet__control"
-                    placeholder="Наприклад, LIFE-BETA-2026"
-                    value={form.inviteCode}
-                    onChange={(e) => updateField("inviteCode", e.target.value)}
-                    aria-invalid={errors.inviteCode ? "true" : undefined}
-                    aria-describedby={
-                      errors.inviteCode
-                        ? "artisan-register-invite-code-error artisan-register-invite-code-hint"
-                        : "artisan-register-invite-code-hint"
-                    }
-                  />
-                  {errors.inviteCode ? (
-                    <p
-                      id="artisan-register-invite-code-error"
-                      className="artisan-cabinet__field-error"
-                    >
-                      {errors.inviteCode}
-                    </p>
-                  ) : null}
-                  <p
-                    id="artisan-register-invite-code-hint"
-                    className="artisan-cabinet__hint"
-                  >
-                    Реєстрація наразі відкрита за запрошеннями для майстрів
-                    першої хвилі. Якщо у вас ще немає коду — подайте заявку на
-                    сторінці{" "}
-                    <Link href="/join-as-artisan" className="text-link">
-                      «Стати майстром»
-                    </Link>
-                    .
-                  </p>
-                </div>
-              )}
-
               <div className="form-group">
                 <label
                   htmlFor="artisan-reg-email"

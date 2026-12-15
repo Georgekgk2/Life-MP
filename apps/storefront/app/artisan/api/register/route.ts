@@ -20,7 +20,6 @@ type RegisterRequestBody = {
   handle?: unknown;
   location?: unknown;
   summary?: unknown;
-  invite_code?: unknown;
   accepted_terms?: unknown;
   accepted_privacy_policy?: unknown;
   use_pending_registration?: unknown;
@@ -52,7 +51,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     body.password.length === 0 ||
     !isNonEmptyString(body.workshop_name) ||
     !isNonEmptyString(body.display_name) ||
-    !isNonEmptyString(body.invite_code) ||
     body.accepted_terms !== true ||
     body.accepted_privacy_policy !== true
   ) {
@@ -85,7 +83,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         body: JSON.stringify({
           email,
           password,
-          invite_code: body.invite_code.trim(),
         }),
       },
     );
@@ -99,12 +96,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         return NextResponse.json(
           { code: "rate_limited", message: "Too many requests." },
           { status: 429 },
-        );
-      }
-      if (regAuthRes.status === 403) {
-        return NextResponse.json(
-          { code: "invalid_invite_code", message: "Invalid invite code." },
-          { status: 403 },
         );
       }
       if (regAuthRes.status === 401 || regAuthRes.status === 409) {
@@ -139,7 +130,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const vendorPayload: Record<string, unknown> = {
     workshop_name: body.workshop_name.trim(),
     display_name: body.display_name.trim(),
-    invite_code: body.invite_code.trim(),
     accepted_terms: true,
     accepted_privacy_policy: true,
   };
@@ -172,18 +162,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   if (!vendorRes.ok) {
-    if (vendorRes.status === 403) {
-      const res = NextResponse.json(
-        {
-          code: "invalid_invite_code",
-          message: "Invalid invite code.",
-        },
-        { status: 403 },
-      );
-      setRegistrationCookie(res, regToken);
-      return res;
-    }
-
     if (vendorRes.status === 409 || vendorRes.status === 422) {
       const res = NextResponse.json(
         {

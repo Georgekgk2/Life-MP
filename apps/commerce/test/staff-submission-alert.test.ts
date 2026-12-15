@@ -5,7 +5,6 @@ import { notifyStaffModerationWarning } from "../src/utils/artisan-email.js";
 
 const context = {
   storefrontUrl: "https://life-mp.pp.ua",
-  inviteCode: null,
 };
 
 describe("staff submission alerts", () => {

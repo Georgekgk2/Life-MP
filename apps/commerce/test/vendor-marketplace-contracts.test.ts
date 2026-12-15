@@ -23,10 +23,7 @@ import {
 } from "../src/modules/marketplace/constants";
 import { MedusaError, Modules } from "@medusajs/framework/utils";
 import MarketplaceModuleService from "../src/modules/marketplace/service";
-import {
-  POST as registerVendor,
-  validateBetaInviteCode,
-} from "../src/api/vendor/marketplace/register/route";
+import { POST as registerVendor } from "../src/api/vendor/marketplace/register/route";
 import {
   GET as getVendorProfile,
   PATCH as patchVendorProfile,
@@ -1517,36 +1514,19 @@ describe("vendor middleware routing and rate limits", () => {
     });
   });
 
-  it("validates closed-beta invite codes with fail-closed behavior", () => {
+  it("accepts vendor registration without any invite code regardless of beta env vars (open registration)", () => {
     const previousMode = process.env["ARTISAN_CABINET_MODE"];
     const previousInvite = process.env["ARTISAN_BETA_INVITE_CODE"];
     try {
-      delete process.env["ARTISAN_CABINET_MODE"];
-      delete process.env["ARTISAN_BETA_INVITE_CODE"];
-      expect(validateBetaInviteCode(undefined)).toEqual({ ok: true });
-
       process.env["ARTISAN_CABINET_MODE"] = "closed-beta";
-      expect(validateBetaInviteCode("anything")).toMatchObject({
-        ok: false,
-        status: 503,
-        code: "invite_not_configured",
-      });
-
       process.env["ARTISAN_BETA_INVITE_CODE"] = "beta-secret-2026";
-      expect(validateBetaInviteCode(undefined)).toMatchObject({
-        ok: false,
-        status: 403,
-        code: "invalid_invite_code",
+      const parsed = VendorMarketplaceRegistrationInput.safeParse({
+        workshop_name: "Майстерня Сонця",
+        display_name: "Сонце",
+        accepted_terms: true,
+        accepted_privacy_policy: true,
       });
-      expect(validateBetaInviteCode("wrong-code")).toMatchObject({
-        ok: false,
-        status: 403,
-        code: "invalid_invite_code",
-      });
-      expect(validateBetaInviteCode("beta-secret-2026")).toEqual({ ok: true });
-      expect(validateBetaInviteCode("  beta-secret-2026  ")).toEqual({
-        ok: true,
-      });
+      expect(parsed.success).toBe(true);
     } finally {
       if (previousMode === undefined) {
         delete process.env["ARTISAN_CABINET_MODE"];

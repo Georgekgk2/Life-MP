@@ -51,47 +51,30 @@ describe("email templates & escaping", () => {
   });
 
   describe("renderArtisanEmail", () => {
-    const contextWithInvite = {
+    const context = {
       storefrontUrl: "https://life-mp.pp.ua",
-      inviteCode: "BETA-2026-INVITE",
-    };
-    const contextWithoutInvite = {
-      storefrontUrl: "https://life-mp.pp.ua",
-      inviteCode: null,
     };
 
-    it("renders artisan-application-approved with invite code in body, not in URL", () => {
+    it("renders artisan-application-approved with open registration link and no invite code", () => {
       const result = renderArtisanEmail(
         "artisan-application-approved",
         {},
-        contextWithInvite,
+        context,
       );
 
       expect(result.subject).toBe("ЛАЙФ: вашу заявку майстра схвалено");
-      expect(result.html).toContain("BETA-2026-INVITE");
       expect(result.html).toContain("https://life-mp.pp.ua/artisan/register");
+      expect(result.html).not.toContain("Код запрошення");
       expect(result.html).not.toContain("/artisan/register?code=");
       expect(result.html).not.toContain("/artisan/register?invite=");
-      expect(result.text).toContain("BETA-2026-INVITE");
-    });
-
-    it("renders artisan-application-approved fallback when invite code is not set", () => {
-      const result = renderArtisanEmail(
-        "artisan-application-approved",
-        {},
-        contextWithoutInvite,
-      );
-
-      expect(result.subject).toBe("ЛАЙФ: вашу заявку майстра схвалено");
-      expect(result.html).toContain("Команда ЛАЙФ зв’яжеться з вами");
-      expect(result.html).not.toContain("Код запрошення");
+      expect(result.text).not.toContain("Код запрошення");
     });
 
     it("renders artisan-application-rejected with neutral tone and no internal notes", () => {
       const result = renderArtisanEmail(
         "artisan-application-rejected",
         { internal_note: "SECRET_REVIEWER_NOTE_SHOULD_NEVER_APPEAR" },
-        contextWithInvite,
+        context,
       );
 
       expect(result.subject).toBe("ЛАЙФ: рішення щодо вашої заявки майстра");
@@ -108,7 +91,7 @@ describe("email templates & escaping", () => {
       const result = renderArtisanEmail(
         "artisan-listing-approved",
         { listing_title: "Глиняний глечик <ручної роботи>" },
-        contextWithInvite,
+        context,
       );
 
       expect(result.subject).toBe("ЛАЙФ: позицію схвалено модерацією");
@@ -124,7 +107,7 @@ describe("email templates & escaping", () => {
           listing_title: "Мед травневий",
           rationale: "Будь ласка, вкажіть дату збору та об'єм <пакування>.",
         },
-        contextWithInvite,
+        context,
       );
 
       expect(result.subject).toBe("ЛАЙФ: потрібні зміни у вашій позиції");
@@ -143,7 +126,7 @@ describe("email templates & escaping", () => {
           listing_title: "Трав'яний чай",
           rationale: "Товар не відповідає критеріям ремісничого виробництва.",
         },
-        contextWithInvite,
+        context,
       );
 
       expect(result.subject).toBe("ЛАЙФ: позицію не схвалено");

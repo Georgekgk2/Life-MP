@@ -21,7 +21,6 @@ export function isArtisanEmailTemplate(
 
 export type ArtisanEmailRenderContext = {
   storefrontUrl: string;
-  inviteCode: string | null;
   /** Approved listings are already visible to buyers. */
   showcaseEnabled?: boolean;
 };
@@ -374,23 +373,12 @@ export function renderArtisanEmail(
 
   switch (template) {
     case "artisan-application-approved":
-      if (!context.inviteCode) {
-        return renderLayout({
-          subject: "ЛАЙФ: вашу заявку майстра схвалено",
-          paragraphs: [
-            "Вітаємо!",
-            "Вашу заявку на участь у закритій беті ЛАЙФ схвалено. Команда ЛАЙФ зв’яжеться з вами щодо реєстрації кабінету майстра.",
-          ],
-          footer: ARTISAN_FOOTER,
-        });
-      }
       return renderLayout({
         subject: "ЛАЙФ: вашу заявку майстра схвалено",
         paragraphs: [
           "Вітаємо!",
-          "Вашу заявку на участь у закритій беті ЛАЙФ схвалено. Зареєструйте кабінет майстра за посиланням нижче та вкажіть код запрошення. Будь ласка, не передавайте код іншим.",
+          "Вашу заявку на участь у ЛАЙФ схвалено. Зареєструйте кабінет майстра за посиланням нижче — реєстрація відкрита, код запрошення не потрібен.",
         ],
-        highlight: { label: "Код запрошення:", value: context.inviteCode },
         action: {
           label: "Зареєструвати кабінет",
           url: `${context.storefrontUrl}/artisan/register`,

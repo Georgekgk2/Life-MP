@@ -1770,6 +1770,36 @@ class MarketplaceModuleService extends MedusaService({
     );
   }
 
+  protected async fetchInquiryMessageById(
+    manager: EntityManager,
+    messageId: unknown,
+  ): Promise<Record<string, unknown> | null> {
+    if (typeof messageId !== "string" || messageId === "") return null;
+    const [row] = await manager.execute<Record<string, unknown>[]>(
+      `SELECT * FROM "inquiry_message"
+       WHERE "id" = ? AND "deleted_at" IS NULL
+       LIMIT 1`,
+      [messageId],
+    );
+    return row ?? null;
+  }
+
+  protected async serializeCreatedInquiryMessage(
+    manager: EntityManager,
+    message: Record<string, unknown>,
+  ) {
+    // MedusaService create returns do not carry DB-generated timestamps
+    // (created_at arrives null on the returned object), which breaks strict
+    // downstream message schemas. Reload the persisted row after flush so
+    // the serialized message matches DB state; fall back to the create
+    // return if the reload somehow misses.
+    const persisted = await this.fetchInquiryMessageById(
+      manager,
+      message["id"],
+    );
+    return serializeInquiryMessage(persisted ?? message);
+  }
+
   protected vendorInquirySummaryFromMessages(
     row: Record<string, unknown>,
     listingInfo: Record<string, unknown> | null,
@@ -2057,7 +2087,7 @@ class MarketplaceModuleService extends MedusaService({
     );
     await this.flushInquiryManager(sharedContext);
     return {
-      message: serializeInquiryMessage(message),
+      message: await this.serializeCreatedInquiryMessage(manager, message),
       inquiry: {
         ...row,
         status,
@@ -2323,7 +2353,7 @@ class MarketplaceModuleService extends MedusaService({
     await this.flushInquiryManager(sharedContext);
     const status = String(row["status"]);
     return {
-      message: serializeInquiryMessage(message),
+      message: await this.serializeCreatedInquiryMessage(manager, message),
       inquiry: { ...row, last_message_at: now, buyer_last_read_at: now },
       status,
       thread_status: status,

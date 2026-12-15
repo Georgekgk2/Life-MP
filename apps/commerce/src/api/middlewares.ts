@@ -34,6 +34,10 @@ import {
   vendorMarketplaceRegistrationRateLimiter,
 } from "../modules/marketplace/public-intake-middleware.js";
 import { isInquiryChatEnabled } from "../modules/marketplace/inquiry-chat.js";
+import {
+  isSyntheticDataAllowed,
+  isSyntheticReviewsAllowed,
+} from "../modules/marketplace/customer-orders.js";
 import { isShowcaseEnabled } from "../modules/resend-notification/config.js";
 import type { AuthenticatedReq } from "../types/service-types.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
@@ -151,6 +155,56 @@ export function isCustomerInquiriesRoute(req: {
     return req.method === "POST";
   }
   return false;
+}
+
+/**
+ * The synthetic customer orders/review surface under `/store/customer/*`:
+ * order list + create (GET/POST `/store/customer/orders`), order detail
+ * (GET `/store/customer/orders/:order_number`) and order-line review
+ * creation (POST `/store/customer/order-lines/:id/review`). These stay
+ * capability-gated (dev/test + explicit ALLOW_* flag) and are answered
+ * with the handlers' designed 503 `capability_unavailable` payload by
+ * the `/store/customer/*` middleware below — before the dev/test-only
+ * local-mode assert, which runs earlier in prod and would otherwise
+ * surface them as a misleading 400. Every other method/path stays on
+ * the existing gate behaviour.
+ */
+export type SyntheticCustomerRoute =
+  "orders_list" | "orders_create" | "order_detail" | "order_line_review";
+
+export function syntheticCustomerRoute(req: {
+  method?: string;
+  originalUrl?: string;
+  path?: string;
+  url?: string;
+}): SyntheticCustomerRoute | null {
+  const rawUrl = req.originalUrl || req.path || req.url || "";
+  const targetPath = rawUrl.split("?")[0]?.replace(/\/+$/, "") ?? "";
+  if (
+    targetPath.includes("//") ||
+    targetPath.includes("%") ||
+    targetPath.split("/").includes("..")
+  ) {
+    return null;
+  }
+  if (targetPath === "/store/customer/orders") {
+    if (req.method === "GET") return "orders_list";
+    if (req.method === "POST") return "orders_create";
+    return null;
+  }
+  if (
+    req.method === "GET" &&
+    /^\/store\/customer\/orders\/[^/]+$/.test(targetPath)
+  ) {
+    return "order_detail";
+  }
+  if (
+    req.method === "POST" &&
+    /^\/store\/customer\/order-lines\/[^/]+\/review$/.test(targetPath)
+  ) {
+    return "order_line_review";
+  }
+  return null;
 }
 
 function assertArtisanCabinetAccessMiddleware(
@@ -825,12 +879,38 @@ export default defineMiddlewares({
         (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
           // Customer inquiries are production routes (flag-gated below,
           // customer JWT already enforced above); every other
-          // /store/customer/* route stays dev/test-only.
+          // /store/customer/* route stays dev/test-only. The synthetic
+          // orders/review routes keep their designed 503
+          // capability_unavailable surface: evaluated here, ahead of the
+          // local-mode assert, because wildcard middleware runs before
+          // the handlers and the assert would otherwise mask the 503
+          // as a 400. Both predicates imply a local runtime, so passing
+          // them already implies the assert would pass.
+          const syntheticRoute = syntheticCustomerRoute(req);
           if (isCustomerInquiriesRoute(req)) {
             if (!isInquiryChatEnabled()) {
               return res
                 .status(404)
                 .json({ type: "not_found", message: "Not found." });
+            }
+          } else if (syntheticRoute === "order_line_review") {
+            if (!isSyntheticReviewsAllowed()) {
+              return res.status(503).json({
+                type: "capability_unavailable",
+                message: "Надсилання відгуків недоступне в цьому режимі.",
+              });
+            }
+          } else if (syntheticRoute) {
+            if (!isSyntheticDataAllowed()) {
+              return res.status(503).json({
+                type: "capability_unavailable",
+                message:
+                  syntheticRoute === "orders_create"
+                    ? "Створення замовлень недоступне в цьому режимі."
+                    : syntheticRoute === "order_detail"
+                      ? "Деталі замовлення недоступні в цьому режимі."
+                      : "Історія замовлень недоступна в цьому режимі.",
+              });
             }
           } else {
             assertMarketplaceCoreLocalMode();

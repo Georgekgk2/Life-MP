@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticate } from "@medusajs/medusa";
 import middlewares, {
   isCustomerInquiriesRoute,
+  syntheticCustomerRoute,
 } from "../src/api/middlewares.js";
 import { POST as postInquiry } from "../src/api/public/showcase/listings/[listing_id]/inquiries/route.js";
 import { GET as listCustomerInquiriesRoute } from "../src/api/store/customer/inquiries/route.js";
@@ -122,6 +123,7 @@ function handlerFor(options: {
   row?: Record<string, unknown> | null;
   counts?: number[];
   listRows?: Record<string, unknown>[];
+  createdMessage?: Record<string, unknown> | null;
 }): ManagerHandler {
   const counts = [...(options.counts ?? [])];
   return (query, params) => {
@@ -147,6 +149,15 @@ function handlerFor(options: {
     }
     if (query.includes('FROM "catalog_listing"')) {
       return [{ ...listingInfo }];
+    }
+    // Reload-by-id after create (serializeCreatedInquiryMessage): only the
+    // persisted created row matches; absence exercises the fallback path.
+    if (
+      query.includes('FROM "inquiry_message"') &&
+      query.includes('"id" = ?')
+    ) {
+      const created = options.createdMessage ?? null;
+      return created && created["id"] === params[0] ? [created] : [];
     }
     if (query.includes('FROM "inquiry_message"')) {
       return messages;
@@ -183,6 +194,10 @@ type InquiryServiceInternals = {
     context: object,
   ) => Promise<Record<string, unknown>>;
   postBuyerInquiryMessage_: (
+    input: object,
+    context: object,
+  ) => Promise<Record<string, unknown>>;
+  postVendorInquiryMessage_: (
     input: object,
     context: object,
   ) => Promise<Record<string, unknown>>;
@@ -419,6 +434,102 @@ describe("customer inquiry service: list/detail/post scoping", () => {
     expect(JSON.stringify(service.createAuditEvents.mock.calls)).not.toContain(
       "Дякую!",
     );
+  });
+
+  it("cabinet post returns the persisted created_at when the create return lacks timestamps", async () => {
+    const persistedAt = new Date("2026-12-14T11:00:00.000Z");
+    const { service, manager, tx } = buildService(
+      handlerFor({
+        row: inquiryRow(),
+        counts: [0, 0],
+        createdMessage: {
+          id: "msg_new",
+          inquiry_id: "inq_1",
+          sender: "buyer",
+          body: "Дякую!",
+          created_at: persistedAt,
+        },
+      }),
+    );
+    // Faithful to production MedusaService creates: no DB timestamps on the
+    // returned object (created_at would serialize as null without reload).
+    service.createInquiryMessages = vi.fn(
+      async (data: Record<string, unknown>) => ({ id: "msg_new", ...data }),
+    );
+    const result = await internals(service).postCustomerInquiryMessage_(
+      { customerId: "cus_1", inquiryId: "inq_1", body: "Дякую!" },
+      tx,
+    );
+    const message = result["message"] as Record<string, unknown>;
+    expect(message["created_at"]).toEqual(persistedAt);
+    expect(JSON.stringify(message)).toContain("2026-12-14T11:00:00.000Z");
+    expect(
+      manager.execute.mock.calls.some(
+        ([q, p]) =>
+          String(q).includes('FROM "inquiry_message"') &&
+          String(q).includes('"id" = ?') &&
+          p?.[0] === "msg_new",
+      ),
+    ).toBe(true);
+  });
+
+  it("token post returns the persisted created_at when the create return lacks timestamps", async () => {
+    const persistedAt = new Date("2026-12-14T11:00:00.000Z");
+    const { service, tx } = buildService(
+      handlerFor({
+        row: inquiryRow(),
+        counts: [0, 0],
+        createdMessage: {
+          id: "msg_new",
+          inquiry_id: "inq_1",
+          sender: "buyer",
+          body: "Токенне повідомлення",
+          created_at: persistedAt,
+        },
+      }),
+    );
+    service.createInquiryMessages = vi.fn(
+      async (data: Record<string, unknown>) => ({ id: "msg_new", ...data }),
+    );
+    const result = await internals(service).postBuyerInquiryMessage_(
+      { rawToken: fakeToken, body: "Токенне повідомлення" },
+      tx,
+    );
+    const message = result["message"] as Record<string, unknown>;
+    expect(message["created_at"]).toEqual(persistedAt);
+    expect(JSON.stringify(message)).toContain("2026-12-14T11:00:00.000Z");
+  });
+
+  it("vendor post returns the persisted created_at when the create return lacks timestamps", async () => {
+    const persistedAt = new Date("2026-12-14T11:00:00.000Z");
+    const { service, tx } = buildService(
+      handlerFor({
+        row: inquiryRow(),
+        counts: [0, 0],
+        createdMessage: {
+          id: "msg_new",
+          inquiry_id: "inq_1",
+          sender: "vendor",
+          body: "Так, чашка є в наявності.",
+          created_at: persistedAt,
+        },
+      }),
+    );
+    service.createInquiryMessages = vi.fn(
+      async (data: Record<string, unknown>) => ({ id: "msg_new", ...data }),
+    );
+    const result = await internals(service).postVendorInquiryMessage_(
+      {
+        vendorId: "vnd_1",
+        actorId: "member_1",
+        inquiryId: "inq_1",
+        body: "Так, чашка є в наявності.",
+      },
+      tx,
+    );
+    const message = result["message"] as Record<string, unknown>;
+    expect(message["created_at"]).toEqual(persistedAt);
+    expect(JSON.stringify(message)).toContain("2026-12-14T11:00:00.000Z");
   });
 
   it("token path still audits as public_visitor through the shared core", async () => {
@@ -885,7 +996,7 @@ describe("customer inquiries middleware in production", () => {
     ).routes.find((route) => route.matcher === matcher);
   }
 
-  it("production + closed-beta: /store/customer/* local gate skips inquiries but still blocks synthetic orders", () => {
+  it("production + closed-beta: /store/customer/* local gate skips inquiries and answers the designed 503 for synthetic orders", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ARTISAN_CABINET_MODE", "closed-beta");
     vi.stubEnv("INQUIRY_CHAT_ENABLED", "true");
@@ -904,16 +1015,24 @@ describe("customer inquiries middleware in production", () => {
     );
     expect(next).toHaveBeenCalledTimes(1);
 
+    const res = fakeRes();
+    const ordersNext = vi.fn();
     expect(() =>
       localGate(
         {
           method: "GET",
           originalUrl: "/store/customer/orders",
         } as never,
-        fakeRes() as never,
-        vi.fn() as never,
+        res as never,
+        ordersNext as never,
       ),
-    ).toThrow();
+    ).not.toThrow();
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({
+      type: "capability_unavailable",
+      message: "Історія замовлень недоступна в цьому режимі.",
+    });
+    expect(ordersNext).not.toHaveBeenCalled();
   });
 
   it("production: inquiries flag off 404s at the /store/customer/* gate too", () => {
@@ -933,5 +1052,136 @@ describe("customer inquiries middleware in production", () => {
     );
     expect(res.status).toHaveBeenCalledWith(404);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("syntheticCustomerRoute", () => {
+  it.each([
+    ["GET", "/store/customer/orders", "orders_list"],
+    ["GET", "/store/customer/orders/", "orders_list"],
+    ["GET", "/store/customer/orders?limit=5", "orders_list"],
+    ["POST", "/store/customer/orders", "orders_create"],
+    ["GET", "/store/customer/orders/SYN-1", "order_detail"],
+    ["POST", "/store/customer/order-lines/line_1/review", "order_line_review"],
+    ["DELETE", "/store/customer/orders", null],
+    ["PUT", "/store/customer/orders/SYN-1", null],
+    ["POST", "/store/customer/orders/SYN-1", null],
+    ["GET", "/store/customer/order-lines/line_1/review", null],
+    ["POST", "/store/customer/order-lines/line_1", null],
+    ["GET", "/store/customer/orders/SYN-1/extra", null],
+    ["GET", "/store/customer/inquiries", null],
+    ["GET", "/store/customer/ordersXYZ", null],
+    ["GET", "/store/customer/orders/%2e%2e/x", null],
+  ])("%s %s -> %s", (method, path, expected) => {
+    expect(syntheticCustomerRoute({ method, originalUrl: path })).toBe(
+      expected,
+    );
+  });
+});
+
+describe("synthetic orders middleware gate in production", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function routeFor(matcher: string) {
+    return (
+      middlewares as unknown as {
+        routes: {
+          matcher: string;
+          methods?: string[];
+          middlewares: ((...args: never[]) => unknown)[];
+        }[];
+      }
+    ).routes.find((route) => route.matcher === matcher);
+  }
+
+  function localGate() {
+    const route = routeFor("/store/customer/*");
+    expect(route).toBeDefined();
+    return route?.middlewares[1] as (...args: never[]) => unknown;
+  }
+
+  it.each([
+    [
+      "GET",
+      "/store/customer/orders",
+      "Історія замовлень недоступна в цьому режимі.",
+    ],
+    [
+      "POST",
+      "/store/customer/orders",
+      "Створення замовлень недоступне в цьому режимі.",
+    ],
+    [
+      "GET",
+      "/store/customer/orders/SYN-1",
+      "Деталі замовлення недоступні в цьому режимі.",
+    ],
+    [
+      "POST",
+      "/store/customer/order-lines/line_1/review",
+      "Надсилання відгуків недоступне в цьому режимі.",
+    ],
+  ])(
+    "production (flags on): %s %s answers 503 capability_unavailable before the local-mode assert",
+    (method, path, message) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("ALLOW_SYNTHETIC_ORDERS", "true");
+      vi.stubEnv("ALLOW_SYNTHETIC_REVIEWS", "true");
+      const res = fakeRes();
+      const next = vi.fn();
+      expect(() =>
+        localGate()(
+          { method, originalUrl: path } as never,
+          res as never,
+          next as never,
+        ),
+      ).not.toThrow();
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith({
+        type: "capability_unavailable",
+        message,
+      });
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
+
+  it("production: non-synthetic /store/customer/* routes still hit the local-mode assert", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ALLOW_SYNTHETIC_ORDERS", "true");
+    vi.stubEnv("ALLOW_SYNTHETIC_REVIEWS", "true");
+    expect(() =>
+      localGate()(
+        {
+          method: "GET",
+          originalUrl: "/store/customer/ordersXYZ",
+        } as never,
+        fakeRes() as never,
+        vi.fn() as never,
+      ),
+    ).toThrow();
+  });
+
+  it("test runtime with synthetic flags on passes the middleware gate", () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("ALLOW_SYNTHETIC_ORDERS", "true");
+    vi.stubEnv("ALLOW_SYNTHETIC_REVIEWS", "true");
+    for (const [method, path] of [
+      ["GET", "/store/customer/orders"],
+      ["POST", "/store/customer/orders"],
+      ["GET", "/store/customer/orders/SYN-1"],
+      ["POST", "/store/customer/order-lines/line_1/review"],
+    ] as const) {
+      const res = fakeRes();
+      const next = vi.fn();
+      localGate()(
+        { method, originalUrl: path } as never,
+        res as never,
+        next as never,
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(res.status).not.toHaveBeenCalled();
+    }
   });
 });

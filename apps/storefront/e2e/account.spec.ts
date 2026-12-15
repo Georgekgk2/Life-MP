@@ -177,7 +177,9 @@ test.describe("Buyer account cabinet E2E", () => {
     await expect(page.locator("#customer-profile-first-name")).toHaveValue(
       "Олена",
     );
-    await expect(page.getByText("Адреси доставки")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Адреси доставки" }),
+    ).toBeVisible();
 
     // Замовлення tab: transport goes through the customer API mock.
     await page.getByRole("tab", { name: /Мої замовлення/ }).click();
@@ -190,7 +192,9 @@ test.describe("Buyer account cabinet E2E", () => {
 
     // Збережене tab: purely local wishlist, seeded in localStorage.
     await page.getByRole("tab", { name: /Збережені вироби/ }).click();
-    await expect(page.getByText("Глечик «Роса» (збережений)")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Глечик «Роса» (збережений)" }),
+    ).toBeVisible();
 
     // Майстерні та Сповіщення remain local-context tabs.
     await page.getByRole("tab", { name: /Улюблені майстерні/ }).click();

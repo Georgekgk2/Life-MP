@@ -126,9 +126,11 @@ export function CustomerRegisterForm() {
       await registerCustomer({
         email: parsed.data.email,
         password: parsed.data.password,
-        first_name: parsed.data.first_name || undefined,
-        last_name: parsed.data.last_name || undefined,
-        phone: parsed.data.phone || undefined,
+        ...(parsed.data.first_name
+          ? { first_name: parsed.data.first_name }
+          : {}),
+        ...(parsed.data.last_name ? { last_name: parsed.data.last_name } : {}),
+        ...(parsed.data.phone ? { phone: parsed.data.phone } : {}),
       });
       router.push("/account");
     } catch (error) {

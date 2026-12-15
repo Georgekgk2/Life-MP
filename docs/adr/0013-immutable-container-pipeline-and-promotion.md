@@ -191,7 +191,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-29bd99d)** | Кабінет покупця (PR #266) і sandbox-провайдер LiqPay (PR #265, інертний без env), run 49504226010; без міграцій | **Promoted and verified 15.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-2bb913c)** | Посилання на кабінет покупця в хедері showcase (PR #268), run 49510971183; без міграцій | **Promoted and verified 15.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-d71f3bf)** | Кабінет покупця Phase 2: усі мої треди звернень (PR #272), run 49528025129; одна адитивна міграція `Migration20261215120000` (nullable `customer_id` у `listing_inquiry`) | **Promoted and verified 15.12.2026** |
-| **Scoped Demo Update (DEMO-UPDATE-6570626)** | Полірування кабінету покупця (PR #275) і запис DR-дрилу (PR #276), run 49544897130; без міграцій | **Merged; promotion pending** |
+| **Scoped Demo Update (DEMO-UPDATE-6570626)** | Полірування кабінету покупця (PR #275) і запис DR-дрилу (PR #276), run 49544897130; без міграцій | **Promoted and verified 15.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-794f182)** | Видиме демо-покриття всіх категорій і виправлення артефактів карток лістингів (PR #278), run 49554444890; без міграцій | **Merged; promotion pending** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 

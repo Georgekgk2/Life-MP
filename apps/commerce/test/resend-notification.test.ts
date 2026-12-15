@@ -221,7 +221,6 @@ describe("resend client and notification provider", () => {
       process.env["RESEND_API_KEY"] = "re_test";
       process.env["ARTISAN_EMAIL_FROM"] = "noreply@life.ua";
       process.env["STOREFRONT_PUBLIC_URL"] = "https://life-mp.pp.ua";
-      process.env["ARTISAN_BETA_INVITE_CODE"] = "BETA-2026";
 
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -242,7 +241,8 @@ describe("resend client and notification provider", () => {
       const parsedBody = JSON.parse(
         (mockFetch.mock.calls[0] as [string, RequestInit])[1].body as string,
       );
-      expect(parsedBody.html).toContain("BETA-2026");
+      expect(parsedBody.html).toContain("Зареєструвати кабінет");
+      expect(parsedBody.html).not.toContain("Код запрошення");
     });
   });
 });

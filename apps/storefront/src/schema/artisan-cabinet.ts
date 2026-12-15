@@ -138,11 +138,6 @@ export const artisanRegisterSchema = z.object({
     .max(1000, "Опис майстерні занадто довгий (максимум 1000 символів)")
     .optional()
     .transform((value) => (value ? value : undefined)),
-  inviteCode: z
-    .string()
-    .trim()
-    .min(3, "Вкажіть код запрошення для закритої бети")
-    .max(128, "Код запрошення занадто довгий"),
   acceptedTerms: z.literal(true, {
     error: "Потрібно підтвердити правила спільноти майстрів ЛАЙФ",
   }),

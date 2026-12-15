@@ -15,13 +15,10 @@ type ErrorWithResponse = {
 
 const catchResponse = (err: unknown) => (err as ErrorWithResponse).response;
 
-const BETA_INVITE_CODE = "beta-secret-2026";
-
 medusaIntegrationTestRunner({
   inApp: true,
   env: {
     ARTISAN_CABINET_MODE: "closed-beta",
-    ARTISAN_BETA_INVITE_CODE: BETA_INVITE_CODE,
   },
   testSuite: ({ api, getContainer }) => {
     const authHeaders = (token?: string) =>
@@ -51,7 +48,6 @@ medusaIntegrationTestRunner({
       const authReg = await api.post("/auth/vendor/emailpass/register", {
         email,
         password,
-        invite_code: BETA_INVITE_CODE,
       });
       const regToken = authReg.data.token as string;
 
@@ -61,7 +57,6 @@ medusaIntegrationTestRunner({
           workshop_name: `Майстерня ${suffix}`,
           display_name: `Майстер ${label}`,
           handle: `handle-${suffix}`,
-          invite_code: BETA_INVITE_CODE,
           accepted_terms: true,
           accepted_privacy_policy: true,
         },

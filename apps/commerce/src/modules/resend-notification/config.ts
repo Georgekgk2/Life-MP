@@ -41,10 +41,6 @@ export function readArtisanEmailConfig(
     : null;
 }
 
-export function readInviteCode(env: Env = process.env): string | null {
-  return readEnv(env, "ARTISAN_BETA_INVITE_CODE");
-}
-
 /** Public showcase of approved listings. Off unless exactly "true". */
 export function isShowcaseEnabled(env: Env = process.env): boolean {
   return env["SHOWCASE_ENABLED"] === "true";

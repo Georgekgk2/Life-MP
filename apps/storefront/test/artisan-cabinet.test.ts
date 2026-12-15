@@ -93,7 +93,6 @@ describe("artisan cabinet schemas", () => {
     handle: "hlyna-ta-svitlo",
     location: "Львів",
     summary: "Створюємо авторську кераміку з натуральної глини.",
-    inviteCode: "  LIFE-BETA-2026  ",
     acceptedTerms: true as const,
     acceptedPrivacy: true as const,
   };
@@ -114,26 +113,13 @@ describe("artisan cabinet schemas", () => {
     ).toBeNull();
   });
 
-  it("validates a complete registration payload and normalizes email/handle/inviteCode", () => {
+  it("validates a complete registration payload and normalizes email/handle (open registration, no invite code)", () => {
     const result = artisanRegisterSchema.safeParse(validRegister);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.email).toBe("olena@craft.ua");
       expect(result.data.handle).toBe("hlyna-ta-svitlo");
-      expect(result.data.inviteCode).toBe("LIFE-BETA-2026");
-    }
-  });
-
-  it("rejects missing, too short, or too long inviteCode", () => {
-    for (const badCode of ["", "  ", "AB", "X".repeat(129)]) {
-      const res = artisanRegisterSchema.safeParse({
-        ...validRegister,
-        inviteCode: badCode,
-      });
-      expect(res.success).toBe(false);
-      if (!res.success) {
-        expect(res.error.issues[0]?.path).toEqual(["inviteCode"]);
-      }
+      expect("inviteCode" in result.data).toBe(false);
     }
   });
 
@@ -368,7 +354,7 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
     vi.restoreAllMocks();
   });
 
-  it("registers via POST /artisan/api/register with invite_code and credentials include", async () => {
+  it("registers via POST /artisan/api/register without invite_code and credentials include", async () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -410,7 +396,6 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       handle: "",
       location: "Львів",
       summary: "",
-      inviteCode: "LIFE-BETA-2026",
       acceptedTerms: true,
       acceptedPrivacy: true,
     });
@@ -430,22 +415,19 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       workshop_name: "Майстерня «Глина та Світло»",
       display_name: "Олена Ковальчук",
       location: "Львів",
-      invite_code: "LIFE-BETA-2026",
       accepted_terms: true,
       accepted_privacy_policy: true,
     });
+    expect("invite_code" in registerBody).toBe(false);
     expect("handle" in registerBody).toBe(false);
     expect("use_pending_registration" in registerBody).toBe(false);
   });
 
-  it("maps 403 invalid_invite_code on register to localized Ukrainian error with zero token exposure", async () => {
+  it("maps 403 on register to generic forbidden error with zero token exposure", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        jsonResponse(
-          { code: "invalid_invite_code", message: "Invalid invite code." },
-          403,
-        ),
+        jsonResponse({ code: "forbidden", message: "Forbidden" }, 403),
       ),
     );
 
@@ -455,7 +437,6 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       passwordConfirm: "StrongPassword123!",
       workshopName: "Майстерня «Глина та Світло»",
       displayName: "Олена Ковальчук",
-      inviteCode: "WRONG-CODE",
       acceptedTerms: true,
       acceptedPrivacy: true,
     });
@@ -470,10 +451,7 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
     expect(caught).toBeInstanceOf(ArtisanApiError);
     const apiErr = caught as ArtisanApiError;
     expect(apiErr.status).toBe(403);
-    expect(apiErr.code).toBe("invalid_invite_code");
-    expect(apiErr.message).toBe(
-      "Неправильний код запрошення. Якщо у вас ще немає коду — подайте заявку на сторінці «Стати майстром».",
-    );
+    expect(apiErr.code).toBe("forbidden");
     expect("registrationToken" in apiErr).toBe(false);
   });
 
@@ -498,7 +476,6 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
         handle: "taken-handle",
         location: "Львів",
         summary: "",
-        inviteCode: "LIFE-BETA-2026",
         acceptedTerms: true,
         acceptedPrivacy: true,
       });
@@ -555,7 +532,6 @@ describe("artisan API client (/artisan/api/* BFF)", () => {
       handle: "new-handle",
       location: "Львів",
       summary: "",
-      inviteCode: "LIFE-BETA-2026",
       acceptedTerms: true,
       acceptedPrivacy: true,
     });
@@ -874,7 +850,7 @@ describe("artisan BFF route handlers", () => {
     });
   });
 
-  it("sets HttpOnly reg cookie on 403/409 without leaking regToken in JSON, and reuses it on retry", async () => {
+  it("sets HttpOnly reg cookie on 409 without leaking regToken in JSON, and reuses it on retry", async () => {
     const upstreamCalls: { url: string; auth: string | null }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -891,8 +867,8 @@ describe("artisan BFF route handlers", () => {
             string,
             unknown
           >;
-          if (parsedBody["invite_code"] === "BAD-CODE") {
-            return jsonResponse({ message: "Forbidden" }, 403);
+          if (!("handle" in parsedBody)) {
+            return jsonResponse({ message: "Handle already taken" }, 409);
           }
           return jsonResponse(
             {
@@ -925,7 +901,6 @@ describe("artisan BFF route handlers", () => {
           password: "StrongPassword123!",
           workshop_name: "Майстерня",
           display_name: "Олена",
-          invite_code: "BAD-CODE",
           accepted_terms: true,
           accepted_privacy_policy: true,
         }),
@@ -933,11 +908,11 @@ describe("artisan BFF route handlers", () => {
     );
 
     const firstRes = await registerRoute(firstReq);
-    expect(firstRes.status).toBe(403);
+    expect(firstRes.status).toBe(409);
     const firstBodyText = await firstRes.text();
     expect(firstBodyText).not.toContain("secret-reg-jwt-123");
     expect(JSON.parse(firstBodyText)).toMatchObject({
-      code: "invalid_invite_code",
+      code: "conflict",
     });
     const regCookie = firstRes.cookies.get(ARTISAN_REG_COOKIE);
     expect(regCookie?.value).toBe("secret-reg-jwt-123");
@@ -957,7 +932,7 @@ describe("artisan BFF route handlers", () => {
           password: "StrongPassword123!",
           workshop_name: "Майстерня",
           display_name: "Олена",
-          invite_code: "LIFE-BETA-2026",
+          handle: "olena-craft",
           accepted_terms: true,
           accepted_privacy_policy: true,
           use_pending_registration: true,

@@ -159,18 +159,6 @@ function setupMockArtisanBackend(
       const body = route.request().postDataJSON() as Record<string, unknown>;
       capturedRegisterPayloads.push(body);
 
-      if (body.invite_code === "INVALID-INVITE") {
-        await route.fulfill({
-          status: 403,
-          contentType: "application/json",
-          body: JSON.stringify({
-            code: "invalid_invite_code",
-            message: "Invalid invite code.",
-          }),
-        });
-        return;
-      }
-
       if (body.workshop_name === "Зайнята майстерня") {
         await route.fulfill({
           status: 409,
@@ -516,22 +504,18 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(page.locator(".chatbot-root")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
 
-    // 2. Registration validation errors (including invite code)
+    // 2. Registration validation errors
     await page
       .getByRole("button", { name: "Зареєструвати кабінет майстра" })
       .click();
-    await expect(page.locator("#artisan-register-invite-code")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
+    await expect(page.locator("#artisan-register-invite-code")).toHaveCount(0);
     await expect(page.getByLabel(/Електронна пошта/)).toHaveAttribute(
       "aria-invalid",
       "true",
     );
     await expect(page.getByText(/Потрібно надати згоду/)).toBeVisible();
 
-    // 3. Complete closed-beta registration via BFF
-    await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
+    // 3. Complete open registration via BFF (no invite code field)
     await page.getByLabel(/Електронна пошта/).fill("olena@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Показати пароль" }).click();
@@ -559,9 +543,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
       page.getByText("Додайте перший виріб або послугу"),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    expect(backend.getRegisterPayloads()[0]?.invite_code).toBe(
-      "LIFE-BETA-2026",
-    );
+    expect(backend.getRegisterPayloads()[0]).not.toHaveProperty("invite_code");
     expect(backend.getRegisterPayloads()[0]).not.toHaveProperty("location");
     expect(backend.getRegisterPayloads()[0]).not.toHaveProperty("summary");
 
@@ -1349,16 +1331,15 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect(secondVariantBorder.width).not.toBe("0px");
   });
 
-  test("shows invalid invite code (403) error and retries with use_pending_registration", async ({
+  test("registers a cabinet with no invite code (open registration)", async ({
     page,
   }) => {
     const backend = setupMockArtisanBackend(page);
     await backend.registerRoutes();
 
     await page.goto("/artisan/register?invite=%20INVALID-INVITE%20");
-    await expect(page.getByText("Код запрошення активовано ✓")).toBeVisible();
     await expect(page.locator("#artisan-register-invite-code")).toHaveCount(0);
-    await page.getByLabel(/Електронна пошта/).fill("invite@craft.ua");
+    await page.getByLabel(/Електронна пошта/).fill("open-reg@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
     await page
       .getByLabel(/Назва майстерні або бренду/)
@@ -1370,27 +1351,10 @@ test.describe("Real Artisan Cabinet E2E", () => {
       .getByRole("button", { name: "Зареєструвати кабінет майстра" })
       .click();
 
-    await expect(
-      page
-        .getByRole("form", { name: "Форма реєстрації кабінету майстра" })
-        .getByRole("alert"),
-    ).toContainText(
-      "Неправильний код запрошення. Якщо у вас ще немає коду — подайте заявку на сторінці «Стати майстром».",
-    );
-
-    const firstPayload = backend.getRegisterPayloads()[0];
-    expect(firstPayload?.use_pending_registration).toBeUndefined();
-    expect(firstPayload?.invite_code).toBe("INVALID-INVITE");
-
-    await page.locator("#artisan-register-invite-code").fill("LIFE-BETA-2026");
-    await page
-      .getByRole("button", { name: "Зареєструвати кабінет майстра" })
-      .click();
-
     await expect(page).toHaveURL("/artisan/cabinet");
-    const retryPayload = backend.getRegisterPayloads()[1];
-    expect(retryPayload?.use_pending_registration).toBe(true);
-    expect(retryPayload?.invite_code).toBe("LIFE-BETA-2026");
+    const payload = backend.getRegisterPayloads()[0];
+    expect(payload).not.toHaveProperty("invite_code");
+    expect(payload?.use_pending_registration).toBeUndefined();
   });
 
   test("recovers cleanly from a 409 handle collision using use_pending_registration", async ({
@@ -1399,11 +1363,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     const backend = setupMockArtisanBackend(page);
     await backend.registerRoutes();
 
-    await page.goto("/artisan/register?invite=LIFE-BETA-2026");
-    await page.getByRole("button", { name: "Змінити код" }).click();
-    await expect(page.locator("#artisan-register-invite-code")).toHaveValue(
-      "LIFE-BETA-2026",
-    );
+    await page.goto("/artisan/register");
     await page.getByLabel(/Електронна пошта/).fill("retry@craft.ua");
     await page.getByLabel(/^Пароль/).fill("StrongPassword123!");
     await page

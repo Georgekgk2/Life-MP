@@ -41,7 +41,6 @@ import {
 import { isShowcaseEnabled } from "../modules/resend-notification/config.js";
 import type { AuthenticatedReq } from "../types/service-types.js";
 import { sanitizeLogPayload } from "../utils/pii-masking.js";
-import { validateBetaInviteCode } from "./vendor/marketplace/register/route.js";
 
 /**
  * Token of the contained synthetic publishable key. Medusa core registers
@@ -213,32 +212,6 @@ function assertArtisanCabinetAccessMiddleware(
   next: Parameters<ReturnType<typeof authenticate>>[2],
 ) {
   assertArtisanCabinetAccess();
-  return next();
-}
-
-export function enforceVendorRegistrationInviteCode(
-  req: MedusaRequest,
-  res: MedusaResponse,
-  next: MedusaNextFunction,
-): void {
-  const body =
-    req.body && typeof req.body === "object"
-      ? (req.body as Record<string, unknown>)
-      : null;
-  const inviteCode =
-    body && typeof body["invite_code"] === "string"
-      ? body["invite_code"]
-      : undefined;
-
-  const check = validateBetaInviteCode(inviteCode);
-  if (!check.ok) {
-    res.status(check.status).json({
-      type: check.code,
-      message: check.message,
-    });
-    return;
-  }
-
   return next();
 }
 
@@ -821,7 +794,6 @@ export default defineMiddlewares({
       middlewares: [
         assertArtisanCabinetAccessMiddleware,
         vendorAuthRegistrationRateLimiter.middleware,
-        enforceVendorRegistrationInviteCode,
         enforceVendorRegistrationPasswordPolicy,
       ],
     },

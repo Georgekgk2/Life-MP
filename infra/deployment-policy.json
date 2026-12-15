@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-629a703",
+    "id": "DEMO-UPDATE-4927206",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "629a70349836df5f119a5aa709f1640c64fe4cef",
-    "release_run_id": 49575290621,
+    "source_commit": "49272067567352774c94d2a239d67ee82cefc0dd",
+    "release_run_id": 49602562126,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-629a703",
+    "host_backup_directory": "/var/backups/life-mp/demo-4927206",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:46f7d1e9318023560bb67829293112a86b9b13e35db4ac392e2cf86e173c5bd4",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:ddc23292d9ccd3c8e26c35fb16ce63901a6241c03bc7c57ea5b87b8a37aacb0f"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:730a40229d3f1e684849faf602fabc7f52aae85d2e13997d08538c01c4ad39c3",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:3993ce0a28002977d191b9659a991824ecad26ce118011dde1ae27e3a5af34ff"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "781a3daac8488ecb482aba5b9c1ca564e445d4f01d38458c2174cd362c5b66b8"
+      "sha256": "d105317408c5b3c19836cc1856cbba4994475ba0cc80bd8ffadda4b3cde6169d"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-629a703 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-629a703 adds the editorial redesign slice 1 storefront refresh (PR #281) with no schema migration between 794f182 and 629a703.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-4927206 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-4927206 adds UX audit fixes F1-F12 (PR #285) with no schema migration between 629a703 and 4927206.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

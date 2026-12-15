@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-629a703`. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 13.12.2026 о 20:37 за Києвом.** Поточну версію закритої бети описано нижче в розділі `DEMO-UPDATE-4927206`. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -903,4 +903,12 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-794f182`; схему БД не відновлювати.
 - **Стан:** PR #282 (`a7d4ec8`) об’єднано після дев’яти обов’язкових перевірок; promotion виконано 15.12.2026.
 - **Перевірка 15.12.2026 на life-mp.pp.ua.** `discovery`, `promote` і `verify` завершились з кодом 0; резервна копія `/var/backups/life-mp/demo-629a703` має `BACKUP_COMPLETE`, `PROMOTION_COMPLETE`, `NO_MIGRATION` і `sha256sum -c` OK; міграцій не було — у базі як і раніше 196. `/`, `/catalog`, `/account/login` → `200`; у браузері наживо заголовок `Playfair Display`, heart-overlay кнопки збереження 44×44 на картках, переповнення (`overflowX`) відсутнє; `0` помилок у логах commerce/storefront за 5 хв після промоції. Відкатним лишається застосунків `DEMO-UPDATE-794f182`.
+- **Обмеження:** env продакшн-пара не змінюється (env `LIQPAY_*` і `MEDUSA_PUBLISHABLE_KEY` не додаються); глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.
+### DEMO-UPDATE-4927206 — виправлення UX-аудиту F1–F12 у вітрині, промоція без міграцій
+
+- **Кандидат збірки:** main `49272067567352774c94d2a239d67ee82cefc0dd`; PR #285 (UX audit fixes F1–F12: навігація та пошук каталогу, бургер-меню шапки, панель чату, картки, галерея позиції, сторінки `/people`, реєстрація, alt-тексти); GitHub Release Container Images run 49602562126 (`push`, `main`, `success`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:730a40229d3f1e684849faf602fabc7f52aae85d2e13997d08538c01c4ad39c3`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:3993ce0a28002977d191b9659a991824ecad26ce118011dde1ae27e3a5af34ff`.
+- **Схема:** без міграцій. `EXPECTED_MIGRATIONS=()`: preflight вимагає нуль незастосованих міграцій в образі, пишеться `NO_MIGRATION`, `verify_schema` перевіряє кумулятивну схему включно із уже застосованою `Migration20261215120000` (196 у проді) і колонкою `listing_inquiry.customer_id`. Між `629a703` і `4927206` нових міграцій немає (файлів міграцій у діапазоні немає; продуктовий diff — лише storefront, 11 файлів PR #285; діапазон також містить #283 (housekeeping) і #284 (docs)).
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-629a703`; схему БД не відновлювати.
+- **Стан:** Merged; promotion pending. Цей розділ оновлюється лише після фактичних результатів `discovery`, `promote` і `verify`.
 - **Обмеження:** env продакшн-пара не змінюється (env `LIQPAY_*` і `MEDUSA_PUBLISHABLE_KEY` не додаються); глобальні deployment gates, runner (`scripts/promote-public-demo.mjs`) і credential-файли не змінюються.

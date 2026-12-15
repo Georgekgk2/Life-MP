@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-2bb913c",
+    "id": "DEMO-UPDATE-d71f3bf",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "2bb913c1d28e698f760086b1b2a1873458ad2d59",
-    "release_run_id": 49510971183,
+    "source_commit": "d71f3bf2223f9fc7fc164e8710d593a5822a1830",
+    "release_run_id": 49528025129,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-2bb913c",
+    "host_backup_directory": "/var/backups/life-mp/demo-d71f3bf",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:9721c1d720c513441c96641df11a4c5f790971516e358736c169ba9808f151e9",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:cb4bb9ace96063d5f24fa6460953ffe15c0926d20a11066405f04cfe6b90e725"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:887f85871cfe398f3a9ff8c8a2836a1e0ed5ba3902b94365524a88410509e70d",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:7dee477b65c12c9723109014c5981cd4a648c39926f120d96dba18fd33ce1418"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "f5c5b5cc745b0c38f3b4787422ed226300ac645a4ccd3b4dffa5b78a01129ca9"
+      "sha256": "c7cbf9b023e299e156b602ce1cc35dd8ace84b7339d93a77f193ee374ecc24d2"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-2bb913c runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-2bb913c adds the buyer cabinet link in the showcase header (PR #268) with no schema migration between 29bd99d and 2bb913c.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-d71f3bf runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-d71f3bf adds buyer cabinet Phase 2 (list all my inquiry threads, PR #272) with one additive migration Migration20261215120000 between 2bb913c and d71f3bf.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

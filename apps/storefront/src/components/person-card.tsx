@@ -18,7 +18,7 @@ export function PersonCard({ person }: PersonCardProps) {
         <CardImage
           src={person.imageSrc}
           fallbackSrc="/images/people/person-olena.webp"
-          alt=""
+          alt={person.name}
         />
       </Link>
       <div className="card__content">

@@ -106,19 +106,21 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesBodyRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
 
-  // Auto-scroll messages respecting user's prefers-reduced-motion preference
+  // Auto-scroll only the panel's message area (never the page behind it),
+  // respecting the user's prefers-reduced-motion preference.
   useEffect(() => {
-    if (isOpen) {
-      const prefersReduced =
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-      messagesEndRef.current?.scrollIntoView({
-        behavior: prefersReduced ? "auto" : "smooth",
-      });
-    }
+    const body = messagesBodyRef.current;
+    if (!isOpen || !body) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    body.scrollTo({
+      top: body.scrollHeight,
+      behavior: prefersReduced ? "auto" : "smooth",
+    });
   }, [messages, isOpen]);
 
   // Accessibility: Focus management & Escape key handling
@@ -341,6 +343,7 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
 
           {/* Messages body */}
           <div
+            ref={messagesBodyRef}
             className="chatbot-panel__body"
             aria-live="polite"
             aria-atomic="false"
@@ -456,22 +459,25 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
             </form>
           )}
 
-          {/* Quick FAQ Pills */}
-          <div className="chatbot-panel__pills">
-            <span className="chatbot-panel__pills-label">Часті питання:</span>
-            <div className="chatbot-panel__pills-list">
-              {FAQ_TOPICS.map((topic) => (
-                <button
-                  key={topic.id}
-                  type="button"
-                  onClick={() => handleSelectTopic(topic)}
-                  className="chatbot-pill-btn"
-                >
-                  {topic.question}
-                </button>
-              ))}
+          {/* Quick FAQ Pills — demo mode only; the AI mode already shows
+              its starter questions above the input (one suggestion set). */}
+          {!aiEnabled ? (
+            <div className="chatbot-panel__pills">
+              <span className="chatbot-panel__pills-label">Часті питання:</span>
+              <div className="chatbot-panel__pills-list">
+                {FAQ_TOPICS.map((topic) => (
+                  <button
+                    key={topic.id}
+                    type="button"
+                    onClick={() => handleSelectTopic(topic)}
+                    className="chatbot-pill-btn"
+                  >
+                    {topic.question}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : null}
 
           {/* Footer */}
           <footer className="chatbot-panel__footer">

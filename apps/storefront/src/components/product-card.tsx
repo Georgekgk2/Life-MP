@@ -48,7 +48,7 @@ export function ProductCard({ product }: ProductCardProps) {
           tabIndex={-1}
           aria-hidden="true"
         >
-          <CardImage src={product.imageSrc} alt="" />
+          <CardImage src={product.imageSrc} alt={product.name} />
         </Link>
         {badge}
         <SaveButton product={product} size="sm" className="card-save-overlay" />

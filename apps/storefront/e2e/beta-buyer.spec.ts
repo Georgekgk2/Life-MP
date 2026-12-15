@@ -150,19 +150,16 @@ test.describe("beta buyer catalog", () => {
     await expect(
       page.getByRole("link", { name: "Усі (1)", exact: true }),
     ).toBeVisible();
-    const category = page
-      .locator('nav[aria-label="Категорії"] a[href*="/catalog/"]')
-      .first();
+    const category = page.getByRole("link", {
+      name: "Тілесні практики та відновлення (1)",
+    });
     await expect(category).toBeVisible();
-    const categoryCount = Number(
-      (await category.innerText()).match(/\((\d+)\)/)?.[1],
-    );
-    expect(categoryCount).toBe(1);
+    const categoryCount = 1;
 
     await category.click();
     await expect(page).toHaveURL(/\/catalog\/tilesni-praktyky\?type=service/);
     await expect(page.locator(".showcase-result-count")).toContainText(
-      `Позицій у каталозі: ${categoryCount}`,
+      `Реальних позицій: ${categoryCount}`,
     );
     await expect(
       page.locator("main article:not([data-demo-product])"),
@@ -170,9 +167,10 @@ test.describe("beta buyer catalog", () => {
 
     await page.goto("/catalog?type=service&q=чашка");
     await expect(page.locator(".showcase-result-count")).toContainText(
-      "За цим запитом позицій не знайдено",
+      "Знайдено реальних позицій: 0",
     );
-    await expect(page.locator('nav[aria-label="Категорії"]')).toHaveCount(0);
+    // Category navigation stays visible in the no-result state (UX audit F2).
+    await expect(page.locator('nav[aria-label="Категорії"]')).toBeVisible();
   });
 
   test("brings the first real listing closer to the first mobile viewport", async ({

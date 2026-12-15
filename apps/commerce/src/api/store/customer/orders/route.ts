@@ -114,14 +114,16 @@ export function isPublicSyntheticListing(listing: MarketplaceRecord): boolean {
 }
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  assertMarketplaceCoreLocalMode();
-
+  // Capability gate first: synthetic data is never allowed in production, so
+  // prod answers the designed 503 instead of the local-mode assert (400).
   if (!isSyntheticDataAllowed()) {
     return res.status(503).json({
       type: "capability_unavailable",
       message: "Історія замовлень недоступна в цьому режимі.",
     });
   }
+
+  assertMarketplaceCoreLocalMode();
 
   const authContext = (req as unknown as AuthenticatedReq).auth_context;
   const customerId = resolveAuthenticatedActorId(authContext);
@@ -137,14 +139,15 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  assertMarketplaceCoreLocalMode();
-
+  // Capability gate first: see GET above (prod must answer the designed 503).
   if (!isSyntheticDataAllowed()) {
     return res.status(503).json({
       type: "capability_unavailable",
       message: "Створення замовлень недоступне в цьому режимі.",
     });
   }
+
+  assertMarketplaceCoreLocalMode();
 
   const authContext = (req as unknown as AuthenticatedReq).auth_context;
   const customerId = resolveAuthenticatedActorId(authContext);

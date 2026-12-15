@@ -11,14 +11,16 @@ import {
 import type { AuthenticatedReq } from "../../../../../types/service-types.js";
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  assertMarketplaceCoreLocalMode();
-
+  // Capability gate first: synthetic data is never allowed in production, so
+  // prod answers the designed 503 instead of the local-mode assert (400).
   if (!isSyntheticDataAllowed()) {
     return res.status(503).json({
       type: "capability_unavailable",
       message: "Деталі замовлення недоступні в цьому режимі.",
     });
   }
+
+  assertMarketplaceCoreLocalMode();
 
   const authContext = (req as unknown as AuthenticatedReq).auth_context;
   const customerId = resolveAuthenticatedActorId(authContext);

@@ -40,14 +40,16 @@ function asString(value: unknown): string {
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  assertMarketplaceCoreLocalMode();
-
+  // Capability gate first: synthetic reviews are never allowed in production,
+  // so prod answers the designed 503 instead of the local-mode assert (400).
   if (!isSyntheticReviewsAllowed()) {
     return res.status(503).json({
       type: "capability_unavailable",
       message: "Надсилання відгуків недоступне в цьому режимі.",
     });
   }
+
+  assertMarketplaceCoreLocalMode();
 
   const authContext = (req as unknown as AuthenticatedReq).auth_context;
   const customerId = resolveAuthenticatedActorId(authContext);

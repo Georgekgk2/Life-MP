@@ -16,7 +16,11 @@ import {
 
 export const CUSTOMER_SESSION_COOKIE = "life_customer_session";
 
-const CUSTOMER_COOKIE_PATH = "/account";
+// Path "/" (not "/account") so the session cookie also reaches the
+// creation BFF under /showcase/api (and /inquiry/api), which optionally
+// forwards the identity to Commerce when an inquiry is created. The cookie
+// stays httpOnly/lax with the same 10h lifetime; only its scope widens.
+const CUSTOMER_COOKIE_PATH = "/";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 10; // 10 hours
 // The token is echoed into an Authorization header, so control characters and
 // other surprises in a forged cookie must never reach the upstream request.
@@ -30,6 +34,7 @@ const CUSTOMER_ERRORS = {
   cross_site: { status: 403, message: "Cross-site request rejected." },
   not_found: { status: 404, message: "Resource not found." },
   conflict: { status: 409, message: "Resource conflict." },
+  inquiry_closed: { status: 409, message: "Inquiry is closed." },
   rate_limited: { status: 429, message: "Too many requests." },
   server: { status: 502, message: "Upstream request failed." },
   service_unavailable: {

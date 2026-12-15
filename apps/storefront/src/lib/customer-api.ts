@@ -1,8 +1,20 @@
+import { z } from "zod";
+
 import {
   customerAddressDtoSchema,
   customerDtoSchema,
   type CustomerDtoParsed,
 } from "@/schema/customer-account";
+import {
+  buyerInquiryThreadSchema,
+  inquiryMessageSchema,
+  inquiryStatusSchema,
+  type BuyerInquiryThread,
+  type InquiryMessage,
+  type InquiryStatus,
+} from "@/schema/inquiry-chat";
+
+export type { BuyerInquiryThread, InquiryStatus };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CUSTOMER_API_BASE = "/account/api";
@@ -52,6 +64,7 @@ export type CustomerApiErrorCode =
   | "validation"
   | "not_found"
   | "conflict"
+  | "inquiry_closed"
   | "rate_limited"
   | "invalid_token"
   | "cross_site"
@@ -79,6 +92,8 @@ const MESSAGES: Record<CustomerApiErrorCode, string> = {
   validation: "Перевірте дані та спробуйте ще раз.",
   not_found: "Запис не знайдено. Оновіть сторінку та спробуйте ще раз.",
   conflict: "Такий обліковий запис уже існує. Спробуйте увійти.",
+  inquiry_closed:
+    "Діалог архівовано — нові повідомлення недоступні. Відгук можна залишити на сторінці діалогу за посиланням із листа.",
   rate_limited: "Забагато спроб. Зачекайте кілька хвилин і спробуйте ще раз.",
   invalid_token:
     "Посилання для скидання пароля недійсне або застаріле. Запросіть нове посилання.",
@@ -337,4 +352,159 @@ export async function confirmCustomerPasswordReset(input: {
     input,
   );
   if (!res.ok) throw await mapResponseToError(res);
+}
+
+// --- Buyer cabinet inquiries (account-scoped thread list/detail/messages) --
+
+/** Message DTO mirrors the shared inquiry-chat message shape. */
+export type BuyerInquiryMessageDto = InquiryMessage;
+
+/** One row of the cabinet inquiry list as returned by Commerce. */
+export type CustomerInquirySummaryDto = {
+  id: string;
+  listing_id: string;
+  listing_title: string;
+  vendor_name: string;
+  status: InquiryStatus;
+  quote_label: string | null;
+  quote_price_uah: number | null;
+  last_message_at: string;
+  created_at: string;
+  completed_at: string | null;
+  latest_message_preview: string;
+  unread_count: number;
+};
+
+const customerInquirySummarySchema = z.object({
+  id: z.string(),
+  listing_id: z.string(),
+  listing_title: z.string().catch(""),
+  vendor_name: z.string().catch(""),
+  status: inquiryStatusSchema,
+  quote_label: z.string().nullable().catch(null),
+  quote_price_uah: z.number().nullable().catch(null),
+  last_message_at: z.string().catch(""),
+  created_at: z.string().catch(""),
+  completed_at: z.string().nullable().catch(null),
+  latest_message_preview: z.string().nullable().catch(""),
+  unread_count: z.number().int().min(0).catch(0),
+});
+
+function asRecord(data: unknown): Record<string, unknown> | null {
+  return data && typeof data === "object" && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Commerce's message serializer may omit `inquiry_id`; fill it from the
+ * parent thread (same tolerance as inquiry-api) before schema parsing.
+ */
+function withMessageInquiryId(message: unknown, inquiryId: string): unknown {
+  const record = asRecord(message);
+  if (!record) return message;
+  return typeof record["inquiry_id"] === "string" && record["inquiry_id"]
+    ? message
+    : { ...record, inquiry_id: inquiryId };
+}
+
+export async function fetchCustomerInquiries(input?: {
+  limit?: number;
+  cursor?: string | null;
+}): Promise<{
+  inquiries: CustomerInquirySummaryDto[];
+  next_cursor: string | null;
+}> {
+  const query = new URLSearchParams();
+  if (
+    input?.limit !== undefined &&
+    Number.isFinite(input.limit) &&
+    input.limit > 0
+  ) {
+    query.set("limit", String(Math.trunc(input.limit)));
+  }
+  if (input?.cursor) {
+    query.set("cursor", input.cursor);
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const res = await fetchWithTimeout(
+    `${CUSTOMER_API_BASE}/inquiries${suffix}`,
+    {
+      method: "GET",
+    },
+  );
+  if (!res.ok) throw await mapResponseToError(res);
+  const data = await safeJson<{ inquiries?: unknown; next_cursor?: unknown }>(
+    res,
+  );
+  if (!Array.isArray(data?.inquiries)) throw serverError();
+  return {
+    inquiries: data.inquiries.flatMap((item) => {
+      const parsed = customerInquirySummarySchema.safeParse(item);
+      if (!parsed.success) return [];
+      return [
+        {
+          ...parsed.data,
+          latest_message_preview: parsed.data.latest_message_preview ?? "",
+        },
+      ];
+    }),
+    next_cursor: typeof data.next_cursor === "string" ? data.next_cursor : null,
+  };
+}
+
+export async function fetchCustomerInquiry(
+  id: string,
+): Promise<{ thread: BuyerInquiryThread; messages: BuyerInquiryMessageDto[] }> {
+  const res = await fetchWithTimeout(
+    `${CUSTOMER_API_BASE}/inquiries/${encodeURIComponent(id)}`,
+    { method: "GET" },
+  );
+  if (!res.ok) throw await mapResponseToError(res);
+  const data = await safeJson<unknown>(res);
+  const record = asRecord(data);
+  if (!record) throw serverError();
+  const rawThread = asRecord(record["thread"]) ?? record;
+  const threadId =
+    typeof rawThread["id"] === "string" && rawThread["id"]
+      ? rawThread["id"]
+      : id;
+  const rawMessages = Array.isArray(record["messages"])
+    ? record["messages"]
+    : Array.isArray(rawThread["messages"])
+      ? rawThread["messages"]
+      : [];
+  const parsed = buyerInquiryThreadSchema.safeParse({
+    ...rawThread,
+    id: threadId,
+    messages: rawMessages.map((message) =>
+      withMessageInquiryId(message, threadId),
+    ),
+  });
+  if (!parsed.success) throw serverError();
+  return { thread: parsed.data, messages: parsed.data.messages };
+}
+
+export async function postCustomerInquiryMessage(
+  id: string,
+  body: string,
+): Promise<{ message: BuyerInquiryMessageDto; thread_status: string }> {
+  const res = await postJson(
+    `${CUSTOMER_API_BASE}/inquiries/${encodeURIComponent(id)}/messages`,
+    { body },
+  );
+  if (!res.ok) throw await mapResponseToError(res);
+  const data = await safeJson<unknown>(res);
+  const record = asRecord(data);
+  if (!record) throw serverError();
+  const message = inquiryMessageSchema.safeParse(
+    withMessageInquiryId(record["message"], id),
+  );
+  if (!message.success) throw serverError();
+  const rawStatus = record["thread_status"] ?? record["status"];
+  const status = inquiryStatusSchema.safeParse(rawStatus);
+  return {
+    message: message.data,
+    thread_status: status.success ? status.data : "in_progress",
+  };
 }

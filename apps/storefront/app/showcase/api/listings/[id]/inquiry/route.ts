@@ -12,6 +12,7 @@ import {
   safeParseJson,
   sanitizeUpstreamErrorResponse,
 } from "@/lib/artisan-bff";
+import { CUSTOMER_SESSION_COOKIE, isCustomerToken } from "@/lib/customer-bff";
 import { isShowcaseEnabled } from "@/showcase/server";
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -46,6 +47,11 @@ export async function POST(
 
   const backend = getCommerceBackendUrl();
   if (!backend) return backendUnavailableResponse();
+  // Optional identity forwarding: when the visitor is signed in as a
+  // customer, Commerce stamps the new inquiry with their customer_id.
+  // Absent/invalid tokens simply stay anonymous — never required, never
+  // echoed into the body or the response.
+  const customerToken = request.cookies.get(CUSTOMER_SESSION_COOKIE)?.value;
   const response = await fetchCommerce(
     `${backend}/public/showcase/listings/${id}/inquiries`,
     {
@@ -53,6 +59,9 @@ export async function POST(
       headers: {
         "Content-Type": "application/json",
         ...buildForwardedIpHeaders(request),
+        ...(isCustomerToken(customerToken)
+          ? { Authorization: `Bearer ${customerToken}` }
+          : {}),
       },
       body: JSON.stringify(body),
     },

@@ -13,6 +13,54 @@ export type CatalogReadResult =
       reason: "missing_configuration" | "upstream_error" | "invalid_response";
     }>;
 
+/**
+ * Synthetic fixture products additionally carry the real-listing fields the
+ * demo card/detail rendering reads. The shared `@life/types` snapshot type
+ * is intentionally not extended here; demo consumers narrow to this shape.
+ */
+function mapFixtureProducts() {
+  return fixtureProducts.map((p) => {
+    const person = fixturePeople.find((per) =>
+      (per.featuredProductSlugs as readonly string[]).includes(p.slug),
+    );
+    return {
+      id: p.id,
+      slug: p.slug,
+      categorySlug: p.categorySlug,
+      name: p.name,
+      description: p.description,
+      priceUah: p.priceUah,
+      imageSrc: p.imageSrc,
+      certificateImageSrc:
+        "certificateImageSrc" in p
+          ? (p.certificateImageSrc as string)
+          : undefined,
+      certificateTitle:
+        "certificateTitle" in p ? (p.certificateTitle as string) : undefined,
+      certifiedProductBadge:
+        "certifiedProductBadge" in p
+          ? (p.certifiedProductBadge as string)
+          : undefined,
+      listing_type: p.listing_type,
+      duration: "duration" in p ? p.duration : undefined,
+      service_formats: "service_formats" in p ? p.service_formats : undefined,
+      service_participation:
+        "service_participation" in p ? p.service_participation : undefined,
+      min_participants:
+        "min_participants" in p ? p.min_participants : undefined,
+      max_participants:
+        "max_participants" in p ? p.max_participants : undefined,
+      price_unit: "price_unit" in p ? p.price_unit : undefined,
+      provider: {
+        handle: person?.slug || "spilnota",
+        name: person?.name || "Майстерня спільноти",
+        region: person?.region || "Україна",
+      },
+      isSynthetic: true,
+    };
+  });
+}
+
 export async function getCatalogSnapshot(): Promise<CatalogReadResult> {
   const configuredSource = process.env["CATALOG_SOURCE"];
   const source = configuredSource || "fixtures";
@@ -59,36 +107,7 @@ export async function getCatalogSnapshot(): Promise<CatalogReadResult> {
       imageSrc: c.imageSrc,
     }));
 
-    const products = fixtureProducts.map((p) => {
-      const person = fixturePeople.find((per) =>
-        (per.featuredProductSlugs as readonly string[]).includes(p.slug),
-      );
-      return {
-        id: p.id,
-        slug: p.slug,
-        categorySlug: p.categorySlug,
-        name: p.name,
-        description: p.description,
-        priceUah: p.priceUah,
-        imageSrc: p.imageSrc,
-        certificateImageSrc:
-          "certificateImageSrc" in p
-            ? (p.certificateImageSrc as string)
-            : undefined,
-        certificateTitle:
-          "certificateTitle" in p ? (p.certificateTitle as string) : undefined,
-        certifiedProductBadge:
-          "certifiedProductBadge" in p
-            ? (p.certifiedProductBadge as string)
-            : undefined,
-        provider: {
-          handle: person?.slug || "spilnota",
-          name: person?.name || "Майстерня спільноти",
-          region: person?.region || "Україна",
-        },
-        isSynthetic: true,
-      };
-    });
+    const products = mapFixtureProducts();
 
     return {
       kind: "ready",
@@ -123,36 +142,7 @@ export async function getCatalogSnapshot(): Promise<CatalogReadResult> {
       imageSrc: c.imageSrc,
     }));
 
-    const products = fixtureProducts.map((p) => {
-      const person = fixturePeople.find((per) =>
-        (per.featuredProductSlugs as readonly string[]).includes(p.slug),
-      );
-      return {
-        id: p.id,
-        slug: p.slug,
-        categorySlug: p.categorySlug,
-        name: p.name,
-        description: p.description,
-        priceUah: p.priceUah,
-        imageSrc: p.imageSrc,
-        certificateImageSrc:
-          "certificateImageSrc" in p
-            ? (p.certificateImageSrc as string)
-            : undefined,
-        certificateTitle:
-          "certificateTitle" in p ? (p.certificateTitle as string) : undefined,
-        certifiedProductBadge:
-          "certifiedProductBadge" in p
-            ? (p.certifiedProductBadge as string)
-            : undefined,
-        provider: {
-          handle: person?.slug || "spilnota",
-          name: person?.name || "Майстерня спільноти",
-          region: person?.region || "Україна",
-        },
-        isSynthetic: true,
-      };
-    });
+    const products = mapFixtureProducts();
 
     return {
       kind: "ready",

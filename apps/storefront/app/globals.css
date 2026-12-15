@@ -93,17 +93,18 @@
 
 @layer base {
   :root {
-    --color-canvas: #faf7f2;
+    --color-canvas: #ffffff;
+    --color-surface-warm: #f7f1e8;
     --color-surface: #ffffff;
     --color-surface-muted: #f0e8dc;
     --color-surface-strong: #e3d3c0;
-    --color-ink: #202923;
+    --color-ink: #1f2925;
     --color-ink-subtle: #59645e;
     --color-ink-muted: #526b60;
     --color-primary: #244c3a;
     --color-primary-strong: #183b2d;
     --color-primary-quiet: #e4eee7;
-    --color-border: #ded5c8;
+    --color-border: #e7e2d9;
     --color-border-strong: #b9a996;
     --color-focus: #d78a22;
     --color-danger: #a53b35;
@@ -121,9 +122,12 @@
     --color-terracotta-500: var(--color-accent);
     --shadow-sm: 0 0.5rem 1rem var(--color-shadow-soft);
 
-    --font-sans: "Aptos", "Segoe UI", "Noto Sans", "Helvetica Neue", sans-serif;
+    --font-sans:
+      var(--font-inter), "Inter", "Segoe UI", "Noto Sans", "Helvetica Neue",
+      sans-serif;
     --font-display:
-      "Aptos Display", "Aptos", "Segoe UI", "Noto Sans", sans-serif;
+      var(--font-playfair), "Playfair Display", Georgia, "Times New Roman",
+      serif;
 
     --text-xs: 0.75rem;
     --text-sm: 0.875rem;
@@ -162,8 +166,8 @@
     --space-32: 8rem;
 
     --radius-sm: 0.25rem;
-    --radius-md: 0.75rem;
-    --radius-lg: 1rem;
+    --radius-md: 10px;
+    --radius-lg: 12px;
     --radius-xl: 1.5rem;
     --radius-pill: 999rem;
     --radius-full: 9999px;
@@ -185,7 +189,7 @@
     --content-gutter: 1.25rem;
     /* Full sticky header height, bottom border included. */
     --header-height: 4.25rem;
-    --card-media-ratio: 16 / 10;
+    --card-media-ratio: 4 / 5;
     --grid-card-min: 16rem;
     --grid-card-wide-min: 19rem;
   }
@@ -7600,6 +7604,400 @@
 
     .artisan-ai-widget__launcher,
     .artisan-ai-widget__chip {
+      transition: none;
+    }
+  }
+}
+
+/* ============================================================
+   Redesign Slice 1 — «Editorial craft» (concept A)
+   Token-first refresh layer. Component overrides live here so
+   earlier cascade layers stay untouched; remove rules top-down
+   as components are migrated. White canvas, clay accent in the
+   foreground, serif display type, dense first viewport.
+   ============================================================ */
+@layer components {
+  /* Type & accent foreground */
+  .page-intro__eyebrow,
+  .section-heading__eyebrow,
+  .card__eyebrow {
+    color: var(--color-accent-strong);
+  }
+
+  .section-heading h2,
+  .page-intro h1,
+  .showcase-catalog__intro h1 {
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+
+  /* Header: white/blur sticky, text nav with clay underline */
+  .site-header {
+    background: rgb(255 255 255 / 92%);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .site-navigation__link {
+    min-height: 2.75rem;
+    border-radius: 0;
+    transition:
+      color 150ms ease-out,
+      text-decoration-color 150ms ease-out;
+  }
+
+  .site-navigation__link:hover,
+  .site-navigation__link[aria-current="page"] {
+    background: transparent;
+    color: var(--color-accent-strong);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 0.125rem;
+    text-underline-offset: 0.35rem;
+  }
+
+  .site-header__action {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .site-header__icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .site-header__icon svg,
+  .save-button__icon svg,
+  .hero-trust__icon svg {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+
+  /* Buttons & chips: 10px radius (pill only for badges/counts) */
+  .button,
+  button.button,
+  a.button {
+    border-radius: var(--radius-md);
+  }
+
+  .button:hover {
+    transform: none;
+  }
+
+  .chip {
+    border-radius: var(--radius-md);
+  }
+
+  .chip:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent-strong);
+  }
+
+  .chip[aria-current="page"] {
+    border-color: var(--color-accent-strong);
+    background: var(--color-accent-strong);
+  }
+
+  /* Spacing: dense editorial rhythm */
+  .hero-section {
+    padding: clamp(1.5rem, 4vw, 3rem) 0 clamp(2rem, 5vw, 3.5rem);
+    background: var(--color-canvas);
+  }
+
+  .hero-section--showcase {
+    padding-block-start: clamp(1.25rem, 3vw, 2.5rem);
+  }
+
+  .hero-section__layout {
+    gap: clamp(1.5rem, 4vw, 3.5rem);
+  }
+
+  .hero-section__copy {
+    padding: 0;
+    gap: 1rem;
+  }
+
+  .hero-section h1 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .hero-section__media {
+    transform: none;
+    border-radius: var(--radius-lg);
+    box-shadow: none;
+  }
+
+  .hero-section__text-link {
+    min-height: 2.75rem;
+    font-weight: 700;
+  }
+
+  .hero-trust {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+    color: var(--color-ink-subtle);
+  }
+
+  .hero-trust li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .hero-trust__icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    margin-top: 0.125rem;
+    color: var(--color-accent-strong);
+  }
+
+  .page-section,
+  .page-section--spacious {
+    padding: clamp(2.5rem, 5vw, 4rem) 0;
+  }
+
+  .page-section--notice {
+    padding-block: 0 1rem;
+  }
+
+  /* Cards: 4/5 media, subtle hover, serif titles, clay price */
+  .card {
+    border-radius: var(--radius-lg);
+    box-shadow: 0 0.25rem 0.75rem var(--color-shadow-soft);
+    transition:
+      border-color 150ms ease-out,
+      box-shadow 150ms ease-out;
+  }
+
+  .card:hover {
+    transform: none;
+    border-color: var(--color-border-strong);
+    box-shadow: 0 0.5rem 1.25rem var(--color-shadow-soft);
+  }
+
+  .card-media-wrap {
+    position: relative;
+  }
+
+  .card-media-wrap .card__visual {
+    display: block;
+    width: 100%;
+  }
+
+  .card__image {
+    transition: transform 200ms ease-out;
+  }
+
+  .card:hover .card__image,
+  .card__visual-link:hover .card__image {
+    transform: scale(1.03);
+  }
+
+  .card-media-badge {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 2;
+    max-width: calc(100% - 4rem);
+    border-color: var(--color-border);
+    border-radius: var(--radius-pill);
+    background: rgb(255 255 255 / 95%);
+    box-shadow: 0 0.125rem 0.5rem var(--color-shadow-soft);
+  }
+
+  .badge--demo.card-media-badge {
+    background: rgb(255 255 255 / 95%);
+    color: var(--color-accent-strong);
+  }
+
+  .card-save-overlay {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 3;
+    background: rgb(255 255 255 / 96%);
+    box-shadow: 0 0.125rem 0.625rem rgb(31 41 37 / 18%);
+  }
+
+  .card__title {
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .card__description {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .card__price {
+    margin: 0;
+    color: var(--color-accent-strong);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: var(--leading-snug);
+  }
+
+  .card__price data {
+    color: inherit;
+    font-weight: inherit;
+  }
+
+  .card-maker-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    margin: 0;
+    font-size: 0.875rem;
+  }
+
+  .card-maker-row .text-link {
+    min-height: 2.75rem;
+  }
+
+  .card-maker-avatar {
+    display: inline-flex;
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    background: var(--color-primary-quiet);
+    color: var(--color-primary-strong);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .card-maker-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* Save button: sm is the 44px circular overlay used on cards */
+  .save-button--sm {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 1rem;
+  }
+
+  .save-button--sm:hover {
+    transform: none;
+  }
+
+  .save-button__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-primary-strong);
+  }
+
+  .save-button--active .save-button__icon {
+    color: var(--color-accent-strong);
+  }
+
+  .save-button--active {
+    border-color: var(--color-accent);
+    background: var(--color-surface-warm);
+    color: var(--color-accent-strong);
+  }
+
+  /* Demo sections: the one warm local surface */
+  .showcase-demo-section {
+    padding: 1.25rem;
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-warm);
+  }
+
+  .showcase-demo-section h2 {
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+
+  /* Grids: desktop 4 columns (existing), mobile dense 2 columns */
+  .product-card__actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  @media (max-width: 48rem) {
+    .showcase-grid,
+    .product-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+
+    .card__content {
+      padding: 0.75rem;
+      gap: 0.5rem;
+    }
+
+    .card__title {
+      font-size: 1rem;
+    }
+
+    .card__price {
+      font-size: 1rem;
+    }
+
+    .hero-section--showcase .hero-section__media {
+      display: none;
+    }
+
+    .hero-section--showcase {
+      padding-bottom: 1rem;
+    }
+
+    .hero-section__copy {
+      gap: 0.75rem;
+    }
+
+    .page-section--notice {
+      padding-bottom: 0.25rem;
+    }
+
+    .section-heading {
+      margin-bottom: 1rem;
+    }
+
+    .hero-trust {
+      gap: 0.35rem;
+      font-size: 0.8125rem;
+    }
+
+    .hero-section__actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .hero-section__actions .button {
+      width: auto;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card__image {
       transition: none;
     }
   }

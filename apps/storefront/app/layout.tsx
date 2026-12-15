@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Inter, Playfair_Display } from "next/font/google";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -18,6 +19,20 @@ import {
 } from "@/showcase/server";
 
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin", "cyrillic"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const playfairDisplay = Playfair_Display({
+  subsets: ["latin", "cyrillic"],
+  weight: ["500", "600", "700"],
+  variable: "--font-playfair",
+  display: "swap",
+});
 
 export const viewport: Viewport = {
   themeColor: "#1a3026",
@@ -76,7 +91,7 @@ export default async function RootLayout({
   const publicAi = isPublicAiAssistantEnabled();
 
   return (
-    <html lang="uk">
+    <html lang="uk" className={`${inter.variable} ${playfairDisplay.variable}`}>
       <body>
         <PwaRegister />
         <ProfileProvider>

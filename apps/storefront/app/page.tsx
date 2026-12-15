@@ -59,19 +59,85 @@ function HomeHero({ showcase = false }: { showcase?: boolean }) {
             <Link href="/catalog" className="button button--primary button--lg">
               {showcase ? "Переглянути каталог" : "Переглянути вироби"}
             </Link>
-            <Link
-              href="/people"
-              className={`button button--secondary ${showcase ? "button--sm" : "button--lg"}`}
-            >
-              {showcase ? "Знайти майстра" : "Познайомитися з майстрами"}
-            </Link>
-            <Link
-              href="/artisan/register"
-              className={`button button--secondary ${showcase ? "button--sm" : "button--lg"}`}
-            >
-              Зареєструвати кабінет майстра
-            </Link>
+            {showcase ? (
+              <Link
+                href="/people"
+                className="hero-section__text-link text-link"
+              >
+                Знайти майстра
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href="/people"
+                  className="button button--secondary button--lg"
+                >
+                  Познайомитися з майстрами
+                </Link>
+                <Link
+                  href="/artisan/register"
+                  className="button button--secondary button--lg"
+                >
+                  Зареєструвати кабінет майстра
+                </Link>
+              </>
+            )}
           </div>
+          {showcase ? (
+            <ul className="hero-trust">
+              <li>
+                <span className="hero-trust__icon" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+                Без онлайн-оплати в беті — домовляйтеся напряму
+              </li>
+              <li>
+                <span className="hero-trust__icon" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+                Майстри з України та своїми історіями
+              </li>
+              <li>
+                <span className="hero-trust__icon" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+                Звернення без реєстрації
+              </li>
+            </ul>
+          ) : null}
         </div>
         <div className="hero-section__media">
           <img

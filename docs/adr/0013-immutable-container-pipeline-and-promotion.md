@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-ecc3fc7)** |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-f287f50)** |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -197,6 +197,7 @@
 | **Scoped Demo Update (DEMO-UPDATE-4927206)**  | Виправлення UX-аудиту F1–F12 у вітрині (PR #285), run 49602562126; без міграцій | **Promoted and verified 15.12.2026**              |
 | **Scoped Demo Update (DEMO-UPDATE-9036736)** | Синтетичний publishable `api_key`: виправлення блокування реєстрації покупця Medusa publishable-key gate (PR #288), run 49628777674; одна адитивна міграція `Migration20261215130000` (seed рядка `apk_synthetic_catalog` без sales-channel зв'язків) | **Promoted and verified 15.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-ecc3fc7)** | Виправлення orders-gate 503 у customer middleware і `created_at` серіалізації повідомлень звернень (PR #291), run 49644282567; без міграцій | **Promoted and verified 15.12.2026** |
+| **Scoped Demo Update (DEMO-UPDATE-f287f50)** | Відкрита реєстрація майстрів: прибрано invite-code gate (PR #294), run 49671806967; без міграцій | **Merged; promotion pending** |
 | **Commercial Production Promotion**           | Розгортання P2-образів на комерційному сервері та комерційний запуск             | **STRICT NO-GO**                                   |
 
 ## Приймання

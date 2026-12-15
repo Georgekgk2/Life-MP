@@ -71,6 +71,7 @@ export function CustomerLoginForm() {
     try {
       await loginCustomer(parsed.data);
       router.push("/account");
+      router.refresh();
     } catch (error) {
       setSubmitError(
         error instanceof Error

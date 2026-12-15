@@ -512,6 +512,7 @@ export function CustomerProfileView() {
       // The session may already be gone; leaving the cabinet is still correct.
     } finally {
       router.push("/");
+      router.refresh();
     }
   }
 

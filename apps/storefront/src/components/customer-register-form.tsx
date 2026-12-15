@@ -133,6 +133,7 @@ export function CustomerRegisterForm() {
         ...(parsed.data.phone ? { phone: parsed.data.phone } : {}),
       });
       router.push("/account");
+      router.refresh();
     } catch (error) {
       setSubmitError(
         error instanceof Error

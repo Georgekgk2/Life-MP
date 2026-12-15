@@ -16,7 +16,12 @@ import {
   getSavedListingPrice,
 } from "@/lib/artisan-listing-display";
 import { formatHryvnia } from "@/formatters";
-import { artisanListingTypeLabels } from "@/schema/artisan-cabinet";
+import {
+  artisanListingTypeLabels,
+  type ArtisanServiceFormat,
+  type ArtisanServiceParticipation,
+  type ArtisanServicePriceUnit,
+} from "@/schema/artisan-cabinet";
 import type { RatingSummary } from "@/schema/inquiry-chat";
 import { vendorCategoryOptions } from "@/schema/vendor-product";
 import { people as fixturePeople } from "@/fixtures";
@@ -232,7 +237,7 @@ function ListingCard({
             <RatingPill summary={listing.rating_summary} />
           </p>
         ) : null}
-        <div className="card__meta">
+        <div className="card__meta product-card__meta">
           <strong>{formatListingPrice(listing) ?? "Ціна за запитом"}</strong>
           <Link
             className="text-link"
@@ -242,7 +247,7 @@ function ListingCard({
           </Link>
         </div>
         <SaveButton
-          size="sm"
+          size="md"
           showLabel
           priceOnRequest={savedPrice.priceOnRequest}
           priceLabel={savedPrice.priceLabel}
@@ -301,21 +306,64 @@ export const DEMO_NOTICE =
   "Демо-оголошення — приклади для перегляду структури вітрини. Це не реальні товари майстрів, замовлення та оплата недоступні. Приберемо їх перед комерційним запуском.";
 
 /**
+ * Demo products additionally carry listing-type/service fields threaded
+ * through the synthetic catalog mapping (see catalog/server.ts). The shared
+ * `@life/types` product type is not extended; demo rendering narrows here
+ * and reuses the same display helpers as real listings.
+ */
+export type DemoCatalogProduct = StorefrontCatalogProduct & {
+  listing_type?: "product" | "service" | undefined;
+  duration?: string | undefined;
+  service_formats?: readonly ArtisanServiceFormat[] | undefined;
+  service_participation?: readonly ArtisanServiceParticipation[] | undefined;
+  min_participants?: number | null | undefined;
+  max_participants?: number | null | undefined;
+  price_unit?: ArtisanServicePriceUnit | null | undefined;
+};
+
+function demoListingType(product: DemoCatalogProduct): "product" | "service" {
+  return product.listing_type ?? "product";
+}
+
+/** Metadata in the exact shape the real-listing display helpers expect. */
+function demoListingMeta(product: DemoCatalogProduct) {
+  return {
+    listing_type: demoListingType(product),
+    price_uah: product.priceUah,
+    price_variants: null,
+    service_format: null,
+    service_formats: [...(product.service_formats ?? [])],
+    service_participation: product.service_participation
+      ? [...product.service_participation]
+      : null,
+    min_participants: product.min_participants ?? null,
+    max_participants: product.max_participants ?? null,
+    price_unit: product.price_unit ?? null,
+    duration: product.duration ?? null,
+  };
+}
+
+/**
  * Fixture products come from the catalog snapshot and are always synthetic.
  * A missing or unavailable snapshot never breaks the real showcase.
  */
-export async function getDemoProducts(): Promise<StorefrontCatalogProduct[]> {
+export async function getDemoProducts(): Promise<DemoCatalogProduct[]> {
   const result = await getCatalogSnapshot().catch(() => null);
   if (!result || result.kind !== "ready") return [];
-  return result.snapshot.products.filter((product) => product.isSynthetic);
+  return result.snapshot.products.filter(
+    (product) => product.isSynthetic,
+  ) as DemoCatalogProduct[];
 }
 
-function demoProductHref({ categorySlug, slug }: StorefrontCatalogProduct) {
+function demoProductHref({ categorySlug, slug }: DemoCatalogProduct) {
   return `/catalog/${categorySlug}/${slug}` as const;
 }
 
-function DemoProductCard({ product }: { product: StorefrontCatalogProduct }) {
+function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
   const href = demoProductHref(product);
+  const meta = demoListingMeta(product);
+  const formats = formatListingServiceFormats(meta);
+  const participation = formatListingParticipation(meta);
 
   return (
     <article className="card product-card" data-demo-product>
@@ -328,7 +376,10 @@ function DemoProductCard({ product }: { product: StorefrontCatalogProduct }) {
         <CardImage src={product.imageSrc} alt="" />
       </Link>
       <div className="card__content">
-        <p className="card__eyebrow">Демо · приклад</p>
+        <p className="card__eyebrow">
+          {artisanListingTypeLabels[meta.listing_type]}
+          {formats ? ` · ${formats}` : ""}
+        </p>
         <h3 className="card__title">
           <Link className="card__title-link" href={href}>
             {product.name}
@@ -337,8 +388,16 @@ function DemoProductCard({ product }: { product: StorefrontCatalogProduct }) {
         <p className="card__description showcase-clamp">
           {product.description}
         </p>
-        <div className="card__meta">
-          <strong>{formatHryvnia(product.priceUah)}</strong>
+        {meta.listing_type === "service" &&
+        (product.duration || participation) ? (
+          <p className="card__description">
+            {[product.duration, participation].filter(Boolean).join(" · ")}
+          </p>
+        ) : null}
+        <div className="card__meta product-card__meta">
+          <strong>
+            {formatListingPrice(meta) ?? formatHryvnia(product.priceUah)}
+          </strong>
           <span>{product.provider.name}</span>
         </div>
         <p>
@@ -349,59 +408,95 @@ function DemoProductCard({ product }: { product: StorefrontCatalogProduct }) {
   );
 }
 
+/**
+ * Visible (expanded) demo examples. Demo sections are never collapsed:
+ * every demo card keeps its «Демо-оголошення» badge, and demo cards have
+ * no save/order affordances.
+ */
 function DemoProductsSection({
   products,
   title = "Демо-оголошення",
 }: {
-  products: StorefrontCatalogProduct[];
+  products: DemoCatalogProduct[];
   title?: string;
 }) {
   if (products.length === 0) return null;
 
   return (
-    <section aria-labelledby="demo-products-title" data-demo-products>
-      <h2 id="demo-products-title">{title}</h2>
-      <details className={`${styles["demoSection"]} showcase-stack`}>
-        <summary className={styles["demoSummary"]}>
-          <span className="section-heading__eyebrow">Демо</span>
-          <span className={styles["demoToggle"]}>
-            <span className={styles["demoClosed"]}>Показати приклади</span>
-            <span className={styles["demoOpen"]}>Сховати приклади</span>
-          </span>
-        </summary>
-        <p>{DEMO_NOTICE}</p>
-        <div className="content-grid showcase-grid">
-          {products.map((product) => (
-            <DemoProductCard
-              key={`${product.categorySlug}-${product.slug}`}
-              product={product}
-            />
-          ))}
-        </div>
-      </details>
+    <section
+      aria-labelledby="demo-products-title"
+      data-demo-products
+      className="showcase-stack"
+    >
+      <div>
+        <p className="section-heading__eyebrow">Демо</p>
+        <h2 id="demo-products-title">{title}</h2>
+      </div>
+      <p>{DEMO_NOTICE}</p>
+      <div className="content-grid showcase-grid">
+        {products.map((product) => (
+          <DemoProductCard
+            key={`${product.categorySlug}-${product.slug}`}
+            product={product}
+          />
+        ))}
+      </div>
     </section>
   );
 }
 
+/**
+ * Deterministic home highlights: round-robin over the canonical categories,
+ * alternating product then service demos, capped at `limit`.
+ */
+function pickHomeDemoProducts(
+  products: DemoCatalogProduct[],
+  limit = 12,
+): DemoCatalogProduct[] {
+  const picked: DemoCatalogProduct[] = [];
+  const used = new Set<string>();
+  let progressed = true;
+  while (picked.length < limit && progressed) {
+    progressed = false;
+    for (const { value: categorySlug } of vendorCategoryOptions) {
+      for (const type of ["product", "service"] as const) {
+        if (picked.length >= limit) break;
+        const next = products.find(
+          (product) =>
+            product.categorySlug === categorySlug &&
+            demoListingType(product) === type &&
+            !used.has(product.slug),
+        );
+        if (next) {
+          used.add(next.slug);
+          picked.push(next);
+          progressed = true;
+        }
+      }
+      if (picked.length >= limit) break;
+    }
+  }
+  return picked;
+}
+
 function DemoPeopleSection({ people }: { people: readonly Person[] }) {
+  if (people.length === 0) return null;
   return (
-    <section aria-labelledby="demo-people-title" data-demo-people>
-      <h2 id="demo-people-title">Демо-майстри</h2>
-      <details className={`${styles["demoSection"]} showcase-stack`}>
-        <summary className={styles["demoSummary"]}>
-          <span className="section-heading__eyebrow">Демо</span>
-          <span className={styles["demoToggle"]}>
-            <span className={styles["demoClosed"]}>Показати приклади</span>
-            <span className={styles["demoOpen"]}>Сховати приклади</span>
-          </span>
-        </summary>
-        <p>{DEMO_NOTICE}</p>
-        <div className="content-grid showcase-grid">
-          {people.map((person) => (
-            <PersonCard key={person.slug} person={person} />
-          ))}
-        </div>
-      </details>
+    <section
+      aria-labelledby="demo-people-title"
+      data-demo-people
+      className="showcase-stack"
+    >
+      <div>
+        <p className="section-heading__eyebrow">Демо</p>
+        <h2 id="demo-people-title">Демо-майстри</h2>
+      </div>
+      <p>{DEMO_NOTICE}</p>
+      <div className="content-grid showcase-grid">
+        {people.map((person) => (
+          <PersonCard key={person.slug} person={person} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -492,7 +587,10 @@ function BetaNotice({ compact = false }: { compact?: boolean }) {
 }
 
 export async function ShowcaseHome() {
-  const listings = await getShowcaseListings();
+  const [listings, demoProducts] = await Promise.all([
+    getShowcaseListings(),
+    getDemoProducts(),
+  ]);
 
   return (
     <>
@@ -538,6 +636,16 @@ export async function ShowcaseHome() {
           </div>
         </section>
       ) : null}
+      {demoProducts.length > 0 ? (
+        <section className="page-section" aria-label="Приклади оголошень">
+          <div className="page-shell">
+            <DemoProductsSection
+              products={pickHomeDemoProducts(demoProducts)}
+              title="Приклади оголошень"
+            />
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }
@@ -577,6 +685,14 @@ export async function ShowcaseCatalog({
       ).length,
     }))
     .filter(({ count }) => count > 0);
+  // Demo examples follow the same category/type scope as real listings.
+  // They stay hidden while a search query is present, so search results
+  // remain real-only (previous behaviour, kept deliberately).
+  const visibleDemoProducts = demoProducts.filter((product) => {
+    if (category && product.categorySlug !== category) return false;
+    if (type && demoListingType(product) !== type) return false;
+    return true;
+  });
 
   return (
     <section className="page-section page-section--spacious showcase-catalog">
@@ -696,8 +812,11 @@ export async function ShowcaseCatalog({
         ) : (
           <Unavailable />
         )}
-        {!normalizedQuery && !category ? (
-          <DemoProductsSection products={demoProducts} />
+        {!normalizedQuery ? (
+          <DemoProductsSection
+            products={visibleDemoProducts}
+            title={category ? "Приклади у цій категорії" : "Демо-оголошення"}
+          />
         ) : null}
       </div>
     </section>
@@ -950,6 +1069,17 @@ export async function ShowcaseDemoListingView({
   );
   if (!product) notFound();
 
+  const meta = demoListingMeta(product);
+  const serviceDetails: Array<[string, string]> = [
+    ["Тип", artisanListingTypeLabels[meta.listing_type]],
+    ["Формат", formatListingServiceFormats(meta)],
+    [
+      "Тривалість",
+      meta.listing_type === "service" ? (product.duration ?? "") : "",
+    ],
+    ["Участь", formatListingParticipation(meta)],
+  ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+
   return (
     <article className="page-section page-section--spacious">
       <div className="page-shell">
@@ -976,7 +1106,19 @@ export async function ShowcaseDemoListingView({
               <h1>{product.name}</h1>
               <p>{product.provider.name}</p>
             </div>
-            <p className="showcase-price">{formatHryvnia(product.priceUah)}</p>
+            <p className="showcase-price">
+              {formatListingPrice(meta) ?? formatHryvnia(product.priceUah)}
+            </p>
+            {serviceDetails.length > 0 ? (
+              <dl className="data-list">
+                {serviceDetails.map(([term, value]) => (
+                  <div className="data-list__item" key={term}>
+                    <dt className="data-list__label">{term}</dt>
+                    <dd className="data-list__value">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
             <p className="showcase-text">{product.description}</p>
             <p>
               <span className="badge badge--demo">Демо-оголошення</span>

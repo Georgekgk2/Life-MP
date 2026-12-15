@@ -189,14 +189,13 @@ test.describe("beta buyer catalog", () => {
     expect(box!.y).toBeLessThan(700);
   });
 
-  test("keeps demo section titles in heading navigation when collapsed", async ({
-    page,
-  }) => {
+  test("shows demo people expanded in heading navigation", async ({ page }) => {
     await page.goto("/people");
     const demoHeading = page.getByRole("heading", { name: "Демо-майстри" });
     await expect(demoHeading).toBeVisible();
+    await expect(page.locator("[data-demo-people] details")).toHaveCount(0);
     await expect(
-      page.locator("[data-demo-people] details"),
-    ).not.toHaveAttribute("open");
+      page.locator("[data-demo-people] .person-card").first(),
+    ).toBeVisible();
   });
 });

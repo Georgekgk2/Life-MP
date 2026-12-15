@@ -57,30 +57,38 @@ test.describe("public showcase", () => {
 
     const demo = page.locator("[data-demo-products]");
     await expect(demo).toBeVisible();
-    await expect(demo).not.toHaveAttribute("open");
+    // Demo examples are expanded by default — no <details> to open.
+    await expect(demo.locator("details")).toHaveCount(0);
     await expect(
       demo.getByRole("heading", { name: "Демо-оголошення" }),
     ).toBeVisible();
-    await expect(demo.locator("[data-demo-product]").first()).toBeHidden();
-    await demo.locator("summary").click();
-    await expect(
-      demo.getByRole("heading", { name: "Демо-оголошення" }),
-    ).toBeVisible();
-    await expect(demo.getByText("Сховати приклади")).toBeVisible();
+    await expect(demo.locator("[data-demo-product]").first()).toBeVisible();
     await expect(
       demo.getByText(/приклади для перегляду структури вітрини/),
     ).toBeVisible();
     await expect(demo.getByText("Футболка «Світло»")).toBeVisible();
+    // Every demo card is badged and offers no save/order affordance.
+    await expect(demo.locator("[data-demo-product] button")).toHaveCount(0);
+    await expect(demo.getByText("Демо-оголошення").first()).toBeVisible();
 
     await page.getByRole("link", { name: "Кераміка та посуд (1)" }).click();
     await expect(page).toHaveURL(/keramika-i-posud$/);
     await expect(
       page.locator("main article:not([data-demo-product])"),
     ).toHaveCount(1);
-    await expect(page.locator("main article[data-demo-product]")).toHaveCount(
-      0,
-    );
-    await expect(page.getByText("Демо-оголошення")).toHaveCount(0);
+    // Category page shows this category's demo examples, expanded.
+    const categoryDemo = page.locator("[data-demo-products]");
+    await expect(
+      categoryDemo.getByRole("heading", {
+        name: "Приклади у цій категорії",
+      }),
+    ).toBeVisible();
+    await expect(categoryDemo.locator("[data-demo-product]")).toHaveCount(4);
+    await expect(
+      categoryDemo.locator("[data-demo-product] button"),
+    ).toHaveCount(0);
+    await expect(categoryDemo.getByText("Ваза «Глина»")).toBeVisible();
+    await expect(categoryDemo.getByText("Футболка «Світло»")).toHaveCount(0);
 
     const overflow = await page.evaluate(
       () =>
@@ -116,15 +124,28 @@ test.describe("public showcase", () => {
     await expect(
       page.locator("main article:not([data-demo-product])"),
     ).toHaveCount(1);
+
+    // Demo examples respect the active type filter (?type=service):
+    // only service demos render, badged as «Послуга», with no save buttons.
+    const demo = page.locator("[data-demo-products]");
+    await expect(demo).toBeVisible();
+    await expect(demo.locator("[data-demo-product]")).toHaveCount(24);
+    await expect(demo.getByText("Послуга").first()).toBeVisible();
+    await expect(demo.getByText("Футболка «Світло»")).toHaveCount(0);
+    await expect(demo.locator("[data-demo-product] button")).toHaveCount(0);
   });
 
   test("saves real approved listings in the local saved list", async ({
     page,
   }) => {
     await page.goto("/catalog");
-    await page
-      .getByRole("button", { name: "Зберегти позицію: Глиняна чашка" })
-      .click();
+    const saveButton = page.getByRole("button", {
+      name: "Зберегти позицію: Глиняна чашка",
+    });
+    // Card save button uses the md size so the «Зберегти» label fits.
+    await expect(saveButton).toHaveClass(/save-button--md/);
+    await expect(saveButton).toContainText("Зберегти");
+    await saveButton.click();
     await page.getByRole("link", { name: "Збережене: 1" }).click();
     await expect(
       page.getByRole("heading", { name: "Глиняна чашка" }),
@@ -133,31 +154,43 @@ test.describe("public showcase", () => {
     await expect(page.getByText("350 ₴")).toBeVisible();
   });
 
-  test("home keeps synthetic examples separate from real listings", async ({
+  test("home shows a labeled demo examples section below real listings", async ({
     page,
   }) => {
     await page.goto("/");
     await expect(page.getByText("Демонстраційний режим")).toHaveCount(0);
     await expect(
-      page.locator("[data-demo-products], [data-demo-people]"),
-    ).toHaveCount(0);
-    await expect(
       page.getByRole("heading", { name: "Нове від майстрів" }),
     ).toBeVisible();
+    const demo = page.locator("[data-demo-products]");
+    await expect(
+      demo.getByRole("heading", { name: "Приклади оголошень" }),
+    ).toBeVisible();
+    await expect(demo.locator("details")).toHaveCount(0);
+    await expect(demo.locator("[data-demo-product]")).toHaveCount(12);
+    await expect(demo.locator("[data-demo-product]").first()).toBeVisible();
+    await expect(
+      demo.getByText(/приклади для перегляду структури вітрини/),
+    ).toBeVisible();
+    await expect(demo.locator("[data-demo-product] button")).toHaveCount(0);
+    await expect(page.locator("[data-demo-people]")).toHaveCount(0);
   });
 
-  test("demo people are collapsed until requested", async ({ page }) => {
+  test("demo people are expanded and visible below real masters", async ({
+    page,
+  }) => {
     await page.goto("/people");
     const demo = page.locator("[data-demo-people]");
     await expect(demo).toBeVisible();
-    await expect(demo).not.toHaveAttribute("open");
+    await expect(demo.locator("details")).toHaveCount(0);
     await expect(
       demo.getByRole("heading", { name: "Демо-майстри" }),
     ).toBeVisible();
-    await expect(demo.locator(".person-card").first()).toBeHidden();
-    await demo.locator("summary").click();
-    await expect(demo.locator(".person-card")).not.toHaveCount(0);
-    await expect(demo.getByText("Сховати приклади")).toBeVisible();
+    await expect(demo.locator(".person-card")).toHaveCount(10);
+    await expect(demo.locator(".person-card").first()).toBeVisible();
+    await expect(
+      demo.getByText(/приклади для перегляду структури вітрини/),
+    ).toBeVisible();
   });
 
   test("showcase branding matches in navigation, footer, and artisan page", async ({
@@ -655,6 +688,31 @@ test.describe("public showcase", () => {
       page.getByRole("button", { name: "Надіслати запит" }),
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
+  });
+
+  test("demo service listing is labeled with type, format, and duration", async ({
+    page,
+  }) => {
+    await page.goto("/catalog/keramika-i-posud/goncharstvo-chashka");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Гончарство для початківців: перша чашка",
+      }),
+    ).toBeVisible();
+    await expect(page.getByText("Послуга", { exact: true })).toBeVisible();
+    await expect(page.getByText("Офлайн у майстерні")).toBeVisible();
+    await expect(page.getByText("2 години")).toBeVisible();
+    await expect(
+      page.getByText("Демо · приклад", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Надіслати запит" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
+    await expect(
+      page.locator("button.save-button--md", { hasText: "Зберегти" }),
+    ).toHaveCount(0);
   });
 
   test("demo people fall back to informational profiles", async ({ page }) => {

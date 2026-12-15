@@ -261,7 +261,11 @@ export function liqpayModifiedDateIso(
   return new Date(ms).toISOString();
 }
 
-/** PII fields stripped from the persisted raw payload (ADR 0015). */
+/**
+ * PII fields stripped from the persisted payload (ADR 0015). Applied to
+ * the PARSED (post-Zod-strip) callback object, so unknown fields never
+ * reach storage either — only typed, non-PII fields are persisted.
+ */
 export function redactLiqpayPii(
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -270,7 +274,8 @@ export function redactLiqpayPii(
     if (
       key.startsWith("sender_") ||
       key === "card_token" ||
-      key === "customer"
+      key === "customer" ||
+      key === "ip"
     ) {
       continue;
     }
@@ -1048,8 +1053,11 @@ export class LiqpaySandboxPaymentAdapter {
         .update(dataB64, "utf8")
         .digest("hex");
 
+      // Persist the redacted PARSED payload (post-Zod-strip), not the
+      // unvalidated JSON: unknown callback fields never reach storage.
+      // payloadHash above stays over the raw dataB64, unchanged.
       const redactedRawPayload = JSON.stringify(
-        redactLiqpayPii(unvalidatedJson as Record<string, unknown>),
+        redactLiqpayPii(payload as unknown as Record<string, unknown>),
       );
 
       const eventRecord: LedgerEventRecord = {

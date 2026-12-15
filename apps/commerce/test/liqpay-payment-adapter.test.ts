@@ -1437,6 +1437,32 @@ describe("Review regressions B3/B4/M1/M4 + nits (adapter)", () => {
     expect(events[0].rawPayload).not.toContain('"customer"');
   });
 
+  it("persisted payload contains no ip, sender_phone, or unknown fields (M1 residual)", async () => {
+    const { ledger, adapter } = makeAdapter();
+    await adapter.createPayment({
+      orderId: "lp_pii_stored",
+      amountKopecks: 68000,
+      description: "stored payload redaction",
+    });
+    const cb = signedCallback("lp_pii_stored", {
+      ip: "203.0.113.99",
+      sender_phone: "+380679998877",
+      unknown_future_field: "must-never-persist",
+    });
+    expect((await adapter.processCallback(cb)).valid).toBe(true);
+    const events = ledger.getEvents();
+    expect(events.length).toBe(1);
+    const stored = events[0].rawPayload;
+    expect(stored).not.toContain("203.0.113.99");
+    expect(stored).not.toContain("+380679998877");
+    expect(stored).not.toContain("must-never-persist");
+    expect(stored).not.toContain('"ip"');
+    expect(stored).not.toContain('"sender_phone"');
+    expect(stored).not.toContain("unknown_future_field");
+    // Sanity: typed non-PII fields DO persist.
+    expect(stored).toContain('"order_id":"lp_pii_stored"');
+  });
+
   it("oversized HTTP response body is an error, single attempt on refund (nit)", async () => {
     const originalFetch = global.fetch;
     let calls = 0;

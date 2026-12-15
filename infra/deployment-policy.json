@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-6570626",
+    "id": "DEMO-UPDATE-794f182",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "6570626e6a2b4d99589a06b5cca55ac264f87503",
-    "release_run_id": 49544897130,
+    "source_commit": "794f182175d152153649c1845f1f29bbd952f8e9",
+    "release_run_id": 49554444890,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-6570626",
+    "host_backup_directory": "/var/backups/life-mp/demo-794f182",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:6e1878d90e426ec1d03807b36f7813cb13c050287fbc7aecf99a53b93846675b",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:6dcfd21e3bf971fea2011608e708b33dff89b82cf27c56a303cd5fc3be25bba2"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:056308e74bb825e92080b12518a44587b2bf1c63f02f01bbe832976b2e56367a",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:6fd42d9c4b9febc9ea85079e5b702fb4c3e13787d716ca6c8ffea25d311370d3"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "65b243d36a01af2ad5be0847967ac969cc69f7f0b5eab8d94516c574ee81a396"
+      "sha256": "eac16895363e375b871a00367d98ddf3bd0b0d57e1fe44da7cf13d836a3a64d2"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-6570626 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-6570626 adds buyer cabinet polish nits (PR #275) and the DR drill record docs (PR #276) with no schema migration between d71f3bf and 6570626.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-794f182 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-794f182 adds visible demo coverage for all categories and listing-card artifact fixes (PR #278) with no schema migration between 6570626 and 794f182.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

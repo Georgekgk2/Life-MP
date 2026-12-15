@@ -103,23 +103,23 @@ export function setCustomerSessionCookie(
 }
 
 export function clearCustomerSessionCookie(res: NextResponse): void {
-  const clearing = {
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: process.env["NODE_ENV"] === "production",
-    maxAge: 0,
-  };
+  const secure = process.env["NODE_ENV"] === "production" ? "; Secure" : "";
   res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
-    ...clearing,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env["NODE_ENV"] === "production",
     path: CUSTOMER_COOKIE_PATH,
+    maxAge: 0,
   });
   // Legacy Phase-1 cookies were scoped to Path=/account; browsers key
   // cookies by (name, path), so clearing only the new Path=/ entry would
   // leave a pre-upgrade session alive after logout until its 10h expiry.
-  res.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
-    ...clearing,
-    path: "/account",
-  });
+  // Appended raw: a second cookies.set with the same name collapses into
+  // the first entry in this Next version and would drop this header.
+  res.headers.append(
+    "Set-Cookie",
+    `${CUSTOMER_SESSION_COOKIE}=; Path=/account; Max-Age=0; HttpOnly; SameSite=lax${secure}`,
+  );
 }
 
 export function isCustomerToken(value: unknown): value is string {

@@ -332,14 +332,31 @@ describe("Migration contract (catalog-provider-core)", () => {
       );
 
       expect(customerInquiryIndexColumns.rows).toHaveLength(1);
-      expect(customerInquiryIndexColumns.rows[0]?.columns).toEqual([
+      // The pg driver may hand array_agg results back as text literals
+      // ("{a,b}") instead of JS arrays depending on the expression type.
+      const asStringArray = (value: unknown): string[] => {
+        if (Array.isArray(value)) return value.map(String);
+        if (
+          typeof value === "string" &&
+          value.startsWith("{") &&
+          value.endsWith("}")
+        ) {
+          const inner = value.slice(1, -1).trim();
+          return inner.length ? inner.split(",") : [];
+        }
+        return [];
+      };
+      const indexRow = customerInquiryIndexColumns.rows[0] as
+        { columns: unknown; descending: unknown } | undefined;
+      expect(asStringArray(indexRow?.columns)).toEqual([
         "customer_id",
         "last_message_at",
       ]);
-      expect(customerInquiryIndexColumns.rows[0]?.descending).toEqual([
-        false,
-        true,
-      ]);
+      expect(
+        asStringArray(indexRow?.descending).map(
+          (flag) => flag === "true" || flag === "t",
+        ),
+      ).toEqual([false, true]);
     } finally {
       await client.end();
     }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticate } from "@medusajs/medusa";
 import middlewares, {
   isCustomerInquiriesRoute,
+  syntheticCustomerRoute,
 } from "../src/api/middlewares.js";
 import { POST as postInquiry } from "../src/api/public/showcase/listings/[listing_id]/inquiries/route.js";
 import { GET as listCustomerInquiriesRoute } from "../src/api/store/customer/inquiries/route.js";
@@ -885,7 +886,7 @@ describe("customer inquiries middleware in production", () => {
     ).routes.find((route) => route.matcher === matcher);
   }
 
-  it("production + closed-beta: /store/customer/* local gate skips inquiries but still blocks synthetic orders", () => {
+  it("production + closed-beta: /store/customer/* local gate skips inquiries and answers the designed 503 for synthetic orders", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ARTISAN_CABINET_MODE", "closed-beta");
     vi.stubEnv("INQUIRY_CHAT_ENABLED", "true");
@@ -904,16 +905,24 @@ describe("customer inquiries middleware in production", () => {
     );
     expect(next).toHaveBeenCalledTimes(1);
 
+    const res = fakeRes();
+    const ordersNext = vi.fn();
     expect(() =>
       localGate(
         {
           method: "GET",
           originalUrl: "/store/customer/orders",
         } as never,
-        fakeRes() as never,
-        vi.fn() as never,
+        res as never,
+        ordersNext as never,
       ),
-    ).toThrow();
+    ).not.toThrow();
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({
+      type: "capability_unavailable",
+      message: "Історія замовлень недоступна в цьому режимі.",
+    });
+    expect(ordersNext).not.toHaveBeenCalled();
   });
 
   it("production: inquiries flag off 404s at the /store/customer/* gate too", () => {
@@ -933,5 +942,136 @@ describe("customer inquiries middleware in production", () => {
     );
     expect(res.status).toHaveBeenCalledWith(404);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("syntheticCustomerRoute", () => {
+  it.each([
+    ["GET", "/store/customer/orders", "orders_list"],
+    ["GET", "/store/customer/orders/", "orders_list"],
+    ["GET", "/store/customer/orders?limit=5", "orders_list"],
+    ["POST", "/store/customer/orders", "orders_create"],
+    ["GET", "/store/customer/orders/SYN-1", "order_detail"],
+    ["POST", "/store/customer/order-lines/line_1/review", "order_line_review"],
+    ["DELETE", "/store/customer/orders", null],
+    ["PUT", "/store/customer/orders/SYN-1", null],
+    ["POST", "/store/customer/orders/SYN-1", null],
+    ["GET", "/store/customer/order-lines/line_1/review", null],
+    ["POST", "/store/customer/order-lines/line_1", null],
+    ["GET", "/store/customer/orders/SYN-1/extra", null],
+    ["GET", "/store/customer/inquiries", null],
+    ["GET", "/store/customer/ordersXYZ", null],
+    ["GET", "/store/customer/orders/%2e%2e/x", null],
+  ])("%s %s -> %s", (method, path, expected) => {
+    expect(syntheticCustomerRoute({ method, originalUrl: path })).toBe(
+      expected,
+    );
+  });
+});
+
+describe("synthetic orders middleware gate in production", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function routeFor(matcher: string) {
+    return (
+      middlewares as unknown as {
+        routes: {
+          matcher: string;
+          methods?: string[];
+          middlewares: ((...args: never[]) => unknown)[];
+        }[];
+      }
+    ).routes.find((route) => route.matcher === matcher);
+  }
+
+  function localGate() {
+    const route = routeFor("/store/customer/*");
+    expect(route).toBeDefined();
+    return route?.middlewares[1] as (...args: never[]) => unknown;
+  }
+
+  it.each([
+    [
+      "GET",
+      "/store/customer/orders",
+      "Історія замовлень недоступна в цьому режимі.",
+    ],
+    [
+      "POST",
+      "/store/customer/orders",
+      "Створення замовлень недоступне в цьому режимі.",
+    ],
+    [
+      "GET",
+      "/store/customer/orders/SYN-1",
+      "Деталі замовлення недоступні в цьому режимі.",
+    ],
+    [
+      "POST",
+      "/store/customer/order-lines/line_1/review",
+      "Надсилання відгуків недоступне в цьому режимі.",
+    ],
+  ])(
+    "production (flags on): %s %s answers 503 capability_unavailable before the local-mode assert",
+    (method, path, message) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("ALLOW_SYNTHETIC_ORDERS", "true");
+      vi.stubEnv("ALLOW_SYNTHETIC_REVIEWS", "true");
+      const res = fakeRes();
+      const next = vi.fn();
+      expect(() =>
+        localGate()(
+          { method, originalUrl: path } as never,
+          res as never,
+          next as never,
+        ),
+      ).not.toThrow();
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith({
+        type: "capability_unavailable",
+        message,
+      });
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
+
+  it("production: non-synthetic /store/customer/* routes still hit the local-mode assert", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ALLOW_SYNTHETIC_ORDERS", "true");
+    vi.stubEnv("ALLOW_SYNTHETIC_REVIEWS", "true");
+    expect(() =>
+      localGate()(
+        {
+          method: "GET",
+          originalUrl: "/store/customer/ordersXYZ",
+        } as never,
+        fakeRes() as never,
+        vi.fn() as never,
+      ),
+    ).toThrow();
+  });
+
+  it("test runtime with synthetic flags on passes the middleware gate", () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("ALLOW_SYNTHETIC_ORDERS", "true");
+    vi.stubEnv("ALLOW_SYNTHETIC_REVIEWS", "true");
+    for (const [method, path] of [
+      ["GET", "/store/customer/orders"],
+      ["POST", "/store/customer/orders"],
+      ["GET", "/store/customer/orders/SYN-1"],
+      ["POST", "/store/customer/order-lines/line_1/review"],
+    ] as const) {
+      const res = fakeRes();
+      const next = vi.fn();
+      localGate()(
+        { method, originalUrl: path } as never,
+        res as never,
+        next as never,
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(res.status).not.toHaveBeenCalled();
+    }
   });
 });

@@ -58,6 +58,27 @@ export function assertSandboxKeys(publicKey: string, privateKey: string): void {
       "LiqPay sandbox adapter requires a sandbox_-prefixed private key (live keys are rejected)",
     );
   }
+  // A bare "sandbox_" prefix with an empty suffix is not a key.
+  if (
+    publicKey.length <= LIQPAY_SANDBOX_KEY_PREFIX.length ||
+    privateKey.length <= LIQPAY_SANDBOX_KEY_PREFIX.length
+  ) {
+    throw new Error(
+      "LiqPay sandbox keys must have a non-empty suffix after the sandbox_ prefix",
+    );
+  }
+}
+
+export class LiqpayProviderStatusError extends Error {
+  constructor(
+    public readonly action: string,
+    public readonly providerStatus: string,
+    public readonly errCode: string | number | undefined,
+    message: string,
+  ) {
+    super(message);
+    this.name = "LiqpayProviderStatusError";
+  }
 }
 
 export class LiqpayReconciliationError extends Error {
@@ -114,6 +135,10 @@ export function detectLiqpaySignatureAlgorithm(
   if (!signature || typeof signature !== "string") {
     return null;
   }
+  // Cheap structural gate: LiqPay signatures are canonical base64.
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) {
+    return null;
+  }
   let provided: Buffer;
   try {
     provided = Buffer.from(signature, "base64");
@@ -162,40 +187,49 @@ export const LiqpayActionEnum = z.enum([
   "hold_completion",
 ]);
 
-export const LiqpayCallbackSchema = z
-  .object({
-    version: z.coerce.number().int().positive().optional(),
-    action: LiqpayActionEnum,
-    payment_id: z.coerce.number().int().positive(),
-    status: z.string().min(1),
-    type: z.string().optional(),
-    paytype: z.string().optional(),
-    public_key: z.string().min(1),
-    order_id: z.string().min(1),
-    amount: z.coerce.number().positive(),
-    currency: z.literal("UAH"),
-    description: z.string().optional(),
-    sender_card_mask2: z.string().optional(),
-    sender_card_country: z.string().optional(),
-    sender_card_bank: z.string().optional(),
-    sender_phone: z.string().optional(),
-    sender_first_name: z.string().optional(),
-    sender_last_name: z.string().optional(),
-    sender_email: z.string().optional(),
-    card_token: z.string().optional(),
-    create_date: z.coerce.number().int().positive(),
-    end_date: z.coerce.number().int().positive().optional(),
-    is_3ds: z.union([z.boolean(), z.number(), z.string()]).optional(),
-    commission_debit: z.coerce.number().optional(),
-    commission_credit: z.coerce.number().optional(),
-    refund_amount: z.coerce.number().optional(),
-    refund_currency: z.string().optional(),
-    err_code: z.union([z.string(), z.number()]).optional(),
-    message: z.string().optional(),
-    customer: z.string().optional(),
-    hold_duration: z.union([z.string(), z.number()]).optional(),
-  })
-  .strict();
+export const LiqpayCallbackSchema = z.object({
+  version: z.coerce.number().int().positive().optional(),
+  action: LiqpayActionEnum,
+  payment_id: z.coerce.number().int().positive(),
+  status: z.string().min(1),
+  type: z.string().optional(),
+  paytype: z.string().optional(),
+  public_key: z.string().min(1),
+  order_id: z.string().min(1),
+  amount: z.coerce.number().positive(),
+  currency: z.literal("UAH"),
+  description: z.string().optional(),
+  sender_card_mask2: z.string().optional(),
+  sender_card_country: z.string().optional(),
+  sender_card_bank: z.string().optional(),
+  sender_phone: z.string().optional(),
+  sender_first_name: z.string().optional(),
+  sender_last_name: z.string().optional(),
+  sender_email: z.string().optional(),
+  card_token: z.string().optional(),
+  create_date: z.coerce.number().int().positive(),
+  end_date: z.coerce.number().int().positive().optional(),
+  is_3ds: z.union([z.boolean(), z.number(), z.string()]).optional(),
+  commission_debit: z.coerce.number().optional(),
+  commission_credit: z.coerce.number().optional(),
+  refund_amount: z.coerce.number().optional(),
+  refund_currency: z.string().optional(),
+  err_code: z.union([z.string(), z.number()]).optional(),
+  message: z.string().optional(),
+  customer: z.string().optional(),
+  hold_duration: z.union([z.string(), z.number()]).optional(),
+  // Documented callback fields that must not fail legitimate callbacks.
+  acq_id: z.union([z.string(), z.number()]).optional(),
+  liqpay_order_id: z.union([z.string(), z.number()]).optional(),
+  ip: z.string().optional(),
+  sender_card_type: z.string().optional(),
+  amt: z.coerce.number().optional(),
+});
+// NOTE (ADR 0015 M1): deliberately NOT .strict(). LiqPay adds documented
+// and undocumented fields over time; unknown keys are stripped rather
+// than rejecting legitimate callbacks (which the provider would then
+// map to `pending`, silently dropping the event). Required-field and
+// type validation above still covers every field the adapter depends on.
 
 export type LiqpayCallback = z.infer<typeof LiqpayCallbackSchema>;
 
@@ -233,7 +267,11 @@ export function redactLiqpayPii(
 ): Record<string, unknown> {
   const redacted: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(payload)) {
-    if (key.startsWith("sender_") || key === "card_token") {
+    if (
+      key.startsWith("sender_") ||
+      key === "card_token" ||
+      key === "customer"
+    ) {
       continue;
     }
     redacted[key] = value;
@@ -255,6 +293,7 @@ export const LIQPAY_TO_MEDUSA_STATUS: Readonly<
   // `reversed` is contextual (handled by mapLiqpayStatusToMedusa):
   // authorized -> canceled (hold voided), captured -> refunded.
   reversed: "canceled",
+  expired: "failed",
   processing: "pending",
   wait_secure: "pending",
   wait_card: "pending",
@@ -468,6 +507,7 @@ export class LiqpayHttpTransport implements LiqpayTransport {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxResponseBytes: number;
   public logs: StructuredLogEntry[] = [];
 
   constructor(options: {
@@ -476,6 +516,7 @@ export class LiqpayHttpTransport implements LiqpayTransport {
     baseUrl?: string;
     timeoutMs?: number;
     maxRetries?: number;
+    maxResponseBytes?: number;
   }) {
     assertSandboxKeys(options.publicKey, options.privateKey);
     this.publicKey = options.publicKey;
@@ -484,6 +525,48 @@ export class LiqpayHttpTransport implements LiqpayTransport {
     this.baseUrl = base.endsWith("/") ? base : `${base}/`;
     this.timeoutMs = options.timeoutMs ?? 15000;
     this.maxRetries = Math.min(options.maxRetries ?? 2, 2);
+    this.maxResponseBytes = options.maxResponseBytes ?? 1_000_000;
+  }
+
+  /**
+   * Reads a response body with a hard byte cap: an oversized body is an
+   * error, never silently truncated into a parseable-looking payload.
+   */
+  private async readBodyCapped(response: Response): Promise<string> {
+    const declared = Number(response.headers?.get("content-length") ?? "");
+    if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
+      throw new Error(
+        `LiqPay response exceeds maximum size (${declared} > ${this.maxResponseBytes} bytes)`,
+      );
+    }
+    const body = response.body;
+    if (!body || typeof body.getReader !== "function") {
+      const text = await response.text();
+      if (Buffer.byteLength(text, "utf8") > this.maxResponseBytes) {
+        throw new Error(
+          `LiqPay response exceeds maximum size (> ${this.maxResponseBytes} bytes)`,
+        );
+      }
+      return text;
+    }
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > this.maxResponseBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(
+          `LiqPay response exceeds maximum size (> ${this.maxResponseBytes} bytes)`,
+        );
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks).toString("utf8");
   }
 
   async requestAction(
@@ -538,7 +621,7 @@ export class LiqpayHttpTransport implements LiqpayTransport {
         });
 
         if (!response.ok) {
-          const errorText = await response.text().catch(() => "");
+          const errorText = await this.readBodyCapped(response).catch(() => "");
           if (!isMutating && response.status >= 500 && attempt < maxAttempts) {
             await new Promise((r) => setTimeout(r, 100 * attempt));
             continue;
@@ -548,7 +631,7 @@ export class LiqpayHttpTransport implements LiqpayTransport {
           );
         }
 
-        const text = await response.text();
+        const text = await this.readBodyCapped(response);
         let rawJson: unknown;
         try {
           rawJson = JSON.parse(text);
@@ -781,7 +864,20 @@ export class LiqpaySandboxPaymentAdapter {
   ): Promise<CreateLiqpayPaymentResult> {
     const params = this.buildParams(input);
 
-    await this.transport.requestAction("hold", params);
+    // LiqPay reports many failures as HTTP 200 + {status:"failure",
+    // err_code:...}; a transport-level success is NOT enough. Validate the
+    // provider status explicitly and persist nothing on failure.
+    const raw = await this.transport.requestAction("hold", params);
+    const remote = parseActionResponse(raw);
+    const HOLD_REGISTRATION_OK_STATUSES = new Set(["hold_wait", "processing"]);
+    if (!HOLD_REGISTRATION_OK_STATUSES.has(remote.status)) {
+      throw new LiqpayProviderStatusError(
+        "hold",
+        remote.status,
+        remote.err_code ?? remote.error_code,
+        `LiqPay hold registration failed for order ${input.orderId} with status ${remote.status}${remote.err_code !== undefined ? ` (err_code ${String(remote.err_code)})` : ""}`,
+      );
+    }
 
     await this.ledger.saveInvoice({
       invoiceId: input.orderId,
@@ -805,10 +901,10 @@ export class LiqpaySandboxPaymentAdapter {
   }
 
   /**
-   * Raw provider status via the `status` action (no ledger mutation).
-   * Used by the Medusa provider's authorize/retrieve paths as a
-   * reconciliation fallback when the ledger FSM would reject a direct
-   * pending -> captured sync.
+   * Raw provider status via the `status` action (no ledger mutation, no
+   * invariant checks). Diagnostics/reconciliation tooling only — the
+   * Medusa provider must NOT use this to authorize/capture (that would
+   * bypass FSM and amount/currency/public-key invariants; see ADR 0015).
    */
   async getProviderStatus(
     orderId: string,
@@ -928,6 +1024,24 @@ export class LiqpaySandboxPaymentAdapter {
         payload.status,
         invoiceRecord.status,
       );
+
+      // Intermediate statuses (processing/wait_*/ *_verify) that map to
+      // `pending` while the invoice is already `pending` cause no FSM
+      // transition. Recording them in the ledger would collapse them all
+      // onto the ("processing", modifiedDate) event key and produce
+      // spurious 409s/duplicates (M4). Acknowledge without an event.
+      if (
+        mappedMedusaStatus === "pending" &&
+        invoiceRecord.status === "pending"
+      ) {
+        return {
+          valid: true,
+          isDuplicate: false,
+          invoiceId: payload.order_id,
+          providerStatus: payload.status,
+          medusaStatus: "pending",
+        };
+      }
 
       const payloadHash = crypto
         .createHash("sha256")

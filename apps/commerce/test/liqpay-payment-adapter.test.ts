@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
+import { BigNumber } from "@medusajs/framework/utils";
 import {
   FakeLiqpayTransport,
   LiqpayHttpTransport,
+  LiqpayProviderStatusError,
   LiqpayReconciliationError,
   LiqpaySandboxPaymentAdapter,
   detectLiqpaySignatureAlgorithm,
@@ -1127,5 +1129,476 @@ describe("liqpayPaymentModules env gating (ADR 0015)", () => {
     expect(top.options.providers[0].id).toBe("sandbox");
     expect(top.options.providers[0].options["publicKey"]).toBe(PUBLIC_KEY);
     expect(top.options.providers[0].options["privateKey"]).toBe(PRIVATE_KEY);
+  });
+
+  it("fails closed without DATABASE_URL when sandbox keys are present (M3)", () => {
+    expect(() =>
+      liqpayPaymentModules({
+        LIQPAY_SANDBOX_PUBLIC_KEY: PUBLIC_KEY,
+        LIQPAY_SANDBOX_PRIVATE_KEY: PRIVATE_KEY,
+      }),
+    ).toThrow("DATABASE_URL is missing");
+    expect(() => liqpayPaymentModules({ DATABASE_URL: "" })).not.toThrow();
+    expect(liqpayPaymentModules({})).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Independent-review regressions: B1–B5, M1–M4, cheap nits            */
+/* ------------------------------------------------------------------ */
+
+/** Ledger double mimicking Postgres ON CONFLICT amount-immutability. */
+class PostgresMimicLedger extends TestLiqpayLedger {
+  override async saveInvoice(record: LedgerInvoiceRecord): Promise<void> {
+    const existing = await this.getInvoice(record.invoiceId);
+    if (existing) {
+      await super.saveInvoice({
+        ...existing,
+        status: record.status,
+        updatedAt: record.updatedAt,
+      });
+      return;
+    }
+    await super.saveInvoice(record);
+  }
+}
+
+function makeProviderWith(
+  transport: FakeLiqpayTransport,
+  ledger: TestLiqpayLedger,
+  extra: { onSignatureAlgorithm?: (a: "sha1" | "sha3-256") => void } = {},
+) {
+  return new LiqpayPaymentProvider(
+    {},
+    {
+      publicKey: PUBLIC_KEY,
+      privateKey: PRIVATE_KEY,
+      ledger,
+      transport,
+      onSignatureAlgorithm: extra.onSignatureAlgorithm,
+    },
+  );
+}
+
+describe("Review regressions B1: real Medusa BigNumber amounts", () => {
+  it("initiatePayment accepts REAL BigNumber instances (number and string constructed)", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger);
+
+    const byNumber = await provider.initiatePayment({
+      amount: new BigNumber(680),
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_bn_1" },
+    });
+    expect(byNumber.status).toBe("pending");
+    expect((await ledger.getInvoice("lp_bn_1"))?.amountKopecks).toBe(68000);
+
+    const byString = await provider.initiatePayment({
+      amount: new BigNumber("680.00"),
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_bn_2" },
+    });
+    expect(byString.status).toBe("pending");
+    expect((await ledger.getInvoice("lp_bn_2"))?.amountKopecks).toBe(68000);
+  });
+
+  it("refundPayment accepts raw {value,precision}, bignumber.js instances, and real BigNumber", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger);
+    const initiated = await provider.initiatePayment({
+      amount: new BigNumber(100),
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_bn_ref" },
+    });
+    await provider.authorizePayment({ data: initiated.data });
+    await provider.capturePayment({ data: initiated.data });
+
+    // Raw deserialized shape {value, precision} (value already major).
+    const rawAmount = { ...new BigNumber(40).raw } as {
+      value: string;
+      precision: number;
+    };
+    expect(rawAmount.value).toBeDefined();
+    await provider.refundPayment({
+      amount: rawAmount as never,
+      data: initiated.data,
+    });
+    expect((await ledger.getInvoice("lp_bn_ref"))?.status).toBe("captured");
+
+    // bignumber.js instance (has toNumber) via BigNumber.bigNumber.
+    // Full-amount single refund (v1 partials do not accumulate).
+    const jsAmount = new BigNumber(100).bigNumber as never;
+    await provider.refundPayment({
+      amount: jsAmount,
+      data: initiated.data,
+    });
+    expect((await ledger.getInvoice("lp_bn_ref"))?.status).toBe("refunded");
+  });
+});
+
+describe("Review regressions B2: no raw-status fallback bypassing FSM/invariants", () => {
+  it("pending invoice + provider success is NOT captured via authorize/getPaymentStatus", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger);
+    const initiated = await provider.initiatePayment({
+      amount: 100,
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_b2_1" },
+    });
+    transport.setStatus("lp_b2_1", "success");
+
+    const authorized = await provider.authorizePayment({
+      data: initiated.data,
+    });
+    expect(authorized.status).toBe("error");
+    expect(authorized.status).not.toBe("captured");
+    expect((await ledger.getInvoice("lp_b2_1"))?.status).toBe("pending");
+
+    const status = await provider.getPaymentStatus({ data: initiated.data });
+    expect(status.status).toBe("error");
+    expect((await ledger.getInvoice("lp_b2_1"))?.status).toBe("pending");
+  });
+
+  it("provider amount mismatch is NOT authorized; retrievePayment throws", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger);
+    const initiated = await provider.initiatePayment({
+      amount: 100,
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_b2_2" },
+    });
+    transport.requestAction = async (action: string) => {
+      if (action === "status") {
+        return {
+          status: "hold_wait",
+          order_id: "lp_b2_2",
+          amount: 999,
+          currency: "UAH",
+          public_key: PUBLIC_KEY,
+        };
+      }
+      if (action === "hold") {
+        return { status: "hold_wait", order_id: "lp_b2_2" };
+      }
+      throw new Error(`unexpected ${action}`);
+    };
+
+    const authorized = await provider.authorizePayment({
+      data: initiated.data,
+    });
+    expect(authorized.status).toBe("error");
+    expect(authorized.status).not.toBe("authorized");
+    expect((await ledger.getInvoice("lp_b2_2"))?.status).toBe("pending");
+
+    await expect(
+      provider.retrievePayment({ data: initiated.data }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("Review regressions B3/B4/M1/M4 + nits (adapter)", () => {
+  it("createPayment rejects on provider failure status and persists nothing (B3)", async () => {
+    const { ledger, adapter, transport } = makeAdapter();
+    transport.requestAction = async () => ({
+      status: "failure",
+      err_code: "payment_declined",
+      order_id: "lp_b3_1",
+    });
+    await expect(
+      adapter.createPayment({
+        orderId: "lp_b3_1",
+        amountKopecks: 10000,
+        description: "should fail",
+      }),
+    ).rejects.toThrowError(LiqpayProviderStatusError);
+    expect(await ledger.getInvoice("lp_b3_1")).toBeNull();
+  });
+
+  it("maximal documented callback succeeds with unknown fields stripped (M1)", async () => {
+    const { ledger, adapter } = makeAdapter();
+    await adapter.createPayment({
+      orderId: "lp_m1_1",
+      amountKopecks: 68000,
+      description: "maximal",
+    });
+    const cb = signedCallback("lp_m1_1", {
+      acq_id: "acq-777",
+      liqpay_order_id: 555000111,
+      ip: "203.0.113.10",
+      sender_card_type: "visa",
+      amt: 680,
+      sender_card_mask2: "4444****1111",
+      sender_email: "max@example.com",
+      sender_first_name: "Ivan",
+      future_unknown_field: "strip-me",
+      another_unknown: { nested: true },
+    });
+    const res = await adapter.processCallback(cb);
+    expect(res.valid).toBe(true);
+    if (res.valid) {
+      expect(res.medusaStatus).toBe("authorized");
+    }
+    expect((await ledger.getInvoice("lp_m1_1"))?.status).toBe("authorized");
+  });
+
+  it("two different intermediate callbacks are both valid no-ops, no ledger events (M4)", async () => {
+    const { ledger, adapter } = makeAdapter();
+    await adapter.createPayment({
+      orderId: "lp_m4_1",
+      amountKopecks: 68000,
+      description: "intermediates",
+    });
+    const first = signedCallback("lp_m4_1", { status: "processing" });
+    const second = signedCallback("lp_m4_1", {
+      status: "wait_secure",
+      end_date: String(END_MS + 30_000),
+    });
+    const r1 = await adapter.processCallback(first);
+    const r2 = await adapter.processCallback(second);
+    expect(r1.valid).toBe(true);
+    expect(r2.valid).toBe(true);
+    if (r1.valid && r2.valid) {
+      expect(r1.medusaStatus).toBe("pending");
+      expect(r2.medusaStatus).toBe("pending");
+    }
+    expect(ledger.getEvents().length).toBe(0);
+    expect((await ledger.getInvoice("lp_m4_1"))?.status).toBe("pending");
+  });
+
+  it("expired callback maps to failed (M4)", async () => {
+    const { ledger, adapter } = makeAdapter();
+    await adapter.createPayment({
+      orderId: "lp_m4_exp",
+      amountKopecks: 68000,
+      description: "expired",
+    });
+    const cb = signedCallback("lp_m4_exp", { status: "expired" });
+    const res = await adapter.processCallback(cb);
+    expect(res.valid).toBe(true);
+    if (res.valid) {
+      expect(res.medusaStatus).toBe("failed");
+    }
+    expect((await ledger.getInvoice("lp_m4_exp"))?.status).toBe("failed");
+  });
+
+  it("bare sandbox_ prefix is rejected (nit)", () => {
+    expect(() =>
+      LiqpayPaymentProvider.validateOptions({
+        publicKey: "sandbox_",
+        privateKey: PRIVATE_KEY,
+      }),
+    ).toThrow();
+    expect(() =>
+      LiqpayPaymentProvider.validateOptions({
+        publicKey: PUBLIC_KEY,
+        privateKey: "sandbox_",
+      }),
+    ).toThrow();
+  });
+
+  it("split rule without public_key / non-positive amount is rejected (nit)", async () => {
+    const { adapter } = makeAdapter();
+    await expect(
+      adapter.createPayment({
+        orderId: "lp_split_nit",
+        amountKopecks: 10000,
+        description: "bad rule",
+        splitRules: [{ amount: 100 } as never],
+      }),
+    ).rejects.toThrow("splitRules entries are invalid");
+    await expect(
+      adapter.createPayment({
+        orderId: "lp_split_nit2",
+        amountKopecks: 10000,
+        description: "bad rule 2",
+        splitRules: [{ public_key: "sandbox_x", amount: 0 }],
+      }),
+    ).rejects.toThrow("splitRules entries are invalid");
+  });
+
+  it("customer field is redacted from persisted payload (nit)", async () => {
+    const { ledger, adapter } = makeAdapter();
+    await adapter.createPayment({
+      orderId: "lp_pii_cust",
+      amountKopecks: 68000,
+      description: "pii customer",
+    });
+    const cb = signedCallback("lp_pii_cust", {
+      customer: "secret-customer-value",
+    });
+    expect((await adapter.processCallback(cb)).valid).toBe(true);
+    const events = ledger.getEvents();
+    expect(events.length).toBe(1);
+    expect(events[0].rawPayload).not.toContain("secret-customer-value");
+    expect(events[0].rawPayload).not.toContain('"customer"');
+  });
+
+  it("oversized HTTP response body is an error, single attempt on refund (nit)", async () => {
+    const originalFetch = global.fetch;
+    let calls = 0;
+    global.fetch = vi.fn(async () => {
+      calls++;
+      return new Response("x".repeat(5000), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const transport = new LiqpayHttpTransport({
+        publicKey: PUBLIC_KEY,
+        privateKey: PRIVATE_KEY,
+        baseUrl: "https://sandbox.liqpay.local/api/",
+        maxResponseBytes: 100,
+      });
+      await expect(
+        transport.requestAction("refund", { order_id: "lp_big_1" }),
+      ).rejects.toThrow("exceeds maximum size");
+      expect(calls).toBe(1);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+});
+
+describe("Review regressions B4: updatePayment v1 semantics", () => {
+  it("Postgres-mimic ledger: same-amount regenerates, amount change throws and never desyncs", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new PostgresMimicLedger();
+    const provider = makeProviderWith(transport, ledger);
+    const initiated = await provider.initiatePayment({
+      amount: new BigNumber(680),
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_b4_1" },
+    });
+
+    const updated = await provider.updatePayment({
+      amount: new BigNumber("680.00"),
+      currency_code: "UAH",
+      data: initiated.data,
+    });
+    expect(updated.status).toBe("pending");
+    expect(updated.data?.["order_id"]).toBe("lp_b4_1");
+    expect(typeof updated.data?.["signature"]).toBe("string");
+
+    await expect(
+      provider.updatePayment({
+        amount: 700,
+        currency_code: "UAH",
+        data: initiated.data,
+      }),
+    ).rejects.toThrow("amount change after initiation");
+
+    // Ledger amount must still be the original (Postgres would not have
+    // updated it either) — no silent desync.
+    expect((await ledger.getInvoice("lp_b4_1"))?.amountKopecks).toBe(68000);
+  });
+
+  it("missing order_id throws (never invents); non-pending throws (B4)", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new PostgresMimicLedger();
+    const provider = makeProviderWith(transport, ledger);
+
+    await expect(
+      provider.updatePayment({
+        amount: 100,
+        currency_code: "UAH",
+        data: {},
+      }),
+    ).rejects.toThrow("requires order_id");
+
+    const initiated = await provider.initiatePayment({
+      amount: 100,
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_b4_2" },
+    });
+    await provider.authorizePayment({ data: initiated.data });
+    expect((await ledger.getInvoice("lp_b4_2"))?.status).toBe("authorized");
+
+    await expect(
+      provider.updatePayment({
+        amount: 100,
+        currency_code: "UAH",
+        data: initiated.data,
+      }),
+    ).rejects.toThrow("only pending invoices can be updated");
+  });
+});
+
+describe("Review regressions B5/M2/nit: webhook actions, capture amount, signature wiring", () => {
+  it("authorized -> reversed webhook maps to provider action canceled (B5)", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger);
+    await provider.initiatePayment({
+      amount: 680,
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_b5_1" },
+    });
+    const hold = signedCallback("lp_b5_1");
+    const holdRes = await provider.getWebhookActionAndData({
+      data: { data: hold.dataB64, signature: hold.signature },
+      rawData: "",
+      headers: {},
+    });
+    expect(holdRes.action).toBe("authorized");
+
+    const reversed = signedCallback("lp_b5_1", {
+      status: "reversed",
+      action: "refund",
+      end_date: String(END_MS + 60_000),
+    });
+    const revRes = await provider.getWebhookActionAndData({
+      data: { data: reversed.dataB64, signature: reversed.signature },
+      rawData: "",
+      headers: {},
+    });
+    expect(revRes.action).toBe("canceled");
+    expect((await ledger.getInvoice("lp_b5_1"))?.status).toBe("canceled");
+  });
+
+  it("capturePayment always sends the FULL authorized amount (M2)", async () => {
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger);
+    const initiated = await provider.initiatePayment({
+      amount: 250,
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_m2_1" },
+    });
+    await provider.authorizePayment({ data: initiated.data });
+
+    const seen: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const original = transport.requestAction.bind(transport);
+    transport.requestAction = async (action, params) => {
+      seen.push({ action, params });
+      return original(action, params);
+    };
+    await provider.capturePayment({ data: initiated.data });
+    const completion = seen.find((s) => s.action === "hold_completion");
+    expect(completion?.params["amount"]).toBe(250);
+    expect(completion?.params["order_id"]).toBe("lp_m2_1");
+  });
+
+  it("provider wires onSignatureAlgorithm through to the verifier (nit)", async () => {
+    const matched: string[] = [];
+    const transport = new FakeLiqpayTransport();
+    const ledger = new TestLiqpayLedger();
+    const provider = makeProviderWith(transport, ledger, {
+      onSignatureAlgorithm: (a) => matched.push(a),
+    });
+    await provider.initiatePayment({
+      amount: 680,
+      currency_code: "UAH",
+      context: { idempotency_key: "lp_sigwire" },
+    });
+    const cb = signedCallback("lp_sigwire");
+    const res = await provider.getWebhookActionAndData({
+      data: { data: cb.dataB64, signature: cb.signature },
+      rawData: "",
+      headers: {},
+    });
+    expect(res.action).toBe("authorized");
+    expect(matched).toContain("sha1");
   });
 });

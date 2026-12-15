@@ -8,7 +8,12 @@ function readEnv(env: Env, key: string): string | null {
 }
 
 function isSandboxKey(value: string | null): boolean {
-  return value !== null && value.startsWith("sandbox_");
+  // Bare "sandbox_" with no suffix is not a key (mirrors assertSandboxKeys).
+  return (
+    value !== null &&
+    value.length > "sandbox_".length &&
+    value.startsWith("sandbox_")
+  );
 }
 
 /**
@@ -26,6 +31,20 @@ export function liqpayPaymentModules(env: Env = process.env) {
   if (!isSandboxKey(publicKey) || !isSandboxKey(privateKey)) {
     return [];
   }
+  // Fail-closed (M3): sandbox keys without a database URL would silently
+  // fall back to pg defaults (localhost). Refuse to register instead.
+  // Absent keys still return [] above, untouched.
+  const databaseUrl = readEnv(env, "DATABASE_URL");
+  if (!databaseUrl) {
+    throw new Error(
+      "[liqpay-payment] LIQPAY_SANDBOX_* keys are set but DATABASE_URL is missing; refusing to register the LiqPay sandbox provider without an explicit database",
+    );
+  }
+  // Pool lifecycle: AbstractPaymentProvider in Medusa 2.18 has no
+  // deactivate/destroy hook, so this pool lives for the process lifetime
+  // (created lazily here, at first config eval with sandbox keys present).
+  // Acceptable for the sandbox-only path; a live rollout would need an
+  // explicit lifecycle decision.
   return [
     {
       resolve: "@medusajs/medusa/payment",
@@ -40,7 +59,7 @@ export function liqpayPaymentModules(env: Env = process.env) {
               serverUrl: readEnv(env, "LIQPAY_SERVER_URL") ?? undefined,
               resultUrl: readEnv(env, "LIQPAY_RESULT_URL") ?? undefined,
               ledger: new PostgresWebhookEventLedger(
-                new Pool({ connectionString: env["DATABASE_URL"] }),
+                new Pool({ connectionString: databaseUrl }),
                 "liqpay",
               ),
             },

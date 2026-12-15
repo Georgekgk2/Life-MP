@@ -33,14 +33,16 @@ import {
   LiqpayHttpTransport,
   LiqpaySandboxPaymentAdapter,
   assertSandboxKeys,
-  mapLiqpayStatusToMedusa,
   type LiqpayTransport,
 } from "./liqpay-payment-adapter.js";
 import {
   PostgresWebhookEventLedger,
   type PostgresPoolLike,
 } from "./postgres-webhook-ledger.js";
-import type { WebhookEventLedger } from "./monobank-payment-adapter.js";
+import type {
+  MedusaPaymentStatus,
+  WebhookEventLedger,
+} from "./monobank-payment-adapter.js";
 
 /**
  * ============================================================================
@@ -63,27 +65,82 @@ export type LiqpayProviderOptions = {
   databaseUrl?: string;
   /** Test seam; production defaults to `LiqpayHttpTransport`. */
   transport?: LiqpayTransport;
+  /**
+   * Secret-free observability: invoked with the signature algorithm that
+   * matched a webhook (`"sha1"` | `"sha3-256"`). Wire to structured logs.
+   */
+  onSignatureAlgorithm?: (algorithm: "sha1" | "sha3-256") => void;
 };
 
-function amountToKopecks(amount: unknown): number {
-  let major: number;
+/**
+ * Converts any Medusa `BigNumberInput` shape to major UAH units.
+ *
+ * Probed against installed `@medusajs/utils@2.18.0` `BigNumber`
+ * (dist/totals/big-number.js): the class exposes NO `toNumber()`; it has
+ * `numeric_`/`raw_`/`bignumber_` own fields, `numeric`/`raw`/`bigNumber`
+ * getters, `toJSON()`/`valueOf()`. Its raw form `{value, precision}`
+ * stores `value` ALREADY in major units as a decimal string
+ * (e.g. `new BigNumber(680).raw === {value:"680.00000000000000000",
+ * precision:20}`) — precision is a significant-digit count, NOT a
+ * scaling exponent, so major = Number(value) (the class's own
+ * constructor does exactly `new BigNumberJS(rawValue.value)`).
+ * Supported shapes, in order: number, numeric string, bignumber.js
+ * `{toNumber()}`, Medusa BigNumber instance (`numeric` getter /
+ * `numeric_` / `bigNumber.toNumber()`), raw `{value, precision}`
+ * (plain object deserialized from stored JSON).
+ */
+function amountToMajor(amount: unknown): number {
   if (typeof amount === "number") {
-    major = amount;
-  } else if (typeof amount === "string") {
-    major = Number(amount);
-  } else if (
-    amount !== null &&
-    typeof amount === "object" &&
-    "toNumber" in amount &&
-    typeof (amount as { toNumber?: unknown }).toNumber === "function"
-  ) {
-    major = (amount as { toNumber: () => number }).toNumber();
-  } else {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "LiqPay provider requires a numeric amount",
-    );
+    return amount;
   }
+  if (typeof amount === "string") {
+    return Number(amount);
+  }
+  if (amount !== null && typeof amount === "object") {
+    const obj = amount as Record<string, unknown>;
+    if (typeof obj["toNumber"] === "function") {
+      return (obj["toNumber"] as () => number)();
+    }
+    if (typeof obj["numeric"] === "number") {
+      return obj["numeric"];
+    }
+    if (typeof obj["numeric_"] === "number") {
+      return obj["numeric_"];
+    }
+    const inner = obj["bigNumber"] as { toNumber?: unknown } | undefined;
+    if (inner && typeof inner.toNumber === "function") {
+      return (inner.toNumber as () => number)();
+    }
+    const innerUnderscore = obj["bignumber_"] as
+      { toNumber?: unknown } | undefined;
+    if (innerUnderscore && typeof innerUnderscore.toNumber === "function") {
+      return (innerUnderscore.toNumber as () => number)();
+    }
+    if (typeof obj["value"] === "string" || typeof obj["value"] === "number") {
+      // Raw {value, precision}: value is already major units (see above).
+      return Number(obj["value"]);
+    }
+    if (typeof obj["raw"] === "object" && obj["raw"] !== null) {
+      const rawValue = (obj["raw"] as Record<string, unknown>)["value"];
+      if (typeof rawValue === "string" || typeof rawValue === "number") {
+        return Number(rawValue);
+      }
+    }
+    if (typeof obj["valueOf"] === "function") {
+      const primitive = (obj["valueOf"] as () => unknown)();
+      if (typeof primitive === "number" || typeof primitive === "string") {
+        return Number(primitive);
+      }
+    }
+  }
+  throw new MedusaError(
+    MedusaError.Types.INVALID_DATA,
+    "LiqPay provider requires a numeric amount",
+  );
+}
+
+function amountToKopecks(amount: unknown): number {
+  const major = amountToMajor(amount);
   const kopecks = Math.round(major * 100);
   if (!Number.isSafeInteger(kopecks) || kopecks <= 0) {
     throw new MedusaError(
@@ -178,6 +235,7 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
       privateKey: options.privateKey,
       serverUrl: options.serverUrl,
       resultUrl: options.resultUrl,
+      onSignatureAlgorithm: options.onSignatureAlgorithm,
     });
   }
 
@@ -226,21 +284,38 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
   async updatePayment(data: UpdatePaymentInput): Promise<UpdatePaymentOutput> {
     assertUah(data.currency_code);
     const amountKopecks = amountToKopecks(data.amount);
-    const orderId =
-      orderIdFromData(data.data) ??
-      (typeof data.context?.idempotency_key === "string" &&
-      data.context.idempotency_key.trim().length > 0
-        ? data.context.idempotency_key
-        : `lp_${crypto.randomUUID()}`);
-
+    // v1 semantics (ADR 0015): the order_id must already exist in payment
+    // data — never invent one. Only `pending` invoices are updateable, and
+    // the amount is immutable after initiation: the Postgres ledger's
+    // saveInvoice ON CONFLICT updates only status/updated_at, so silently
+    // "changing" the amount here would desync checkout from the ledger
+    // and fail every later callback with 422. Same-amount regeneration is
+    // the only supported update.
+    const orderId = orderIdFromData(data.data);
+    if (!orderId) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "LiqPay updatePayment requires order_id in payment data",
+      );
+    }
     const existing = await this.adapter_.getInvoice(orderId);
-    if (existing && existing.amountKopecks !== amountKopecks) {
-      // Preserve ledger status; only the amount changes on regeneration.
-      await this.ledger_.saveInvoice({
-        ...existing,
-        amountKopecks,
-        updatedAt: new Date(),
-      });
+    if (!existing) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `LiqPay updatePayment: invoice ${orderId} not found in ledger`,
+      );
+    }
+    if (existing.status !== "pending") {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `LiqPay updatePayment: invoice ${orderId} is ${existing.status}; only pending invoices can be updated`,
+      );
+    }
+    if (existing.amountKopecks !== amountKopecks) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `LiqPay updatePayment: amount change after initiation is not supported in sandbox v1 (ledger ${existing.amountKopecks}, requested ${amountKopecks} kopecks)`,
+      );
     }
 
     const description =
@@ -271,21 +346,18 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
     return { data: data.data ?? {} };
   }
 
-  private sessionStatusFromProviderStatus(
-    providerStatus: string,
-    currentStatus: Parameters<typeof mapLiqpayStatusToMedusa>[1],
+  /**
+   * Maps the adapter's FSM-validated Medusa status to a Medusa payment
+   * session status. Deliberately keyed off the SYNCED ledger status, never
+   * the raw provider status: authorize/retrieve/getPaymentStatus must go
+   * through `syncStatus` invariants (amount/currency/public-key/FSM), and
+   * any adapter error surfaces as `error` — never as a raw-provider-status
+   * success (ADR 0015, review B2).
+   */
+  private sessionStatusFromMedusa(
+    status: MedusaPaymentStatus,
   ): PaymentSessionStatus {
-    if (providerStatus === "hold_wait") {
-      return "authorized";
-    }
-    if (providerStatus === "success") {
-      return "captured";
-    }
-    if (providerStatus === "failure" || providerStatus === "error") {
-      return "error";
-    }
-    const mapped = mapLiqpayStatusToMedusa(providerStatus, currentStatus);
-    switch (mapped) {
+    switch (status) {
       case "authorized":
         return "authorized";
       case "captured":
@@ -313,22 +385,15 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
     try {
       const synced = await this.adapter_.syncStatus(orderId);
       return {
-        status: this.sessionStatusFromProviderStatus(
-          synced.providerStatus,
-          null,
-        ),
+        status: this.sessionStatusFromMedusa(synced.status),
         data: { id: orderId, order_id: orderId },
       };
     } catch {
-      // Reconciliation fallback: the ledger FSM can reject a direct
-      // pending -> captured sync (missed hold webhook). The raw provider
-      // status is still authoritative for authorization decisions.
-      const remote = await this.adapter_.getProviderStatus(orderId);
+      // No raw-status fallback: invariant/FSM failures (e.g. provider
+      // `success` while still pending, amount mismatch) must never
+      // authorize. Surface the contract error status instead.
       return {
-        status: this.sessionStatusFromProviderStatus(
-          remote.providerStatus,
-          null,
-        ),
+        status: "error",
         data: { id: orderId, order_id: orderId },
       };
     }
@@ -337,6 +402,13 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
   async capturePayment(
     data: CapturePaymentInput,
   ): Promise<CapturePaymentOutput> {
+    // PROVIDER-LAYER LIMITATION (Medusa 2.18): `CapturePaymentInput`
+    // carries NO amount, so a partial capture request is undetectable at
+    // this layer. This provider therefore always captures the FULL
+    // authorized (hold) amount via the core adapter, whose full-only
+    // rule is the enforcement point (ADR 0015 M2). Callers needing
+    // partial capture must use the core adapter directly (unsupported in
+    // sandbox v1).
     const orderId = orderIdFromData(data.data);
     if (!orderId) {
       throw new MedusaError(
@@ -396,19 +468,15 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
     let amountKopecks: number | null;
     try {
       const synced = await this.adapter_.syncStatus(orderId);
-      status = this.sessionStatusFromProviderStatus(
-        synced.providerStatus,
-        null,
-      );
+      status = this.sessionStatusFromMedusa(synced.status);
       amountKopecks =
         (await this.adapter_.getInvoice(orderId))?.amountKopecks ?? null;
-    } catch {
-      const remote = await this.adapter_.getProviderStatus(orderId);
-      status = this.sessionStatusFromProviderStatus(
-        remote.providerStatus,
-        null,
+    } catch (err) {
+      // No raw-status fallback (B2): surface the invariant/FSM failure.
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        `LiqPay retrievePayment failed for ${orderId}: ${err instanceof Error ? err.message : String(err)}`,
       );
-      amountKopecks = remote.amountKopecks;
     }
     return {
       data: {
@@ -435,20 +503,11 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
     }
     try {
       const synced = await this.adapter_.syncStatus(orderId);
-      return {
-        status: this.sessionStatusFromProviderStatus(
-          synced.providerStatus,
-          null,
-        ),
-      };
+      return { status: this.sessionStatusFromMedusa(synced.status) };
     } catch {
-      const remote = await this.adapter_.getProviderStatus(orderId);
-      return {
-        status: this.sessionStatusFromProviderStatus(
-          remote.providerStatus,
-          null,
-        ),
-      };
+      // No raw-status fallback (B2): invariant/FSM failures surface as
+      // the contract `error` status, never a raw provider success.
+      return { status: "error" };
     }
   }
 
@@ -518,6 +577,18 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
         break;
       case "failed":
         action = "failed";
+        break;
+      case "canceled":
+        // Hold voided (authorized -> reversed): a real session action.
+        action = "canceled";
+        break;
+      case "refunded":
+        // Post-capture reversal: Medusa `PaymentActions` has NO refunded
+        // action. The refund is tracked in the ledger (+ refundPayment
+        // flows); the session stays `captured` pending admin/refund
+        // handling. Map to `pending` ONLY here, with this comment — never
+        // for `canceled` (see above).
+        action = "pending";
         break;
       default:
         action = "pending";

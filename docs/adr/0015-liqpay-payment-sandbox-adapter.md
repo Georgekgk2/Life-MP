@@ -76,6 +76,8 @@ LiqPay у callback ехо́їть лише мерчантський `order_id` �
 - якщо storefront/Medusa не надають idempotency_key, вебхук може не знайти сесію Medusa, і джерелом правди стає **реконсиляція**: `authorizePayment`/`getPaymentStatus` (status-дія) + ledger;
 - штучне зіставлення не вигадується.
 
+- **Фаза B виконана 16.12.2026 (локально):** мапінг **1:1 підтверджено** для Store-API-флоу — Medusa передає `context.idempotency_key = payment_session.id` (і дублює його в `data.session_id`), тож LiqPay `order_id` = `payses_…`, а `getWebhookActionAndData` повертає той самий `session_id`, за яким Medusa знаходить сесію. Мапінг ламається у двох випадках: якщо викликач перевизначить `context.idempotency_key` (spread-order — caller wins) або якщо `initiatePayment` піде у фолбек `lp_<uuid>`. `data.session_id` доступний як безпечніше джерело, але провайдер його поки не використовує. `authorizePayment` і далі перепитує LiqPay `status`, тому підроблений (хай і коректно підписаний) callback не авторизує платіж.
+
 ### 2.7. Межі sandbox-реалізації (Scope)
 
 1. Dev/checkout payload: `createPayment` зберігає pending-інвойс у ledger (hold, 980) і повертає `{ checkoutUrl: "https://www.liqpay.ua/api/3/checkout", data, signature, action: "hold" }`; split rules передаються дослівно після базової валідації (масив ≤5, сума == сумі платежу).

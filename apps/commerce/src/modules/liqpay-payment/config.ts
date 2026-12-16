@@ -51,7 +51,11 @@ export function liqpayPaymentModules(env: Env = process.env) {
       options: {
         providers: [
           {
-            resolve: "./src/services/liqpay-payment-provider",
+            // Must be the module-provider entry (ModuleProvider wrapper),
+            // not the plain service class: Medusa iterates the export's
+            // `services` and a bare class crashes the boot with
+            // `moduleProviderServices is not iterable` (ADR 0015).
+            resolve: "./src/modules/liqpay-payment/provider",
             id: "sandbox",
             options: {
               publicKey,

@@ -3,10 +3,11 @@ import type { Metadata } from "next";
 import {
   CatalogBrowser,
   CategoryCard,
+  DemoCatalogNote,
   ProductCard,
   SectionHeading,
 } from "@/components";
-import { getCatalogSnapshot } from "@/catalog/server";
+import { getCatalogSnapshot, resolveCatalogView } from "@/catalog/server";
 import { isShowcaseEnabled } from "@/showcase/server";
 import { ShowcaseCatalog } from "@/showcase/views";
 
@@ -37,11 +38,13 @@ export default async function CatalogPage({
   if (isShowcaseEnabled())
     return <ShowcaseCatalog query={q} type={listingType} />;
 
-  const catalogResult = await getCatalogSnapshot();
+  const catalogView = resolveCatalogView(await getCatalogSnapshot());
 
-  const isCatalogReady = catalogResult.kind === "ready";
-  const categories = isCatalogReady ? catalogResult.snapshot.categories : [];
-  const products = isCatalogReady ? catalogResult.snapshot.products : [];
+  const isCatalogReady = catalogView.kind === "ready";
+  const isDemoCatalogFallback =
+    catalogView.kind === "ready" && catalogView.origin === "demo-fixtures";
+  const categories = isCatalogReady ? catalogView.snapshot.categories : [];
+  const products = isCatalogReady ? catalogView.snapshot.products : [];
 
   return (
     <>
@@ -88,6 +91,7 @@ export default async function CatalogPage({
             aria-label="Вибрані вироби та послуги"
           >
             <div className="page-shell">
+              {isDemoCatalogFallback ? <DemoCatalogNote /> : null}
               <SectionHeading
                 eyebrow="Вітрина"
                 title="Вибрані вироби та послуги"

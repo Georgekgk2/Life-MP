@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import {
   CategoryCard,
+  DemoCatalogNote,
   EventCard,
   PersonCard,
   ProductCard,
@@ -11,7 +12,7 @@ import {
   StoryCard,
 } from "@/components";
 import { charityProjects, events, partners, people, stories } from "@/fixtures";
-import { getCatalogSnapshot } from "@/catalog/server";
+import { getCatalogSnapshot, resolveCatalogView } from "@/catalog/server";
 import { isShowcaseEnabled } from "@/showcase/server";
 import { ShowcaseHome } from "@/showcase/views";
 
@@ -163,11 +164,13 @@ export default async function HomePage() {
     );
   }
 
-  const catalogResult = await getCatalogSnapshot();
+  const catalogView = resolveCatalogView(await getCatalogSnapshot());
 
-  const isCatalogReady = catalogResult.kind === "ready";
-  const categories = isCatalogReady ? catalogResult.snapshot.categories : [];
-  const products = isCatalogReady ? catalogResult.snapshot.products : [];
+  const isCatalogReady = catalogView.kind === "ready";
+  const isDemoCatalogFallback =
+    catalogView.kind === "ready" && catalogView.origin === "demo-fixtures";
+  const categories = isCatalogReady ? catalogView.snapshot.categories : [];
+  const products = isCatalogReady ? catalogView.snapshot.products : [];
 
   return (
     <>
@@ -240,11 +243,14 @@ export default async function HomePage() {
               <p>Вітрина тимчасово недоступна.</p>
             </aside>
           ) : (
-            <div className="content-grid content-grid--cards product-grid">
-              {products.slice(0, 4).map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
+            <>
+              {isDemoCatalogFallback ? <DemoCatalogNote compact /> : null}
+              <div className="content-grid content-grid--cards product-grid">
+                {products.slice(0, 4).map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            </>
           )}
         </div>
       </section>

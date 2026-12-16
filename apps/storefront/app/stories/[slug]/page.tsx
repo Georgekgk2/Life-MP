@@ -3,13 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
+  DemoCatalogNote,
   EmptyState,
   PersonCard,
   ProductCard,
   SectionHeading,
 } from "@/components";
 import { people, stories } from "@/fixtures";
-import { getCatalogProductsBySlugs } from "@/catalog/server";
+import {
+  getCatalogProductsBySlugs,
+  resolveCatalogView,
+} from "@/catalog/server";
 
 type StoryPageProps = Readonly<{
   params: Promise<{
@@ -49,12 +53,16 @@ export default async function StoryPage({ params }: StoryPageProps) {
     (person) => person.slug === story.personSlug,
   );
 
-  const catalogResult = await getCatalogProductsBySlugs(
-    story.relatedProductSlugs,
+  const relatedSlugs: readonly string[] = story.relatedProductSlugs;
+  const catalogView = resolveCatalogView(
+    await getCatalogProductsBySlugs(relatedSlugs),
+    (product) => relatedSlugs.includes(product.slug),
   );
 
-  const isCatalogReady = catalogResult.kind === "ready";
-  const relatedProducts = isCatalogReady ? catalogResult.snapshot.products : [];
+  const isCatalogReady = catalogView.kind === "ready";
+  const isDemoCatalogFallback =
+    catalogView.kind === "ready" && catalogView.origin === "demo-fixtures";
+  const relatedProducts = isCatalogReady ? catalogView.snapshot.products : [];
 
   return (
     <>
@@ -133,11 +141,14 @@ export default async function StoryPage({ params }: StoryPageProps) {
               <p>Каталог тимчасово недоступний.</p>
             </aside>
           ) : relatedProducts.length > 0 ? (
-            <div className="content-grid content-grid--cards">
-              {relatedProducts.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
+            <>
+              {isDemoCatalogFallback ? <DemoCatalogNote compact /> : null}
+              <div className="content-grid content-grid--cards">
+                {relatedProducts.map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            </>
           ) : (
             <EmptyState
               title="Пов’язаних матеріалів поки немає"

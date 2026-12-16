@@ -931,29 +931,52 @@ export class LiqpaySandboxPaymentAdapter {
    * silently desyncing checkout from the ledger and failing every later
    * callback with 422 — mirrors the reasoning in the provider's
    * `updatePayment`.
+   *
+   * Guarding is done under the per-order ledger lock so two concurrent
+   * calls cannot both observe "no invoice" and then race the upsert (the
+   * ledger upsert never changes `amount_kopecks`, so the loser would hand
+   * out a checkout payload whose amount can never be confirmed). An
+   * existing invoice that has already moved past `pending` is rejected
+   * too: re-initiating a paid/authorized hold would issue a payload the
+   * callback path can no longer reconcile.
+   *
+   * Error contract: this framework-free core throws plain `Error` (the
+   * Medusa provider layer is responsible for translating to
+   * `MedusaError`, as it does for `updatePayment`).
    */
   async createPayment(
     input: CreateLiqpayPaymentInput,
   ): Promise<CreateLiqpayPaymentResult> {
     const params = this.buildParams(input);
 
-    const existing = await this.ledger.getInvoice(input.orderId);
-    if (existing && existing.amountKopecks !== input.amountKopecks) {
-      throw new Error(
-        `LiqPay createPayment: amount change after initiation is not supported in sandbox v1 (ledger ${existing.amountKopecks}, requested ${input.amountKopecks} kopecks)`,
-      );
-    }
-    if (!existing) {
-      await this.ledger.saveInvoice({
-        invoiceId: input.orderId,
-        orderId: input.orderId,
-        amountKopecks: input.amountKopecks,
-        currency: LIQPAY_UAH_CURRENCY_CODE,
-        paymentType: "hold",
-        status: "pending",
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+    const release = await this.ledger.acquireLock(input.orderId);
+    try {
+      const existing = await this.ledger.getInvoice(input.orderId);
+      if (existing) {
+        if (existing.amountKopecks !== input.amountKopecks) {
+          throw new Error(
+            `LiqPay createPayment: amount change after initiation is not supported in sandbox v1 (ledger ${existing.amountKopecks}, requested ${input.amountKopecks} kopecks)`,
+          );
+        }
+        if (existing.status !== "pending") {
+          throw new Error(
+            `LiqPay createPayment: invoice ${input.orderId} is ${existing.status}; only pending invoices can be initiated again. Reconcile or refund instead of re-issuing a checkout payload.`,
+          );
+        }
+      } else {
+        await this.ledger.saveInvoice({
+          invoiceId: input.orderId,
+          orderId: input.orderId,
+          amountKopecks: input.amountKopecks,
+          currency: LIQPAY_UAH_CURRENCY_CODE,
+          paymentType: "hold",
+          status: "pending",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
+    } finally {
+      release();
     }
 
     const data = encodeLiqpayData(params);
@@ -1328,6 +1351,14 @@ export class LiqpaySandboxPaymentAdapter {
         );
       }
 
+      // NOTE: the real sandbox `refund` response answers with exactly
+      // `{status, wait_amount, payment_id, result}`; `wait_amount: true`
+      // means "refund not settled yet" and carries no amount, so the
+      // partial/full decision is derived from the REQUESTED amount only.
+      // `wait_amount` is deliberately NOT consulted here: the spike showed
+      // an immediate follow-up `status` still reporting `success`, i.e.
+      // settlement lag has no local effect in sandbox v1. A live rollout
+      // must revisit this (PROVIDER-LEVEL reconciliation).
       if (amountKopecks === invoice.amountKopecks) {
         try {
           await this.ledger.updateInvoiceStatus(orderId, "refunded");

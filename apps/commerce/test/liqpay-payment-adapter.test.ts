@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { BigNumber } from "@medusajs/framework/utils";
 import {
   FakeLiqpayTransport,
+  LiqpayActionResponseSchema,
   LiqpayHttpTransport,
   LiqpayProviderStatusError,
   LiqpayReconciliationError,
@@ -1415,6 +1416,35 @@ describe("Review regressions B3/B4/M1/M4 + nits (adapter)", () => {
     expect((await ledger.getInvoice("lp_idem_1"))?.amountKopecks).toBe(10000);
   });
 
+  it("createPayment refuses to re-initiate an invoice that already left pending (review F2)", async () => {
+    const { ledger, adapter } = makeAdapter();
+    await adapter.createPayment({
+      orderId: "lp_reinit_1",
+      amountKopecks: 10000,
+      description: "re-init guard",
+    });
+    // A hold callback moves the invoice pending -> authorized.
+    expect(
+      (
+        await adapter.processCallback(
+          signedCallback("lp_reinit_1", { amount: "100.00" }),
+        )
+      ).valid,
+    ).toBe(true);
+    expect((await ledger.getInvoice("lp_reinit_1"))?.status).toBe("authorized");
+
+    // Same amount, but a non-pending invoice must not yield a fresh
+    // checkout payload: the callback path could no longer reconcile it.
+    await expect(
+      adapter.createPayment({
+        orderId: "lp_reinit_1",
+        amountKopecks: 10000,
+        description: "re-init guard",
+      }),
+    ).rejects.toThrow("only pending invoices can be initiated again");
+    expect((await ledger.getInvoice("lp_reinit_1"))?.status).toBe("authorized");
+  });
+
   it("provider failure statuses throw LiqpayProviderStatusError with action and err_code (change E)", async () => {
     // captureHold failure.
     {
@@ -1482,6 +1512,44 @@ describe("Review regressions B3/B4/M1/M4 + nits (adapter)", () => {
       expect(err?.errCode).toBe("err_ref");
       expect((await ledger.getInvoice("lp_perr_ref"))?.status).toBe("captured");
     }
+
+    // cancelHold failure (review F5).
+    {
+      const { transport, ledger, adapter } = makeAdapter();
+      await adapter.createPayment({
+        orderId: "lp_perr_can",
+        amountKopecks: 10000,
+        description: "cancel error",
+      });
+      expect(
+        (
+          await adapter.processCallback(
+            signedCallback("lp_perr_can", { amount: "100.00" }),
+          )
+        ).valid,
+      ).toBe(true);
+      await simulateBrowserHold(transport, "lp_perr_can");
+      expect((await ledger.getInvoice("lp_perr_can"))?.status).toBe(
+        "authorized",
+      );
+
+      transport.requestAction = async () => ({
+        status: "failure",
+        err_code: "err_cancel",
+      });
+      const err = await adapter.cancelHold("lp_perr_can").then(
+        () => null,
+        (e: unknown) => e as LiqpayProviderStatusError,
+      );
+      expect(err).toBeInstanceOf(LiqpayProviderStatusError);
+      expect(err?.action).toBe("refund");
+      expect(err?.providerStatus).toBe("failure");
+      expect(err?.errCode).toBe("err_cancel");
+      // No ledger change on provider failure.
+      expect((await ledger.getInvoice("lp_perr_can"))?.status).toBe(
+        "authorized",
+      );
+    }
   });
 
   it("real sandbox refund response shape parses and maps to reversed (spike 2026-12-16)", async () => {
@@ -1509,6 +1577,20 @@ describe("Review regressions B3/B4/M1/M4 + nits (adapter)", () => {
     expect(res.refundedKopecks).toBe(5000);
     // Partial refund keeps the captured status.
     expect((await ledger.getInvoice("lp_ref_shape"))?.status).toBe("captured");
+
+    // Pin the SCHEMA change itself (review F1): the action-response schema
+    // is non-strict, so "it parses" alone does NOT prove `wait_amount` /
+    // `result` are typed — they would be silently stripped on the old
+    // schema. Assert the parsed result actually RETAINS them.
+    const parsed = LiqpayActionResponseSchema.parse({
+      status: "reversed",
+      wait_amount: true,
+      payment_id: 1234567890,
+      result: "ok",
+    });
+    expect(parsed.wait_amount).toBe(true);
+    expect(parsed.result).toBe("ok");
+    expect(JSON.stringify(parsed)).toContain("wait_amount");
   });
 
   it("the full real sandbox callback (37 fields) parses and persists the newly-typed fields", async () => {

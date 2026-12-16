@@ -7,6 +7,9 @@ import {
 } from "../src/modules/ai-draft/gemini-client.js";
 import {
   OPENAI_ASSISTANT_MODEL,
+  OPENROUTER_VISION_MODEL,
+  PUBLIC_ASSISTANT_NEMOTRON_MODEL,
+  PUBLIC_ASSISTANT_OPENROUTER_MODEL,
   checkListingCompliance,
   generateListingDraft,
   requestAssistant,
@@ -155,7 +158,7 @@ describe("unified AI fallback routing", () => {
               total_tokens: 10,
               secret_provider_field: "must-not-log",
             });
-          expect(model).toBe("meta/muse-ember-1.1:free");
+          expect(model).toBe("z-ai/glm-5.3:free");
           return new Response(
             JSON.stringify({
               usage: {
@@ -205,7 +208,7 @@ describe("unified AI fallback routing", () => {
         expect.objectContaining({
           task: "assistant",
           provider: "openrouter",
-          model: "meta/muse-ember-1.1:free",
+          model: "z-ai/glm-5.3:free",
           attempt: 2,
           fallback: true,
           outcome: "success",
@@ -216,7 +219,7 @@ describe("unified AI fallback routing", () => {
         expect.objectContaining({
           task: "moderation",
           provider: "openrouter",
-          model: "meta/muse-ember-1.1:free",
+          model: "z-ai/glm-5.3:free",
           attempt: 1,
           fallback: false,
           outcome: "error",
@@ -322,7 +325,7 @@ describe("unified AI fallback routing", () => {
           const key = new Headers(init?.headers).get("authorization") ?? "";
           calls.push({ provider: "openrouter", model: body.model, key });
           policies.push(body.provider);
-          if (body.model === "meta/muse-ember-1.1:free") {
+          if (body.model === "z-ai/glm-5.3:free") {
             return new Response("{}", { status: 503 });
           }
           expect(body.model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
@@ -351,7 +354,7 @@ describe("unified AI fallback routing", () => {
       },
       {
         provider: "openrouter",
-        model: "meta/muse-ember-1.1:free",
+        model: "z-ai/glm-5.3:free",
         key: "Bearer router-test-key",
       },
       { provider: "openai", model: "gpt-6-luna", key: "openai-test-key" },
@@ -397,7 +400,7 @@ describe("unified AI fallback routing", () => {
           policies.push(
             (JSON.parse(String(init?.body)) as { provider?: unknown }).provider,
           );
-          return body.model === "meta/muse-ember-1.1:free"
+          return body.model === "z-ai/glm-5.3:free"
             ? new Response("{}", { status: 503 })
             : openRouterResponse({ reply: "Готово" });
         }
@@ -416,7 +419,7 @@ describe("unified AI fallback routing", () => {
     expect(calls).toEqual([
       {
         provider: "openrouter",
-        model: "meta/muse-ember-1.1:free",
+        model: "z-ai/glm-5.3:free",
         key: "Bearer router-test-key",
       },
       {
@@ -451,7 +454,7 @@ describe("unified AI fallback routing", () => {
             model: String(body["model"]),
             body,
           });
-          return body["model"] === "meta/muse-ember-1.1:free"
+          return body["model"] === OPENROUTER_VISION_MODEL
             ? new Response(
                 JSON.stringify({
                   choices: [
@@ -483,13 +486,16 @@ describe("unified AI fallback routing", () => {
       ),
     ).rejects.toThrow("gemini_http_503");
     expect(calls.map(({ provider, model }) => [provider, model])).toEqual([
-      ["openrouter", "meta/muse-ember-1.1:free"],
+      ["openrouter", OPENROUTER_VISION_MODEL],
       ["google", GEMINI_MODEL_FLASH_LITE],
     ]);
-    const museContent = (
+    // Photos must go to the multimodal vision model, never the text model.
+    expect(calls[0]?.model).toBe(OPENROUTER_VISION_MODEL);
+    expect(calls[0]?.model).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    const visionContent = (
       calls[0]?.body?.["messages"] as { content: Record<string, unknown>[] }[]
     )[1]?.content;
-    expect(museContent).toContainEqual(
+    expect(visionContent).toContainEqual(
       expect.objectContaining({
         type: "image_url",
         image_url: { url: `data:image/webp;base64,${image}` },
@@ -546,7 +552,7 @@ describe("unified AI fallback routing", () => {
       verdict: "suspicious",
       risk_level: "high",
     });
-    expect(calls).toContain("meta/muse-ember-1.1:free");
+    expect(calls).toContain("z-ai/glm-5.3:free");
     expect(calls).toContain(GEMINI_MODEL_FLASH_LITE);
     expect(calls).not.toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
   });
@@ -905,7 +911,7 @@ describe("unified AI fallback routing", () => {
     );
   });
 
-  it("caps only the Muse moderation attempt at 15 seconds and then uses Gemini fallback", async () => {
+  it("caps only the GLM moderation attempt at 15 seconds and then uses Gemini fallback", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
@@ -941,13 +947,13 @@ describe("unified AI fallback routing", () => {
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
     expect(calls).toContain("openai");
-    expect(calls).toContain("meta/muse-ember-1.1:free");
+    expect(calls).toContain("z-ai/glm-5.3:free");
     expect(calls).toContain("gemini-fallback");
     expect(timeouts).toContain(15_000);
     expect(timeouts).toContain(60_000);
   });
 
-  it("aborts a stalled Muse attempt at 15 seconds and runs Gemini within the shared deadline", async () => {
+  it("aborts a stalled GLM attempt at 15 seconds and runs Gemini within the shared deadline", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_800_000_000_000);
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
@@ -973,7 +979,7 @@ describe("unified AI fallback routing", () => {
         if (requestUrl.includes("api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
-          calls.push("muse");
+          calls.push("glm");
           return new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener(
               "abort",
@@ -993,13 +999,13 @@ describe("unified AI fallback routing", () => {
     await vi.advanceTimersByTimeAsync(15_000);
 
     await expect(moderation).resolves.toEqual(okCompliance);
-    expect(calls).toEqual(["muse", "gemini"]);
+    expect(calls).toEqual(["glm", "gemini"]);
     expect(timeouts).toContain(15_000);
     expect(timeouts).toContain(45_000);
     expect(Date.now()).toBe(1_800_000_015_000);
   });
 
-  it("keeps the shared Muse timeout budget when Gemini fallback is absent", async () => {
+  it("keeps the shared GLM timeout budget when Gemini fallback is absent", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
@@ -1031,7 +1037,7 @@ describe("unified AI fallback routing", () => {
               init?.signal as (AbortSignal & { timeoutMs: number }) | undefined
             )?.timeoutMs,
           });
-          return model === "meta/muse-ember-1.1:free"
+          return model === "z-ai/glm-5.3:free"
             ? new Response("{}", { status: 503 })
             : openRouterResponse(okCompliance);
         }
@@ -1043,13 +1049,13 @@ describe("unified AI fallback routing", () => {
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
     expect(routerAttempts).toEqual([
-      { model: "meta/muse-ember-1.1:free", timeoutMs: 60_000 },
+      { model: "z-ai/glm-5.3:free", timeoutMs: 60_000 },
       { model: "nvidia/nemotron-3-ultra-550b-a55b:free", timeoutMs: 60_000 },
     ]);
     expect(timeouts).toEqual([60_000, 60_000, 60_000]);
   });
 
-  it("uses the remaining shared deadline as the Muse cap and classifies timeout before fallback", async () => {
+  it("uses the remaining shared deadline as the GLM cap and classifies timeout before fallback", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
@@ -1097,7 +1103,7 @@ describe("unified AI fallback routing", () => {
         event: "ai_attempt",
         task: "moderation",
         provider: "openrouter",
-        model: "meta/muse-ember-1.1:free",
+        model: "z-ai/glm-5.3:free",
         outcome: "error",
         error_code: "ai_timeout",
       }),
@@ -1127,7 +1133,7 @@ describe("unified AI fallback routing", () => {
         instructions: "Check synthetic content.",
         data: { text: "synthetic" },
         schema: { type: "object" },
-        model: "meta/muse-ember-1.1:free",
+        model: "z-ai/glm-5.3:free",
         apiKey: "test-key",
         timeoutMs: 5_000,
         validate: (value) => value,
@@ -1158,11 +1164,30 @@ describe("unified AI fallback routing", () => {
         instructions: "Check synthetic content.",
         data: { text: "synthetic" },
         schema: { type: "object" },
-        model: "meta/muse-ember-1.1:free",
+        model: "z-ai/glm-5.3:free",
         apiKey: "test-key",
         timeoutMs: 5_000,
         validate: (value) => value,
       }),
     ).rejects.toThrow("ai_timeout");
+  });
+});
+
+describe("live OpenRouter free-model pins", () => {
+  it("keeps assistant/draft OpenRouter models on the live free list shape", () => {
+    for (const model of [
+      PUBLIC_ASSISTANT_OPENROUTER_MODEL,
+      PUBLIC_ASSISTANT_NEMOTRON_MODEL,
+      OPENROUTER_VISION_MODEL,
+    ]) {
+      expect(model.length).toBeGreaterThan(0);
+      expect(model.endsWith(":free")).toBe(true);
+      expect(model).not.toContain("muse-ember");
+    }
+    // The assistant/draft text OpenRouter primary must be the live GLM free id.
+    expect(PUBLIC_ASSISTANT_OPENROUTER_MODEL).toBe("z-ai/glm-5.3:free");
+    // The photo path must use a distinct multimodal model, never the text model.
+    expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_NEMOTRON_MODEL);
   });
 });

@@ -572,7 +572,7 @@ Public infrastructure accessibility не є application, legal, financial або
 
 ```
 ARTISAN_CABINET_MODE=closed-beta
-ARTISAN_BETA_INVITE_CODE=LIFE-BETA-2ECB02F1
+ARTISAN_BETA_INVITE_CODE=<redacted>
 PUBLIC_INTAKE_TRUST_PROXY=true
 TEAM_PORTAL_ENABLED=true
 SHOWCASE_ENABLED=true

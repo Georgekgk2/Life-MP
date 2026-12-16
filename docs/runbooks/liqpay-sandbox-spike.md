@@ -199,7 +199,14 @@ DATABASE_URL=... pnpm --filter @life/commerce dev   # порт 9000
 ```
 
 Тунель у цьому режимі: `cloudflared tunnel --url http://localhost:9000`.
-Створіть тестовий кошик через Store API, додайте оплату провайдером `pp_liqpay_sandbox`, і зафіксуйте:
+
+**Уточнення за підсумками виконання 16.12.2026 (локально):**
+- Стандартні Store API маршрути `/store/carts*` і `/store/payment-collections*` **вимкнені за дизайном** у `apps/commerce/src/api/middlewares.ts` (404). Для Фази B потрібен тимчасовий allowlist (або Admin API); «створити кошик через Store API» як є — не виконується.
+- Сам `cloudflared`-тунель не використовувався: callback подавався локально з реальним LiqPay-подібним payload і SHA3-підписом. Тобто доставка callback від LiqPay у тунель лишається неперевіреною.
+- Webhook треба викликати на `/hooks/payment/liqpay_sandbox`; `/hooks/payment/pp_liqpay_sandbox` дає `pp_pp_…` і помилку «Unable to retrieve the payment provider».
+- `sender_card_country` у callback має бути **рядком**: числове `804` відхиляється схемою (400), рядкове — проходить.
+
+Створіть тестовий кошик, додайте оплату провайдером `pp_liqpay_sandbox`, і зафіксуйте:
 
 - що реально приходить у `initiatePayment` (`input.context.idempotency_key`, `input.data`) — для цього тимчасово додайте локальний `console.log` у провайдері (не комітити);
 - чи доходить callback на `/hooks/payment/liqpay_sandbox` і який `action/session_id` повертає `getWebhookActionAndData` проти реальної сесії Medusa.
@@ -219,7 +226,7 @@ DATABASE_URL=... pnpm --filter @life/commerce dev   # порт 9000
 | 2   | Серверний hold через `/api/request`    | `hold_wait` або відмова  | **Відмова**: `status=failure, err_code=err_missing, key=card`                           | Прибрати серверну hold-реєстрацію; hold лише браузерним checkout POST             |
 | 3   | Повний набір полів callback            | Список полів поза schema | **37 полів**; відсутні `err_code`, `wait_amount`, `sender_phone`, `card_token`, `sender_email` | Додати типізовані поля (`language`, `mpi_eci`, `agent_commission` тощо) до схеми  |
 | 4   | `hold_completion` + частковий `refund` | Статуси та `wait_amount` | `hold_completion` -> `200 {action:"hold", status:"success"}`; `refund` 0.5 -> `200 {status:"reversed", wait_amount:true, result:"ok"}` (`wait_amount` — boolean) | Розширити `LiqpayActionResponseSchema` (`wait_amount` boolean/number, `result`)    |
-| 5   | (Фаза B) session ↔ order_id            | Збіг або reconciliation  | Не виконувалось у межах спайку                                                          | Reconciliation (`authorizePayment`/`syncStatus` + ledger) лишається джерелом правди |
+| 5   | (Фаза B) session ↔ order_id            | Збіг або reconciliation  | **Фаза B виконано 16.12.2026 локально.** `order_id` = `payses_…` (Medusa `payment_session.id`); `initiatePayment` отримує `context={idempotency_key:"payses_…"}` і `data={session_id:"payses_…"}`; `getWebhookActionAndData` повертає `{action:"authorized", session_id:"payses_…"}` (`hold_wait → authorized`, 100 UAH). Webhook-шлях — `/hooks/payment/liqpay_sandbox` (Medusa сама додає префікс `pp_`). | Мапінг **1:1 підтверджено** для Store-API-флоу; reconciliation лишається джерелом правди, бо `authorizePayment` усе одно перепитує LiqPay `status` |
 
 ## 10. Після спайку
 

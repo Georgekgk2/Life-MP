@@ -19,7 +19,7 @@ export type AiMonitorReport = {
 const MODELS = new Set([
   "gpt-5.4",
   "gpt-6-luna",
-  "meta/muse-ember-1.1:free",
+  "z-ai/glm-5.3:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",

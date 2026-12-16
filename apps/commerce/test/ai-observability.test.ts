@@ -33,7 +33,7 @@ describe("privacy-safe AI observability", () => {
       observeAttempt(
         "draft",
         "openrouter",
-        "meta/muse-ember-1.1:free",
+        "z-ai/glm-5.3:free",
         async () => {
           throw new Error("sensitive raw content");
         },

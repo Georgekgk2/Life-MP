@@ -29,8 +29,9 @@ const MAX_REQUEST_BODY_BYTES = MAX_PHOTO_BYTES * 2 + MAX_REQUEST_JSON_BYTES;
 const IMAGE_TOKEN_RESERVE = 20_000;
 const REQUEST_TIMEOUT_MS = 90_000;
 const ROUTING_TIMEOUT_MS = 110_000;
-const MUSE_MODERATION_TIMEOUT_MS = 15_000;
+const OPENROUTER_MODERATION_TIMEOUT_MS = 15_000;
 const FALLBACK_MODEL = "gpt-6-luna";
+const OPENROUTER_TEXT_MODEL = "z-ai/glm-5.3:free";
 let sharedPool: Pool | null = null;
 
 type OpenAiInput = {
@@ -562,7 +563,7 @@ async function runUnifiedChain(
       run: (attempt) =>
         runOpenRouterModel(
           input,
-          "meta/muse-ember-1.1:free",
+          OPENROUTER_TEXT_MODEL,
           openRouterKey,
           deadline,
           photos,
@@ -769,7 +770,7 @@ export async function requestAssistant(
   );
 }
 
-export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = "meta/muse-ember-1.1:free";
+export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = OPENROUTER_TEXT_MODEL;
 export const PUBLIC_ASSISTANT_GEMINI_MODEL = GEMINI_MODEL_FLASH_LITE;
 export const PUBLIC_ASSISTANT_NEMOTRON_MODEL =
   "nvidia/nemotron-3-ultra-550b-a55b:free";
@@ -1082,7 +1083,7 @@ async function runModerationOpenRouter(
     apiKey: string;
   }[] = [
     {
-      model: "meta/muse-ember-1.1:free",
+      model: OPENROUTER_TEXT_MODEL,
       schemaSupported: true,
       apiKey: key,
     },
@@ -1108,8 +1109,8 @@ async function runModerationOpenRouter(
   for (const { model, schemaSupported, apiKey } of sequence) {
     try {
       const modelDeadline =
-        model === "meta/muse-ember-1.1:free" && hasGeminiFallback
-          ? Math.min(deadline, Date.now() + MUSE_MODERATION_TIMEOUT_MS)
+        model === OPENROUTER_TEXT_MODEL && hasGeminiFallback
+          ? Math.min(deadline, Date.now() + OPENROUTER_MODERATION_TIMEOUT_MS)
           : deadline;
       const result =
         model === "gemini-flash-lite-latest"

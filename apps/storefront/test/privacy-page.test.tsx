@@ -93,7 +93,7 @@ describe("PrivacyPage (/privacy)", () => {
     expect(markup).toContain("публічний ШІ-помічник маркетплейсу активний");
     expect(markup).toContain("контакти автоматично приховуються");
     expect(markup).toContain(
-      "OpenRouter (модель Muse Ember із забороною збору даних провайдером; резерв — Gemini / Nemotron)",
+      "OpenRouter (модель GLM-5.3 із забороною збору даних провайдером; резерв — Gemini / Nemotron)",
     );
     expect(markup).toContain("без збереження історії розмови на сервері");
     // OpenRouter processor row mentions the public assistant as well.

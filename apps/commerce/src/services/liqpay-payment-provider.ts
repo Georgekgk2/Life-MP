@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { Pool } from "pg";
 import {
   AbstractPaymentProvider,
@@ -249,11 +248,21 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
   ): Promise<InitiatePaymentOutput> {
     assertUah(data.currency_code);
     const amountKopecks = amountToKopecks(data.amount);
-    const idempotencyKey = data.context?.idempotency_key;
-    const orderId =
-      typeof idempotencyKey === "string" && idempotencyKey.trim().length > 0
-        ? idempotencyKey
-        : `lp_${crypto.randomUUID()}`;
+    // Medusa's internal payment session id is written to data.session_id
+    // after caller-provided data is spread. context.idempotency_key is
+    // optional and caller-overridable, so it is not a safe session mapping.
+    const sessionId = data.data?.["session_id"];
+    if (
+      typeof sessionId !== "string" ||
+      sessionId.trim().length === 0 ||
+      sessionId !== sessionId.trim()
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "LiqPay initiatePayment requires a valid Medusa session_id",
+      );
+    }
+    const orderId = sessionId;
     const description =
       typeof data.data?.["description"] === "string" &&
       (data.data["description"] as string).trim().length > 0
@@ -272,6 +281,7 @@ export class LiqpayPaymentProvider extends AbstractPaymentProvider<LiqpayProvide
       data: {
         id: orderId,
         order_id: orderId,
+        session_id: sessionId,
         checkout_url: created.checkoutUrl,
         // `data` + `signature` are public-safe: the signature is computed
         // over the public payload and reveals nothing about the key.

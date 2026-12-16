@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FAQ_TOPICS, type FaqTopic } from "@/data/faq-assistant-data";
+import { formatHryvnia } from "@/formatters";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -388,7 +389,9 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
                           </span>
                           {suggestion.price_uah !== null && (
                             <span className="chatbot-ai-suggestion__price">
-                              {`${suggestion.price_uah} грн`}
+                              <data value={suggestion.price_uah}>
+                                {formatHryvnia(suggestion.price_uah)}
+                              </data>
                             </span>
                           )}
                         </Link>

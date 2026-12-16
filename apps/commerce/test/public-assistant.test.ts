@@ -138,7 +138,7 @@ describe("isPublicAiAssistantEnabled", () => {
 });
 
 describe("requestPublicAssistant free-only chain", () => {
-  it("calls OpenRouter Muse Ember first and never OpenAI over real fetch", async () => {
+  it("calls OpenRouter GLM-5.3 first and never OpenAI over real fetch", async () => {
     enablePublicAiAssistant();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const calls: { url: string; body: Record<string, unknown> }[] = [];
@@ -187,7 +187,7 @@ describe("requestPublicAssistant free-only chain", () => {
     ]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("openrouter.ai");
-    expect(calls[0]?.body["model"]).toBe("meta/muse-ember-1.1:free");
+    expect(calls[0]?.body["model"]).toBe("z-ai/glm-5.3:free");
     expect(calls[0]?.body["provider"]).toEqual({ data_collection: "deny" });
     expect(calls.some((call) => call.url.includes("api.openai.com"))).toBe(
       false,
@@ -197,7 +197,7 @@ describe("requestPublicAssistant free-only chain", () => {
     ).toBe(false);
   });
 
-  it("falls back muse -> gemini flash-lite -> nemotron without OpenAI", async () => {
+  it("falls back glm -> gemini flash-lite -> nemotron without OpenAI", async () => {
     enablePublicAiAssistant();
     const seen: PublicAssistantRequesterArgs[] = [];
     __setPublicAssistantRequesterForTest(async (args) => {
@@ -213,7 +213,7 @@ describe("requestPublicAssistant free-only chain", () => {
 
     expect(result.reply).toBe("Готово");
     expect(seen.map((step) => step.model)).toEqual([
-      "meta/muse-ember-1.1:free",
+      "z-ai/glm-5.3:free",
       "gemini-flash-lite-latest",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
     ]);
@@ -500,7 +500,7 @@ describe("POST /public/marketplace-assistant", () => {
       ],
     });
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.model).toBe("meta/muse-ember-1.1:free");
+    expect(seen[0]?.model).toBe("z-ai/glm-5.3:free");
     const data = seen[0]?.input.data as {
       message: string;
       history: Array<{ text: string }>;

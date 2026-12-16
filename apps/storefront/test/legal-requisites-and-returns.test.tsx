@@ -81,7 +81,7 @@ describe("ReturnsPage (/returns)", () => {
     expect(markup).toContain("+380632599229");
     expect(markup).toContain("номер замовлення");
     expect(markup).toContain(
-      "Витрати на зворотну доставку узгоджуються з продавцем",
+      "Витрати на зворотну доставку товару несе покупець",
     );
     expect(markup).toContain("відповідно до законодавства України");
   });

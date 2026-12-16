@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { UnifiedSearchSuggestion } from "@life/types";
 import { getSearchProvider } from "../search";
 import { products as fixtureProducts } from "../fixtures";
+import { formatHryvnia } from "@/formatters";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -297,16 +298,38 @@ export function SearchAutocompleteModal({
                       >
                         {item.title}
                       </strong>
-                      {item.subtitle && (
-                        <span
-                          style={{
-                            color: "var(--color-ink-muted)",
-                            fontSize: "0.8rem",
-                          }}
-                        >
-                          {item.subtitle}
-                        </span>
-                      )}
+                      <span
+                        style={{
+                          display: "flex",
+                          alignItems: "baseline",
+                          gap: "0.5rem",
+                          textAlign: "right",
+                        }}
+                      >
+                        {item.subtitle && (
+                          <span
+                            style={{
+                              color: "var(--color-ink-muted)",
+                              fontSize: "0.8rem",
+                            }}
+                          >
+                            {item.subtitle}
+                          </span>
+                        )}
+                        {typeof item.priceUah === "number" && (
+                          <data
+                            value={item.priceUah}
+                            style={{
+                              color: "var(--color-accent-strong)",
+                              fontSize: "0.9rem",
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {formatHryvnia(item.priceUah)}
+                          </data>
+                        )}
+                      </span>
                     </Link>
                   ))}
                 </div>

@@ -4,26 +4,26 @@ import { join } from "node:path";
 import { load as loadYaml } from "js-yaml";
 import { z } from "zod";
 
-export const DEMO_UPDATE_ID = "DEMO-UPDATE-1e0fbd6" as const;
+export const DEMO_UPDATE_ID = "DEMO-UPDATE-f2df9a7" as const;
 export const DEMO_UPDATE_ENVIRONMENT = "public-demo" as const;
 export const DEMO_UPDATE_HOST = "34.139.21.224" as const;
 export const DEMO_UPDATE_SSH_USER = "medgemma-user" as const;
 export const DEMO_UPDATE_PUBLIC_ORIGIN = "https://life-mp.pp.ua" as const;
 export const DEMO_UPDATE_SOURCE_COMMIT =
-  "1e0fbd68661a9a2c4c17135a829c4eb33b4cc61d" as const;
-export const DEMO_UPDATE_RELEASE_RUN_ID = 49779714276 as const;
+  "f2df9a7e052668ac68892297c24d72196c13c077" as const;
+export const DEMO_UPDATE_RELEASE_RUN_ID = 49807431885 as const;
 export const DEMO_UPDATE_COMPOSE_PATH =
   "deploy/docker-compose.prod.yml" as const;
 export const DEMO_UPDATE_PROJECT_NAME = "life-mp" as const;
 export const DEMO_UPDATE_HOST_DEPLOY_DIRECTORY =
   "/opt/life-mp/current/deploy" as const;
 export const DEMO_UPDATE_HOST_BACKUP_DIRECTORY =
-  "/var/backups/life-mp/demo-1e0fbd6" as const;
+  "/var/backups/life-mp/demo-f2df9a7" as const;
 
 export const DEMO_UPDATE_COMMERCE_IMAGE =
-  "ghcr.io/georgekgk2/life-commerce@sha256:69772e788f1b4682a4e292331bca90c472e6581319cf41121b78533912fee70b" as const;
+  "ghcr.io/georgekgk2/life-commerce@sha256:1cee43bc3c062317cfc135bbc1e7265ccdbf9f33e1542eb671f588fa4f2ea3fe" as const;
 export const DEMO_UPDATE_STOREFRONT_IMAGE =
-  "ghcr.io/georgekgk2/life-storefront@sha256:3f17597b8db4d3e585df9060b3c0ce018f687c6870c592b73fa3535135d48561" as const;
+  "ghcr.io/georgekgk2/life-storefront@sha256:fdb6bb40549963c67738ab67391bc5694bb40280819137fd647bd39cb6985848" as const;
 
 export const DEMO_UPDATE_RUNNER_PATH =
   "scripts/promote-public-demo.mjs" as const;

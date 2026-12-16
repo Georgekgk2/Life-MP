@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-f2df9a7",
+    "id": "DEMO-UPDATE-ae4ddca",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "f2df9a7e052668ac68892297c24d72196c13c077",
-    "release_run_id": 49807431885,
+    "source_commit": "ae4ddca64804b649d8f31370e42ccd144aff06d2",
+    "release_run_id": 49835639448,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-f2df9a7",
+    "host_backup_directory": "/var/backups/life-mp/demo-ae4ddca",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:1cee43bc3c062317cfc135bbc1e7265ccdbf9f33e1542eb671f588fa4f2ea3fe",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:fdb6bb40549963c67738ab67391bc5694bb40280819137fd647bd39cb6985848"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:a99285b9c7d7ce2d40a798a25b210486a390c3a3320e4f891b8fad36663c5abe",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:4fd2ad52db9c5a82ee7c246b402d292294adfb2360242e3b15913355ec5428f4"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "7bd03aba4f834fc768e7f6971aa3f15da9544e6d3968826fa0080375ef19d73f"
+      "sha256": "04fd27ffbb2e9ff4ced8f90606389c3fc27662cc43c5a4e53f4eb53763fcbc8d"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-f2df9a7 runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-f2df9a7 publishes the visible UAH prices across the demo catalog/search/assistant (PR #304), the buyer-pays return-shipping rule on /returns (PR #304) and the live OpenRouter model repin (GLM-5.3 for text, Nemotron VL for photos; PR #303) for payment-provider verification. No schema migration between 1e0fbd6 and f2df9a7; cumulative schema remains 197 migrations. No env change and no gate change: allow_live_payment_gateway stays false, COM-1/COM-2/COM-3 remain open, and ARTISAN_CABINET_MODE=closed-beta must remain set in prod.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked. Only the hash-bound DEMO-UPDATE-ae4ddca runner may perform its fixed public-demo operations after exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-ae4ddca publishes the guaranteed ₴ price visibility in demo mode: when the live catalog snapshot is unavailable, the demo listing surfaces render fixture items with prices and an explicit demonstration disclosure (PR #308), behind a fail-closed gate that requires CATALOG_SOURCE=fixtures and a public-demo/development/test runtime. No schema migration between f2df9a7 and ae4ddca; cumulative schema remains 197 migrations. No env change and no gate change: allow_live_payment_gateway stays false, COM-1/COM-2/COM-3 remain open, ARTISAN_CABINET_MODE=closed-beta must remain set in prod.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

@@ -33,19 +33,20 @@ Sandbox-адаптер LiqPay складається з двох шарів:
 - Реєстрація модуля в `medusa-config.ts` виконується через `liqpayPaymentModules()` (`apps/commerce/src/modules/liqpay-payment/config.ts`), який повертає `[]`, доки обидва env (`LIQPAY_SANDBOX_PUBLIC_KEY`, `LIQPAY_SANDBOX_PRIVATE_KEY`) не присутні та не мають префікса `sandbox_`. Без них prod-поведінка незмінна (прецедент Resend). `pg.Pool` створюється лише всередині env-present гілки; якщо sandbox-ключі присутні, а `DATABASE_URL` відсутній — конфіг кидає явну помилку (fail-closed, без тихого fallback на pg defaults). У Medusa 2.18 `AbstractPaymentProvider` не має lifecycle-хука для завершення пулу: пул живе протягом життя процесу (прийнятно для sandbox-шляху).
 - Прапор **`allow_live_payment_gateway: false`** у `infra/deployment-policy.json` залишається недоторканим; жодних змін у `deploy/docker-compose*.yml` не вноситься; провайдер у production compose не реєструється.
 
-### 2.3. Підпис: підписання SHA1, верифікація SHA1 або SHA3-256
+### 2.3. Підпис: підписання SHA3-256, верифікація SHA3-256 або SHA1
 
 - Формат LiqPay: `data = base64(JSON)`, підпис обчислюється над `privateKey + data + privateKey`; у JSON надсилаються `version: 7` та `public_key`, `private_key` ніколи не потрапляє в payload.
-- **Підписання (signer): SHA1** — як у офіційному SDK.
-- **Верифікація (verifier): SHA1 або SHA3-256** — документація LiqPay у прозі згадує SHA3-256, а SDK використовує SHA1; розбіжність недостовірно задокументована, тому верифікатор приймає обидва алгоритми (constant-time порівняння `timingSafeEqual` на буферах рівної довжини) і логує, який алгоритм спрацював, без секретів.
-- **Step-zero spike не виконано:** який саме алгоритм (і чи обидва) реально використовує sandbox LiqPay, треба підтвердити реальними sandbox-ключами до будь-якого розгляду бойового ввімкнення. До цього моменту dual-verify — свідомий захисний компроміс, а не доведений факт. Процедура виконання спайку: [runbook](../runbooks/liqpay-sandbox-spike.md).
+- **Підписання (signer): SHA3-256** — підтверджено step-zero spike з реальними sandbox-ключами (2026-12-16). І серверний API (`/api/request`), і браузерний checkout-POST (`/api/3/checkout`) **відхиляють SHA1** (`status=error, err_code=invalid_signature`); той самий запит із SHA3-256 приймається. Усі вихідні виклики підписуються `signLiqpayDataSha3`; `signLiqpayData` (SHA1) збережено лише для тестових векторів і **не** використовується для вихідних запитів.
+- **Верифікація (verifier): SHA3-256 або SHA1** — спершу перевіряється SHA3-256 (підтверджений алгоритм провайдера), потім SHA1; порівняння constant-time (`timingSafeEqual` на буферах рівної довжини) з логуванням лише імені алгоритму, без секретів. Dual-accept лишається свідомим рішенням про толерантну верифікацію, а не твердженням, що SHA1 ще чинний для вихідних запитів.
+- **Hold-реєстрація: лише браузерний checkout.** Серверний `action:"hold"` через `/api/request` **відхиляється** (`status=failure, err_code=err_missing, key=card`), тому `createPayment` не робить жодного транспортного виклику: зберігає `pending`-інвойс у ledger (обов'язково — callback повертає `422` для невідомого інвойсу) і повертає checkout-payload (`data` + SHA3-256-підпис) для браузерного POST. Повторний `createPayment` з тим самим `orderId` і тією ж сумою ідемпотентний; з іншою сумою — відхиляється, щоб не розсинхронізувати checkout і ledger.
+- **Набір полів callback** підтверджено реальним callback (37 полів, див. §2.4): `LiqpayCallbackSchema` розширено типізованими полями (`language`, `mpi_eci`, `agent_commission`, `receiver_commission`, `sender_bonus`, `sender_commission`, `amount_bonus`, `amount_credit`, `amount_debit`, `amount_debit_total`, `currency_credit`, `currency_debit`). Відповідь `refund` (`{status:"reversed", wait_amount:true, payment_id, result}`) розбирається схемою дій: `LiqpayActionResponseSchema` приймає `wait_amount` (boolean/number — у реальній відповіді boolean) та `result` (string). Процедура спайку: [runbook](../runbooks/liqpay-sandbox-spike.md).
 
 ### 2.4. Вебхук (callback): fail-closed, ідемпотентно, без PII
 
 Конвеєр `processCallback({ dataB64, signature })` повторює контракт ADR 0014:
 
 1. Відсутній підпис -> `401`; невалідний підпис (обидва алгоритми) -> `401`; жодних змін стану.
-2. Base64/JSON-парсинг -> `400`; Zod-валідація `LiqpayCallbackSchema` (коерція числових рядків `payment_id`/`amount`/epoch-ms дат, `currency: "UAH"`, обов'язкові `order_id` і `public_key`) -> `400`. Схема **не** є `.strict()`: невідомі поля LiqPay відсікаються (strip), а не відхиляють легітимний callback — інакше провайдер мапив би `400` у `pending` і подія мовчки губилася б без ретраю з боку LiqPay. Типізовані поля включають документовані (`acq_id`, `liqpay_order_id`, `ip`, `sender_card_type`, `amt` тощо); валідації підлягають усі поля, від яких залежить адаптер.
+2. Base64/JSON-парсинг -> `400`; Zod-валідація `LiqpayCallbackSchema` (коерція числових рядків `payment_id`/`amount`/epoch-ms дат, `currency: "UAH"`, обов'язкові `order_id` і `public_key`) -> `400`. Схема **не** є `.strict()`: невідомі поля LiqPay відсікаються (strip), а не відхиляють легітимний callback — інакше провайдер мапив би `400` у `pending` і подія мовчки губилася б без ретраю з боку LiqPay. Типізовані поля включають документовані (`acq_id`, `liqpay_order_id`, `ip`, `sender_card_type`, `amt` тощо); валідації підлягають усі поля, від яких залежить адаптер. Реальний sandbox-callback (2026-12-16) підтвердив 37 полів; розбіжності зі схемою (наприклад, `language`, `mpi_eci`, `agent_commission`, `receiver_commission`, `sender_bonus`, `sender_commission`, `amount_bonus`, `amount_credit`, `amount_debit`, `amount_debit_total`, `currency_credit`, `currency_debit`) додано типізованими, тож вони потрапляють у розпарсений payload, а не відсікаються. `sender_bonus`/`sender_commission` додатково прибираються PII-редакцією за префіксом `sender_`.
 3. **Мінімізація PII:** у ledger зберігається редаґований **розпарсений** (post-Zod-strip) payload, а не сирий JSON: невідомі поля не потрапляють у сховище взагалі, а поля `sender_*`, `card_token`, `customer` та `ip` додатково вирізаються перед збереженням. Хеш події при цьому лишається за сирим `dataB64` (п. 5).
 4. Бізнес-інваріанти (збіг `public_key`, валюта UAH, сума у копійках == сумі інвойсу) -> `422`; невідомий інвойс -> `422`.
 5. `payloadHash = sha256(dataB64)`; атомарне застосування в ledger (`PostgresWebhookEventLedger(pool, "liqpay")` у prod, in-memory фейк у тестах); конфлікт хешу на тому самому ключі події -> `409`; дубль -> валідна відповідь-дубль (200-еквівалент).
@@ -95,10 +96,10 @@ LiqPay у callback ехо́їть лише мерчантський `order_id` �
 
 ### Негативні та ризики
 
-- **Алгоритм підпису sandbox не підтверджено spike-ом** (SHA1 за SDK vs SHA3-256 за прозою документації) — потрібен step-zero прогін із реальними sandbox-ключами.
+- **Алгоритм підпису sandbox підтверджено spike-ом (2026-12-16): SHA3-256** (SHA1 відхиляється і сервером, і checkout-формою). Використовуйте `signLiqpayDataSha3` для всіх вихідних запитів.
 - Обмеження session-id mapping (п. 2.6): без idempotency_key вебхук може промахнутися повз сесію Medusa; потрібна дисципліна виклику з боку storefront/Medusa або реконсиляційний воркфлоу.
-- Невідомі поля callback відсікаються схемою (strip); семантика нових полів LiqPay невідома до spike-у, тож розширення типізованих полів — лише через оновлення схеми з тестами.
-- Реєстрація hold через server API (`{baseUrl}request`) потребує підтвердження splice-ом: класичний checkout-flow LiqPay — це браузерний POST на `/api/3/checkout`.
+- Невідомі поля callback відсікаються схемою (strip); семантика нових полів LiqPay визначається через оновлення схеми з тестами за підтвердженим набором полів (2026-12-16).
+- **Hold реєструється лише браузерним checkout**: серверний `action:"hold"` через `{baseUrl}request` відхиляється (`err_missing`/`card`), тому `createPayment` більше не робить серверної реєстрації — лише зберігає `pending`-інвойс і повертає checkout-payload.
 
 ### Що залишається суворо заблокованим
 
@@ -116,7 +117,7 @@ LiqPay у callback ехо́їть лише мерчантський `order_id` �
 | **Idempotency & FSM**                 | Тести: дубль -> duplicate, hash-конфлікт -> `409`, backward-перехід заборонено                       | `ВЕРИФІКОВАНО (unit)`                            | Технічний власник |
 | **Sandbox-арм**                       | Тести: `validateOptions` і конфіг відхиляють non-`sandbox_` ключі; без env реєструється `[]`          | `ВЕРИФІКОВАНО (unit)`                            | Security-власник  |
 | **PII minimization**                  | Тест: `sender_*`/`card_token` відсутні у збереженому raw payload                                    | `ВЕРИФІКОВАНО (unit)`                            | Security-власник  |
-| **Step-zero spike із sandbox-ключами** | Реальний sandbox-прогін: алгоритм підпису, поля callback, реєстрація hold через API                  | `НЕ ВИКОНАНО — spike pending`                    | Технічний власник |
+| **Step-zero spike із sandbox-ключами** | Реальний sandbox-прогін: алгоритм підпису, поля callback, реєстрація hold через API                  | `ВИКОНАНО (2026-12-16, sandbox)` — SHA3-256; hold лише через checkout | Технічний власник |
 | **Збереження заборони бойових оплат** | `verify-deployment-containment.mjs` проходить; політика та compose без змін                          | `ДІЄ / VERIFIED`                                 | Security-власник  |
 
 ---
@@ -139,8 +140,8 @@ LiqPay у callback ехо́їть лише мерчантський `order_id` �
    - Тонка Medusa-обгортка `LiqpayPaymentProvider` (контракт v2.18);
    - Env-gated реєстрація через `liqpayPaymentModules()`; ledger — `PostgresWebhookEventLedger(pool, "liqpay")`;
    - Повний unit-набір: підписи, FSM, ідемпотентність, HTTP-транспорт із stubbed fetch, provider-юніти, env-gating.
-2. **Step-zero spike із реальними sandbox-ключами (обов'язково перед будь-яким live-розглядом):**
-   - Підтвердити алгоритм підпису на живих sandbox callback;
-   - Підтвердити повний набір полів callback та відповідей API;
-   - Підтвердити маршрут реєстрації hold (server `request` vs браузерний checkout POST).
+2. **Step-zero spike із реальними sandbox-ключами — ВИКОНАНО 2026-12-16:**
+   - Підтверджено алгоритм підпису: SHA3-256 (SHA1 відхиляється сервером і checkout-формою);
+   - Підтверджено набір полів callback (37) та відповідей API (`hold_completion` -> `success`; `refund` -> `reversed` + `wait_amount:true`);
+   - Підтверджено маршрут реєстрації hold: **лише браузерний checkout POST** (серверний `request` відхиляє `hold` з `err_missing`/`card`).
 3. **Live enablement (окремий GO):** лише після закриття `COM-1`/`COM-2`/`COM-3`, юридичного рев'ю та окремого рішення власника; до того моменту `allow_live_payment_gateway: false` і відсутність реєстрації у production compose незмінні.

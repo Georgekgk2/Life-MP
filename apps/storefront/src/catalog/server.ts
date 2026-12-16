@@ -1,4 +1,7 @@
-import type { StorefrontCatalogSnapshot } from "@life/types";
+import type {
+  StorefrontCatalogProduct,
+  StorefrontCatalogSnapshot,
+} from "@life/types";
 import {
   categories as fixtureCategories,
   products as fixtureProducts,
@@ -12,6 +15,16 @@ export type CatalogReadResult =
       source: "medusa";
       reason: "missing_configuration" | "upstream_error" | "invalid_response";
     }>;
+
+function mapFixtureCategories() {
+  return fixtureCategories.map((c) => ({
+    id: c.id,
+    slug: c.slug,
+    name: c.name,
+    description: c.description,
+    imageSrc: c.imageSrc,
+  }));
+}
 
 /**
  * Synthetic fixture products additionally carry the real-listing fields the
@@ -99,13 +112,7 @@ export async function getCatalogSnapshot(): Promise<CatalogReadResult> {
       };
     }
 
-    const categories = fixtureCategories.map((c) => ({
-      id: c.id,
-      slug: c.slug,
-      name: c.name,
-      description: c.description,
-      imageSrc: c.imageSrc,
-    }));
+    const categories = mapFixtureCategories();
 
     const products = mapFixtureProducts();
 
@@ -134,13 +141,7 @@ export async function getCatalogSnapshot(): Promise<CatalogReadResult> {
     };
   }
   if (source === "fixtures") {
-    const categories = fixtureCategories.map((c) => ({
-      id: c.id,
-      slug: c.slug,
-      name: c.name,
-      description: c.description,
-      imageSrc: c.imageSrc,
-    }));
+    const categories = mapFixtureCategories();
 
     const products = mapFixtureProducts();
 
@@ -262,4 +263,94 @@ export async function getCatalogProductsByProvider(
       products: filteredProducts,
     },
   };
+}
+
+/**
+ * Demonstration runtimes in which the static demo fixtures may still be shown
+ * when the live catalog snapshot is not available. A real production runtime
+ * (`LIFE_RUNTIME_ENV=production`, or `NODE_ENV=production` without an explicit
+ * demo/test runtime) is never included, so the commercial catalog stays
+ * fail-closed.
+ */
+const DEMO_FIXTURE_RUNTIMES: ReadonlySet<string> = new Set([
+  "public-demo",
+  "development",
+  "test",
+]);
+
+/**
+ * Explicit opt-in gate for the demo-fixture view fallback: `CATALOG_SOURCE`
+ * must be literally `fixtures` (never the implicit default and never `medusa`)
+ * and the active runtime must be in the demonstration/test allowlist, so
+ * `LIFE_RUNTIME_ENV=production` (and `NODE_ENV=production` without an explicit
+ * demo runtime) always stays fail-closed.
+ */
+function isExplicitFixtureDemoRuntime(): boolean {
+  if (process.env["CATALOG_SOURCE"] !== "fixtures") {
+    return false;
+  }
+  const runtimeEnvironment =
+    process.env["LIFE_RUNTIME_ENV"] || process.env["NODE_ENV"] || "";
+  return DEMO_FIXTURE_RUNTIMES.has(runtimeEnvironment);
+}
+
+/**
+ * Static demo snapshot built from `@/fixtures`, or `null` when the active
+ * runtime must not serve fixtures. Used only as a presentation fallback so the
+ * demo listing surfaces keep showing prices in ₴ when the live snapshot is
+ * missing; it never replaces `getCatalogSnapshot` on a real production runtime.
+ */
+export function getDemoFixtureSnapshot(): StorefrontCatalogSnapshot | null {
+  if (!isExplicitFixtureDemoRuntime()) {
+    return null;
+  }
+  return {
+    source: "fixtures",
+    categories: mapFixtureCategories(),
+    products: mapFixtureProducts(),
+  };
+}
+
+export type CatalogViewResult =
+  | Readonly<{
+      kind: "ready";
+      origin: "live" | "demo-fixtures";
+      snapshot: StorefrontCatalogSnapshot;
+    }>
+  | Readonly<{
+      kind: "unavailable";
+      source: "medusa";
+      reason: "missing_configuration" | "upstream_error" | "invalid_response";
+    }>;
+
+/**
+ * Pure view-level resolver for the demo listing surfaces. It keeps the live
+ * snapshot behaviour first and only when that read is unavailable falls back to
+ * the demo fixtures under the explicit demo/test gate above. Kept pure (the
+ * caller passes the `getCatalogSnapshot` result) so the demo fallback cannot
+ * bypass call-site read handling, caching or test doubles.
+ */
+export function resolveCatalogView(
+  result: CatalogReadResult,
+  productFilter?: (product: StorefrontCatalogProduct) => boolean,
+): CatalogViewResult {
+  if (result.kind === "ready") {
+    return { kind: "ready", origin: "live", snapshot: result.snapshot };
+  }
+
+  const demoSnapshot = getDemoFixtureSnapshot();
+  if (demoSnapshot) {
+    return {
+      kind: "ready",
+      origin: "demo-fixtures",
+      snapshot: productFilter
+        ? {
+            ...demoSnapshot,
+            products: demoSnapshot.products.filter(productFilter),
+          }
+        : demoSnapshot,
+    };
+  }
+
+  return result;
 }

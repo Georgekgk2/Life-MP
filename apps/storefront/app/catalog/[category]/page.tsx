@@ -2,8 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { CatalogBrowser, EmptyState, SectionHeading } from "@/components";
-import { getCatalogSnapshot } from "@/catalog/server";
+import {
+  CatalogBrowser,
+  DemoCatalogNote,
+  EmptyState,
+  SectionHeading,
+} from "@/components";
+import { getCatalogSnapshot, resolveCatalogView } from "@/catalog/server";
 import { getCategoryLabel, isShowcaseEnabled } from "@/showcase/server";
 import { ShowcaseCatalog } from "@/showcase/views";
 import { categories as fixtureCategories } from "@/fixtures";
@@ -31,15 +36,15 @@ export async function generateMetadata({
   if (isShowcaseEnabled()) {
     return { title: getCategoryLabel(categorySlug) ?? "Каталог" };
   }
-  const catalogResult = await getCatalogSnapshot();
+  const catalogView = resolveCatalogView(await getCatalogSnapshot());
 
-  if (catalogResult.kind === "unavailable") {
+  if (catalogView.kind === "unavailable") {
     throw new Error(
       "CATALOG_UNAVAILABLE: Medusa catalog service is unreachable or not configured",
     );
   }
 
-  const category = catalogResult.snapshot.categories.find(
+  const category = catalogView.snapshot.categories.find(
     ({ slug }) => slug === categorySlug,
   );
 
@@ -69,15 +74,16 @@ export default async function CategoryPage({
     );
   }
 
-  const catalogResult = await getCatalogSnapshot();
+  const catalogView = resolveCatalogView(await getCatalogSnapshot());
 
-  if (catalogResult.kind === "unavailable") {
+  if (catalogView.kind === "unavailable") {
     throw new Error(
       "CATALOG_UNAVAILABLE: Medusa catalog service is unreachable or not configured",
     );
   }
 
-  const category = catalogResult.snapshot.categories.find(
+  const isDemoCatalogFallback = catalogView.origin === "demo-fixtures";
+  const category = catalogView.snapshot.categories.find(
     ({ slug }) => slug === categorySlug,
   );
 
@@ -85,7 +91,7 @@ export default async function CategoryPage({
     notFound();
   }
 
-  const categoryProducts = catalogResult.snapshot.products.filter(
+  const categoryProducts = catalogView.snapshot.products.filter(
     (product) => product.categorySlug === category.slug,
   );
 
@@ -121,9 +127,10 @@ export default async function CategoryPage({
             title={`Усі матеріали напряму «${category.name}»`}
             description="Використовуйте пошук та фільтри нижче для звуження переліку."
           />
+          {isDemoCatalogFallback ? <DemoCatalogNote /> : null}
           {categoryProducts.length > 0 ? (
             <CatalogBrowser
-              categories={catalogResult.snapshot.categories}
+              categories={catalogView.snapshot.categories}
               products={categoryProducts}
               initialCategorySlug={category.slug}
             />

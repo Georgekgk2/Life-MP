@@ -18,6 +18,7 @@ export { CustomerLoginForm } from "./customer-login-form";
 export { CustomerRegisterForm } from "./customer-register-form";
 export { CustomerForgotPasswordForm } from "./customer-forgot-password-form";
 export { CustomerResetPasswordForm } from "./customer-reset-password-form";
+export { DemoCatalogNote } from "./demo-catalog-note";
 export { EmptyState } from "./empty-state";
 export { EventCard } from "./event-card";
 export { ModerationDashboard } from "./moderation-dashboard";

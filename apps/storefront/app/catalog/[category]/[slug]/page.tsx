@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import {
   AddToCartButton,
+  DemoCatalogNote,
   ProductCard,
   ProductMediaViewer,
   ProductReviewsSection,
@@ -11,7 +12,7 @@ import {
   SectionHeading,
 } from "@/components";
 import { getProductReviews } from "@/reviews/server";
-import { getCatalogSnapshot } from "@/catalog/server";
+import { getCatalogSnapshot, resolveCatalogView } from "@/catalog/server";
 import {
   fetchPublicListingServiceReviews,
   getShowcaseListings,
@@ -76,15 +77,15 @@ export async function generateMetadata({
       description: "Запитувана позиція відсутня у вітрині.",
     };
   }
-  const catalogResult = await getCatalogSnapshot();
+  const catalogView = resolveCatalogView(await getCatalogSnapshot());
 
-  if (catalogResult.kind === "unavailable") {
+  if (catalogView.kind === "unavailable") {
     throw new Error(
       "CATALOG_UNAVAILABLE: Medusa catalog service is unreachable or not configured",
     );
   }
 
-  const product = catalogResult.snapshot.products.find(
+  const product = catalogView.snapshot.products.find(
     (p) => p.slug === productSlug && p.categorySlug === categorySlug,
   );
 
@@ -136,15 +137,16 @@ export default async function ProductDetailPage({
     notFound();
   }
 
-  const catalogResult = await getCatalogSnapshot();
+  const catalogView = resolveCatalogView(await getCatalogSnapshot());
 
-  if (catalogResult.kind === "unavailable") {
+  if (catalogView.kind === "unavailable") {
     throw new Error(
       "CATALOG_UNAVAILABLE: Medusa catalog service is unreachable or not configured",
     );
   }
 
-  const { snapshot } = catalogResult;
+  const isDemoCatalogFallback = catalogView.origin === "demo-fixtures";
+  const { snapshot } = catalogView;
   const category = snapshot.categories.find((c) => c.slug === categorySlug);
   const product = snapshot.products.find(
     (p) => p.slug === productSlug && p.categorySlug === categorySlug,
@@ -303,6 +305,8 @@ export default async function ProductDetailPage({
                   </span>
                 )}
               </div>
+
+              {isDemoCatalogFallback ? <DemoCatalogNote compact /> : null}
 
               {/* Pricing & Cart Action */}
               <div

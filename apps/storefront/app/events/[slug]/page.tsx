@@ -3,13 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
+  DemoCatalogNote,
   EventCard,
   PersonCard,
   ProductCard,
   SectionHeading,
 } from "@/components";
 import { events, people } from "@/fixtures";
-import { getCatalogProductsBySlugs } from "@/catalog/server";
+import {
+  getCatalogProductsBySlugs,
+  resolveCatalogView,
+} from "@/catalog/server";
 
 type EventPageProps = Readonly<{
   params: Promise<{
@@ -47,12 +51,16 @@ export default async function EventPage({ params }: EventPageProps) {
 
   const hostPerson = people.find((person) => person.slug === event.personSlug);
 
-  const catalogResult = await getCatalogProductsBySlugs(
-    event.relatedProductSlugs ?? [],
+  const relatedSlugs: readonly string[] = event.relatedProductSlugs ?? [];
+  const catalogView = resolveCatalogView(
+    await getCatalogProductsBySlugs(relatedSlugs),
+    (product) => relatedSlugs.includes(product.slug),
   );
 
-  const isCatalogReady = catalogResult.kind === "ready";
-  const relatedProducts = isCatalogReady ? catalogResult.snapshot.products : [];
+  const isCatalogReady = catalogView.kind === "ready";
+  const isDemoCatalogFallback =
+    catalogView.kind === "ready" && catalogView.origin === "demo-fixtures";
+  const relatedProducts = isCatalogReady ? catalogView.snapshot.products : [];
 
   const otherEvents = events.filter((e) => e.slug !== event.slug).slice(0, 2);
 
@@ -299,6 +307,7 @@ export default async function EventPage({ params }: EventPageProps) {
               title="Вироби та ремесло цієї події"
               description="Вироби, матеріали та набори, що використовуються або презентуються під час зустрічі. Можна додати до збережених (❤️)."
             />
+            {isDemoCatalogFallback ? <DemoCatalogNote compact /> : null}
             <div className="content-grid content-grid--cards">
               {relatedProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />

@@ -1031,6 +1031,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
   it("initiatePayment fails closed without a valid Medusa session_id before side effects", async () => {
     const { transport, ledger, provider } = makeProvider();
     const requestAction = vi.spyOn(transport, "requestAction");
+    const saveInvoice = vi.spyOn(ledger, "saveInvoice");
 
     for (const sessionId of [undefined, "", "   ", " payses_1"]) {
       await expect(
@@ -1044,6 +1045,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     }
 
     expect(requestAction).not.toHaveBeenCalled();
+    expect(saveInvoice).not.toHaveBeenCalled();
     expect(await ledger.getInvoice("caller_override_1")).toBeNull();
   });
 

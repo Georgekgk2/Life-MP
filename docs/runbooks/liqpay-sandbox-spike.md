@@ -108,6 +108,8 @@ await liqpayAction("status", { order_id: "spike_probe_1" });
 
 **Очікування:** JSON без `err_code: invalid_signature` / `err_signature` (відповідь `payment_not_found` для неіснуючого `order_id` — нормальна і підтверджує, що підпис прийнято).
 
+> **Результат (2026-12-16):** SHA1 **відхилено** (`status=error, err_code=invalid_signature`); той самий запит із **SHA3-256** прийнято (`payment_not_found` для неіснуючого `order_id`). Отже, і транспортні запити (`/api/request`), і checkout-форма **вимагають SHA3-256**; SHA1 не використовувати для вихідних викликів.
+
 **Якщо `invalid_signature`:** повторіть із `signLiqpayDataSha3` замість `signLiqpayData` і зафіксуйте, який алгоритм прийнято. Це і є відповідь на питання 1 щодо нашого підписання.
 
 ## 6. Крок 2 — hold через checkout (браузер)
@@ -142,6 +144,8 @@ writeFileSync(
    </form>`,
 );
 ```
+
+> **Результат і вимога (2026-12-16):** checkout-POST із підписом **SHA1** редіректить на `throw_error/?err_code=invalid_signature`; той самий POST із **SHA3-256** веде на реальну сторінку checkout (`/uk/checkout/checkout_...`, HTTP 200). Отже, checkout-форма **вимагає SHA3-256** (як і транспортні запити). Використовуйте `signLiqpayDataSha3` для формування `signature`.
 
 Відкрийте `spike-checkout.html` у браузері, надішліть форму й оплатіть тестовою карткою sandbox:
 
@@ -206,14 +210,16 @@ DATABASE_URL=... pnpm --filter @life/commerce dev   # порт 9000
 
 Заповнити за підсумками (у власний робочий нотатник; у репозиторій — лише редаговані підсумки без PII та ключів):
 
-| #   | Питання                                | Очікування               | Факт (статус / err_code) | Висновок для коду |
-| --- | -------------------------------------- | ------------------------ | ------------------------ | ----------------- |
-| 1a  | Підписувач SHA1 прийнято сервером      | Без `invalid_signature`  |                          |                   |
-| 1b  | Callback підписано SHA1 чи SHA3-256    | Один із двох збігається  |                          |                   |
-| 2   | Серверний hold через `/api/request`    | `hold_wait` або відмова  |                          |                   |
-| 3   | Повний набір полів callback            | Список полів поза schema |                          |                   |
-| 4   | `hold_completion` + частковий `refund` | Статуси та `wait_amount` |                          |                   |
-| 5   | (Фаза B) session ↔ order_id            | Збіг або reconciliation  |                          |                   |
+**Спайк виконано 2026-12-16 із реальними `sandbox_`-ключами** (лише статуси/`err_code`; без ключів, PII та даних карток):
+
+| #   | Питання                                | Очікування               | Факт (статус / err_code)                                                                | Висновок для коду                                                                 |
+| --- | -------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 1a  | Підписувач SHA1 прийнято сервером      | Без `invalid_signature`  | **Відхилено**: `status=error, err_code=invalid_signature`. Той самий запит SHA3-256 — прийнято (`payment_not_found`) | Підписувати всі вихідні запити SHA3-256                                           |
+| 1b  | Callback підписано SHA1 чи SHA3-256    | Один із двох збігається  | **SHA3-256** (44-символьний base64); SHA1 не збігається                                 | Верифікація спершу SHA3-256; SHA1 лишається tolerant dual-accept                  |
+| 2   | Серверний hold через `/api/request`    | `hold_wait` або відмова  | **Відмова**: `status=failure, err_code=err_missing, key=card`                           | Прибрати серверну hold-реєстрацію; hold лише браузерним checkout POST             |
+| 3   | Повний набір полів callback            | Список полів поза schema | **37 полів**; відсутні `err_code`, `wait_amount`, `sender_phone`, `card_token`, `sender_email` | Додати типізовані поля (`language`, `mpi_eci`, `agent_commission` тощо) до схеми  |
+| 4   | `hold_completion` + частковий `refund` | Статуси та `wait_amount` | `hold_completion` -> `200 {action:"hold", status:"success"}`; `refund` 0.5 -> `200 {status:"reversed", wait_amount:true, result:"ok"}` (`wait_amount` — boolean) | Розширити `LiqpayActionResponseSchema` (`wait_amount` boolean/number, `result`)    |
+| 5   | (Фаза B) session ↔ order_id            | Збіг або reconciliation  | Не виконувалось у межах спайку                                                          | Reconciliation (`authorizePayment`/`syncStatus` + ledger) лишається джерелом правди |
 
 ## 10. Після спайку
 

@@ -32,12 +32,16 @@ import {
  *   raw payload before it is persisted in the ledger.
  *
  * Signing: a LiqPay payload is `data = base64(JSON)`. The signature is
- * computed over `privateKey + data + privateKey`. The official SDK signs
- * with SHA1; the documentation prose mentions SHA3-256. The signer here
- * uses SHA1 (SDK-proven) and the verifier accepts BOTH algorithms
- * (constant-time compare), logging which algorithm matched. The real
- * sandbox algorithm must be confirmed by a step-zero spike with real
- * sandbox keys before any live consideration (ADR 0015).
+ * computed over `privateKey + data + privateKey`. The step-zero spike
+ * against the real sandbox (2026-12-16) confirmed SHA3-256: SHA1-signed
+ * requests are rejected (`status=error, err_code=invalid_signature`) by
+ * BOTH the server API (`/api/request`) and the browser checkout POST
+ * (`/api/3/checkout`). All outbound calls are therefore signed with
+ * SHA3-256 (`signLiqpayDataSha3`); `signLiqpayData` (SHA1) is retained
+ * only for test vectors and must never be used for an outbound call.
+ * Verification deliberately accepts BOTH algorithms (constant-time
+ * compare), logging which one matched, as a tolerant-verification
+ * decision (ADR 0015 §2.3).
  * ============================================================================
  */
 
@@ -109,12 +113,25 @@ function signWith(
     .digest("base64");
 }
 
-/** Official-SDK signer: SHA1 over `privateKey + data + privateKey`, base64. */
+/**
+ * Legacy SHA1 signer: `privateKey + data + privateKey`, base64.
+ *
+ * WARNING (spike 2026-12-16): LiqPay REJECTS SHA1 for outbound calls —
+ * both the server API (`/api/request`) and the browser checkout POST
+ * (`/api/3/checkout`) answer `status=error, err_code=invalid_signature`.
+ * This function is retained ONLY for test vectors / historical reference;
+ * never use it for an outbound call. Use `signLiqpayDataSha3` (the
+ * provider-confirmed algorithm) instead.
+ */
 export function signLiqpayData(dataB64: string, privateKey: string): string {
   return signWith("sha1", dataB64, privateKey);
 }
 
-/** Documentation-prose signer variant (SHA3-256), exported for tests/spike. */
+/**
+ * SHA3-256 signer (`privateKey + data + privateKey`, base64). This is the
+ * provider-confirmed algorithm for LiqPay: use it for ALL outbound calls
+ * (server API and browser checkout form) — spike 2026-12-16 (ADR 0015 §2.3).
+ */
 export function signLiqpayDataSha3(
   dataB64: string,
   privateKey: string,
@@ -126,6 +143,12 @@ export function signLiqpayDataSha3(
  * Verifies a LiqPay signature accepting either SHA1 or SHA3-256.
  * Returns the matched algorithm (for secret-free logging) or `null`.
  * Comparison is constant-time on equal-length buffers.
+ *
+ * SHA3-256 is tried FIRST: the spike (2026-12-16) confirmed it is the
+ * provider's algorithm for callbacks and outbound calls. Accepting SHA1
+ * as a fallback remains a deliberate tolerant-verification decision
+ * (dual-accept), NOT a claim that SHA1 is still valid — LiqPay rejects
+ * SHA1-signed outbound requests (`invalid_signature`).
  */
 export function detectLiqpaySignatureAlgorithm(
   dataB64: string,
@@ -145,7 +168,7 @@ export function detectLiqpaySignatureAlgorithm(
   } catch {
     return null;
   }
-  for (const algorithm of ["sha1", "sha3-256"] as const) {
+  for (const algorithm of ["sha3-256", "sha1"] as const) {
     const expectedB64 = signWith(algorithm, dataB64, privateKey);
     const expected = Buffer.from(expectedB64, "base64");
     if (
@@ -224,12 +247,33 @@ export const LiqpayCallbackSchema = z.object({
   ip: z.string().optional(),
   sender_card_type: z.string().optional(),
   amt: z.coerce.number().optional(),
+  // Fields observed on the real sandbox callback (spike 2026-12-16) that
+  // were previously stripped as unknown; typed loose/optional so the
+  // parsed payload persists them instead of silently dropping them.
+  language: z.string().optional(),
+  mpi_eci: z.union([z.string(), z.number()]).optional(),
+  agent_commission: z.coerce.number().optional(),
+  receiver_commission: z.coerce.number().optional(),
+  sender_bonus: z.coerce.number().optional(),
+  sender_commission: z.coerce.number().optional(),
+  amount_bonus: z.coerce.number().optional(),
+  amount_credit: z.coerce.number().optional(),
+  amount_debit: z.coerce.number().optional(),
+  amount_debit_total: z.coerce.number().optional(),
+  currency_credit: z.string().optional(),
+  currency_debit: z.string().optional(),
+  // `wait_amount` is absent from callbacks but present in action responses
+  // (refund); accepted here defensively as a loose field.
+  wait_amount: z.union([z.boolean(), z.number()]).optional(),
 });
 // NOTE (ADR 0015 M1): deliberately NOT .strict(). LiqPay adds documented
 // and undocumented fields over time; unknown keys are stripped rather
 // than rejecting legitimate callbacks (which the provider would then
 // map to `pending`, silently dropping the event). Required-field and
 // type validation above still covers every field the adapter depends on.
+// NOTE: `sender_bonus`/`sender_commission` are monetary (non-PII) fields,
+// but the `sender_`-prefix PII redaction in `redactLiqpayPii` still removes
+// them before ledger persistence; every other field above is persisted.
 
 export type LiqpayCallback = z.infer<typeof LiqpayCallbackSchema>;
 
@@ -249,6 +293,12 @@ export const LiqpayActionResponseSchema = z.object({
   message: z.string().optional(),
   create_date: z.coerce.number().int().positive().optional(),
   end_date: z.coerce.number().int().positive().optional(),
+  // Real sandbox refund response (spike 2026-12-16) is exactly
+  // `{status:"reversed", wait_amount:true, payment_id:<int>, result:"ok"}`:
+  // `wait_amount` is a BOOLEAN (not a number) and `result` is a plain
+  // string. Accepted loosely so that response parses.
+  wait_amount: z.union([z.boolean(), z.number()]).optional(),
+  result: z.string().optional(),
 });
 
 export type LiqpayActionResponse = z.infer<typeof LiqpayActionResponseSchema>;
@@ -592,7 +642,9 @@ export class LiqpayHttpTransport implements LiqpayTransport {
     delete payload["private_key"];
 
     const data = encodeLiqpayData(payload);
-    const signature = signLiqpayData(data, this.privateKey);
+    // SHA3-256 only: the spike (2026-12-16) showed the server API rejects
+    // SHA1-signed requests with `invalid_signature` (ADR 0015 §2.3).
+    const signature = signLiqpayDataSha3(data, this.privateKey);
     const body = new URLSearchParams({ data, signature }).toString();
 
     const isMutating = MUTATING_ACTIONS.has(action);
@@ -854,53 +906,85 @@ export class LiqpaySandboxPaymentAdapter {
       orderId: input.orderId,
       checkoutUrl: LIQPAY_CHECKOUT_URL,
       data,
-      signature: signLiqpayData(data, this.privateKey),
+      // SHA3-256 only: the browser checkout POST rejects SHA1-signed forms
+      // (`invalid_signature`) per the spike 2026-12-16 (ADR 0015 §2.3).
+      signature: signLiqpayDataSha3(data, this.privateKey),
       action: "hold",
     };
   }
 
   /**
-   * Creates a sandbox hold payment: registers the hold with the transport,
-   * persists a `pending` ledger invoice (hold, UAH 980), and returns the
-   * checkout payload (`data` + `signature`) for the browser form POST.
+   * Creates a sandbox hold payment for the browser-checkout flow.
+   *
+   * SPIKE 2026-12-16: LiqPay does NOT support server-side hold
+   * registration via `/api/request` — `action:"hold"` is rejected with
+   * `status=failure, err_code=err_missing, key=card` ("Не переданий
+   * параметр card"). Holds exist ONLY via the browser checkout POST to
+   * `LIQPAY_CHECKOUT_URL`, so this method performs NO transport action:
+   * it persists a `pending` ledger invoice (REQUIRED — the callback path
+   * returns 422 for an unknown invoice) and returns the checkout payload
+   * (`data` + SHA3-256 signature) for the browser form POST.
+   *
+   * Idempotent for a repeated same `orderId`: a repeat with the same
+   * amount regenerates the payload without touching the ledger. A repeat
+   * with a DIFFERENT amount is rejected (INVALID_DATA-style) rather than
+   * silently desyncing checkout from the ledger and failing every later
+   * callback with 422 — mirrors the reasoning in the provider's
+   * `updatePayment`.
+   *
+   * Guarding is done under the per-order ledger lock so two concurrent
+   * calls cannot both observe "no invoice" and then race the upsert (the
+   * ledger upsert never changes `amount_kopecks`, so the loser would hand
+   * out a checkout payload whose amount can never be confirmed). An
+   * existing invoice that has already moved past `pending` is rejected
+   * too: re-initiating a paid/authorized hold would issue a payload the
+   * callback path can no longer reconcile.
+   *
+   * Error contract: this framework-free core throws plain `Error` (the
+   * Medusa provider layer is responsible for translating to
+   * `MedusaError`, as it does for `updatePayment`).
    */
   async createPayment(
     input: CreateLiqpayPaymentInput,
   ): Promise<CreateLiqpayPaymentResult> {
     const params = this.buildParams(input);
 
-    // LiqPay reports many failures as HTTP 200 + {status:"failure",
-    // err_code:...}; a transport-level success is NOT enough. Validate the
-    // provider status explicitly and persist nothing on failure.
-    const raw = await this.transport.requestAction("hold", params);
-    const remote = parseActionResponse(raw);
-    const HOLD_REGISTRATION_OK_STATUSES = new Set(["hold_wait", "processing"]);
-    if (!HOLD_REGISTRATION_OK_STATUSES.has(remote.status)) {
-      throw new LiqpayProviderStatusError(
-        "hold",
-        remote.status,
-        remote.err_code ?? remote.error_code,
-        `LiqPay hold registration failed for order ${input.orderId} with status ${remote.status}${remote.err_code !== undefined ? ` (err_code ${String(remote.err_code)})` : ""}`,
-      );
+    const release = await this.ledger.acquireLock(input.orderId);
+    try {
+      const existing = await this.ledger.getInvoice(input.orderId);
+      if (existing) {
+        if (existing.amountKopecks !== input.amountKopecks) {
+          throw new Error(
+            `LiqPay createPayment: amount change after initiation is not supported in sandbox v1 (ledger ${existing.amountKopecks}, requested ${input.amountKopecks} kopecks)`,
+          );
+        }
+        if (existing.status !== "pending") {
+          throw new Error(
+            `LiqPay createPayment: invoice ${input.orderId} is ${existing.status}; only pending invoices can be initiated again. Reconcile or refund instead of re-issuing a checkout payload.`,
+          );
+        }
+      } else {
+        await this.ledger.saveInvoice({
+          invoiceId: input.orderId,
+          orderId: input.orderId,
+          amountKopecks: input.amountKopecks,
+          currency: LIQPAY_UAH_CURRENCY_CODE,
+          paymentType: "hold",
+          status: "pending",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
+    } finally {
+      release();
     }
-
-    await this.ledger.saveInvoice({
-      invoiceId: input.orderId,
-      orderId: input.orderId,
-      amountKopecks: input.amountKopecks,
-      currency: LIQPAY_UAH_CURRENCY_CODE,
-      paymentType: "hold",
-      status: "pending",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
 
     const data = encodeLiqpayData(params);
     return {
       orderId: input.orderId,
       checkoutUrl: LIQPAY_CHECKOUT_URL,
       data,
-      signature: signLiqpayData(data, this.privateKey),
+      signature: signLiqpayDataSha3(data, this.privateKey),
       action: "hold",
     };
   }
@@ -1145,8 +1229,11 @@ export class LiqpaySandboxPaymentAdapter {
       });
       const remote = parseActionResponse(raw);
       if (remote.status !== "success") {
-        throw new Error(
-          `LiqPay hold_completion failed for invoice ${orderId} with status ${remote.status}`,
+        throw new LiqpayProviderStatusError(
+          "hold_completion",
+          remote.status,
+          remote.err_code ?? remote.error_code,
+          `LiqPay hold_completion failed for invoice ${orderId} with status ${remote.status}${remote.err_code !== undefined ? ` (err_code ${String(remote.err_code)})` : ""}`,
         );
       }
 
@@ -1199,8 +1286,11 @@ export class LiqpaySandboxPaymentAdapter {
       });
       const remote = parseActionResponse(raw);
       if (remote.status !== "reversed" && remote.status !== "success") {
-        throw new Error(
-          `LiqPay cancel (refund) failed for invoice ${orderId} with status ${remote.status}. Status remains authorized.`,
+        throw new LiqpayProviderStatusError(
+          "refund",
+          remote.status,
+          remote.err_code ?? remote.error_code,
+          `LiqPay cancel (refund) failed for invoice ${orderId} with status ${remote.status}. Status remains authorized.${remote.err_code !== undefined ? ` (err_code ${String(remote.err_code)})` : ""}`,
         );
       }
 
@@ -1253,11 +1343,22 @@ export class LiqpaySandboxPaymentAdapter {
       });
       const remote = parseActionResponse(raw);
       if (remote.status !== "reversed" && remote.status !== "success") {
-        throw new Error(
-          `LiqPay refund failed for invoice ${orderId} with status ${remote.status}`,
+        throw new LiqpayProviderStatusError(
+          "refund",
+          remote.status,
+          remote.err_code ?? remote.error_code,
+          `LiqPay refund failed for invoice ${orderId} with status ${remote.status}${remote.err_code !== undefined ? ` (err_code ${String(remote.err_code)})` : ""}`,
         );
       }
 
+      // NOTE: the real sandbox `refund` response answers with exactly
+      // `{status, wait_amount, payment_id, result}`; `wait_amount: true`
+      // means "refund not settled yet" and carries no amount, so the
+      // partial/full decision is derived from the REQUESTED amount only.
+      // `wait_amount` is deliberately NOT consulted here: the spike showed
+      // an immediate follow-up `status` still reporting `success`, i.e.
+      // settlement lag has no local effect in sandbox v1. A live rollout
+      // must revisit this (PROVIDER-LEVEL reconciliation).
       if (amountKopecks === invoice.amountKopecks) {
         try {
           await this.ledger.updateInvoiceStatus(orderId, "refunded");

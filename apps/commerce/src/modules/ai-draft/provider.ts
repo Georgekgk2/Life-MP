@@ -29,8 +29,15 @@ const MAX_REQUEST_BODY_BYTES = MAX_PHOTO_BYTES * 2 + MAX_REQUEST_JSON_BYTES;
 const IMAGE_TOKEN_RESERVE = 20_000;
 const REQUEST_TIMEOUT_MS = 90_000;
 const ROUTING_TIMEOUT_MS = 110_000;
-const MUSE_MODERATION_TIMEOUT_MS = 15_000;
+const OPENROUTER_MODERATION_TIMEOUT_MS = 15_000;
 const FALLBACK_MODEL = "gpt-6-luna";
+// Text-only OpenRouter free model (assistant/draft text, moderation).
+const OPENROUTER_TEXT_MODEL = "z-ai/glm-5.3:free";
+// Multimodal OpenRouter free model (text+image+video) for photo-bearing calls.
+export const OPENROUTER_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+// Final text-only OpenRouter fallback (standard provider policy, no photos).
+export const OPENROUTER_NEMOTRON_MODEL =
+  "nvidia/nemotron-3-ultra-550b-a55b:free";
 let sharedPool: Pool | null = null;
 
 type OpenAiInput = {
@@ -557,17 +564,23 @@ async function runUnifiedChain(
     });
   }
   if (openRouterKey) {
+    // Photo-bearing calls must go to the multimodal free model; text-only
+    // calls stay on the text free model. Never send image parts to a
+    // text-only model.
+    const openRouterModel = photos?.length
+      ? OPENROUTER_VISION_MODEL
+      : OPENROUTER_TEXT_MODEL;
     steps.push({
       openAi: false,
       run: (attempt) =>
         runOpenRouterModel(
           input,
-          "meta/muse-ember-1.1:free",
+          openRouterModel,
           openRouterKey,
           deadline,
           photos,
           validate,
-          true,
+          !photos?.length,
           attempt,
         ),
     });
@@ -622,7 +635,7 @@ async function runUnifiedChain(
         run: (attempt) =>
           runOpenRouterModel(
             input,
-            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            OPENROUTER_NEMOTRON_MODEL,
             openRouterKey,
             deadline,
             photos,
@@ -680,7 +693,10 @@ async function runOpenRouterModel(
   schemaSupported = true,
   attempt = 1,
 ): Promise<unknown> {
-  if (model === "nvidia/nemotron-3-ultra-550b-a55b:free" && photos?.length)
+  if (
+    (model === OPENROUTER_NEMOTRON_MODEL || model === OPENROUTER_TEXT_MODEL) &&
+    photos?.length
+  )
     throw new Error("ai_unavailable");
   let usage: Usage | undefined;
   return observeAttempt(
@@ -769,10 +785,9 @@ export async function requestAssistant(
   );
 }
 
-export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = "meta/muse-ember-1.1:free";
+export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = OPENROUTER_TEXT_MODEL;
 export const PUBLIC_ASSISTANT_GEMINI_MODEL = GEMINI_MODEL_FLASH_LITE;
-export const PUBLIC_ASSISTANT_NEMOTRON_MODEL =
-  "nvidia/nemotron-3-ultra-550b-a55b:free";
+export const PUBLIC_ASSISTANT_NEMOTRON_MODEL = OPENROUTER_NEMOTRON_MODEL;
 
 export type PublicAssistantInput = {
   instructions: string;
@@ -1082,7 +1097,7 @@ async function runModerationOpenRouter(
     apiKey: string;
   }[] = [
     {
-      model: "meta/muse-ember-1.1:free",
+      model: OPENROUTER_TEXT_MODEL,
       schemaSupported: true,
       apiKey: key,
     },
@@ -1096,7 +1111,7 @@ async function runModerationOpenRouter(
         ]
       : []),
     {
-      model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+      model: OPENROUTER_NEMOTRON_MODEL,
       schemaSupported: false,
       apiKey: key,
     },
@@ -1108,8 +1123,8 @@ async function runModerationOpenRouter(
   for (const { model, schemaSupported, apiKey } of sequence) {
     try {
       const modelDeadline =
-        model === "meta/muse-ember-1.1:free" && hasGeminiFallback
-          ? Math.min(deadline, Date.now() + MUSE_MODERATION_TIMEOUT_MS)
+        model === OPENROUTER_TEXT_MODEL && hasGeminiFallback
+          ? Math.min(deadline, Date.now() + OPENROUTER_MODERATION_TIMEOUT_MS)
           : deadline;
       const result =
         model === "gemini-flash-lite-latest"

@@ -139,6 +139,7 @@ export class PostgresFtsSearchProvider implements SearchProvider {
             subtitle: p.provider?.name
               ? `Майстер: ${p.provider.name}`
               : `Категорія: ${p.categorySlug}`,
+            priceUah: p.priceUah,
             url: `/catalog/${p.categorySlug}/${p.slug}`,
           });
         }

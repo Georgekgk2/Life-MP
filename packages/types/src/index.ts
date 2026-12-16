@@ -317,6 +317,8 @@ export type UnifiedSearchSuggestion = Readonly<{
   type: "product" | "workshop" | "event";
   title: string;
   subtitle?: string;
+  /** Numeric UAH price, present for product suggestions and rendered as ₴. */
+  priceUah?: number;
   url: string;
   highlight?: string;
 }>;

@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 
-import { CatalogBrowser, CategoryCard, SectionHeading } from "@/components";
+import {
+  CatalogBrowser,
+  CategoryCard,
+  ProductCard,
+  SectionHeading,
+} from "@/components";
 import { getCatalogSnapshot } from "@/catalog/server";
 import { isShowcaseEnabled } from "@/showcase/server";
 import { ShowcaseCatalog } from "@/showcase/views";
@@ -46,7 +51,8 @@ export default async function CatalogPage({
             <p className="page-intro__eyebrow">Каталог</p>
             <h1>Тематичні добірки</h1>
             <p className="page-intro__lead">
-              Оберіть напрям, щоб переглянути пов’язані інформаційні матеріали.
+              Перегляньте вироби та послуги з цінами у гривнях (₴) або оберіть
+              напрям, щоб звузити добірку.
             </p>
           </div>
           <aside className="notice" aria-label="Статус каталогу">
@@ -77,6 +83,23 @@ export default async function CatalogPage({
         </section>
       ) : (
         <>
+          <section
+            className="page-section"
+            aria-label="Вибрані вироби та послуги"
+          >
+            <div className="page-shell">
+              <SectionHeading
+                eyebrow="Вітрина"
+                title="Вибрані вироби та послуги"
+                description="Позиції з цінами у гривнях (₴) — для ознайомлення з демонстраційною вітриною."
+              />
+              <div className="content-grid content-grid--cards product-grid">
+                {products.slice(0, 8).map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            </div>
+          </section>
           <section
             className="page-section--tint"
             aria-label="Категорії каталогу"

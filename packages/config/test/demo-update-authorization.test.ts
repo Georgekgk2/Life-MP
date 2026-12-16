@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readDemoUpdateAuthorization } from "../src/demo-update-authorization.js";
 import { scanDeploymentContainment } from "../src/deployment-containment.js";
@@ -568,5 +569,23 @@ describe("DEMO-UPDATE-1e0fbd6 authorization & containment integration", () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("repository grant binding (real files, not fixtures)", () => {
+  it("reads the real policy, runner, remote script and compose without drift", () => {
+    const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+    // Throws on any mismatch: runner/remote-script sha256 anchors, grant
+    // literals, or the compose image/gate projection.
+    const grant = readDemoUpdateAuthorization(repoRoot);
+    expect(grant.id).toBe("DEMO-UPDATE-1e0fbd6");
+    expect(grant.images.commerce).toMatch(/@sha256:[0-9a-f]{64}$/);
+    expect(grant.images.storefront).toMatch(/@sha256:[0-9a-f]{64}$/);
+    expect(grant.operations).toEqual([
+      "discovery",
+      "promote",
+      "verify",
+      "rollback",
+    ]);
   });
 });

@@ -21,6 +21,7 @@ const MODELS = new Set([
   "gpt-6-luna",
   "z-ai/glm-5.3:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
   "gemini-4-hydrogen",

@@ -7,6 +7,7 @@ import {
 } from "../src/modules/ai-draft/gemini-client.js";
 import {
   OPENAI_ASSISTANT_MODEL,
+  OPENROUTER_VISION_MODEL,
   PUBLIC_ASSISTANT_NEMOTRON_MODEL,
   PUBLIC_ASSISTANT_OPENROUTER_MODEL,
   checkListingCompliance,
@@ -453,7 +454,7 @@ describe("unified AI fallback routing", () => {
             model: String(body["model"]),
             body,
           });
-          return body["model"] === "z-ai/glm-5.3:free"
+          return body["model"] === OPENROUTER_VISION_MODEL
             ? new Response(
                 JSON.stringify({
                   choices: [
@@ -485,13 +486,16 @@ describe("unified AI fallback routing", () => {
       ),
     ).rejects.toThrow("gemini_http_503");
     expect(calls.map(({ provider, model }) => [provider, model])).toEqual([
-      ["openrouter", "z-ai/glm-5.3:free"],
+      ["openrouter", OPENROUTER_VISION_MODEL],
       ["google", GEMINI_MODEL_FLASH_LITE],
     ]);
-    const glmContent = (
+    // Photos must go to the multimodal vision model, never the text model.
+    expect(calls[0]?.model).toBe(OPENROUTER_VISION_MODEL);
+    expect(calls[0]?.model).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    const visionContent = (
       calls[0]?.body?.["messages"] as { content: Record<string, unknown>[] }[]
     )[1]?.content;
-    expect(glmContent).toContainEqual(
+    expect(visionContent).toContainEqual(
       expect.objectContaining({
         type: "image_url",
         image_url: { url: `data:image/webp;base64,${image}` },
@@ -1174,12 +1178,16 @@ describe("live OpenRouter free-model pins", () => {
     for (const model of [
       PUBLIC_ASSISTANT_OPENROUTER_MODEL,
       PUBLIC_ASSISTANT_NEMOTRON_MODEL,
+      OPENROUTER_VISION_MODEL,
     ]) {
       expect(model.length).toBeGreaterThan(0);
       expect(model.endsWith(":free")).toBe(true);
       expect(model).not.toContain("muse-ember");
     }
-    // The assistant/draft OpenRouter primary must be the live GLM free id.
+    // The assistant/draft text OpenRouter primary must be the live GLM free id.
     expect(PUBLIC_ASSISTANT_OPENROUTER_MODEL).toBe("z-ai/glm-5.3:free");
+    // The photo path must use a distinct multimodal model, never the text model.
+    expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_NEMOTRON_MODEL);
   });
 });

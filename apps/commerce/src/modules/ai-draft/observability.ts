@@ -120,6 +120,7 @@ function safeModel(model: string): string {
       "gpt-6-luna",
       "z-ai/glm-5.3:free",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "nvidia/nemotron-3.5-super-vl:free",
       "gemini-flash-latest",
       "gemini-flash-lite-latest",
       "gemini-4-hydrogen",

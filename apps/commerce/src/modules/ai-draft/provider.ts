@@ -1081,6 +1081,33 @@ export async function requestPublicAssistant<T>(
   throw lastError;
 }
 
+/** Draft text leaves the platform, so contacts are hidden for every provider. */
+function redactDraftInput(input: AiDraftRequest) {
+  const { workshopContext, ...fields } = input;
+  const redactOptional = (
+    key: "note" | "currentTitle" | "currentDescription",
+  ) =>
+    fields[key] === undefined ? {} : { [key]: redactContacts(fields[key]) };
+  return {
+    ...fields,
+    images: undefined, // photos travel as separate image parts
+    ...redactOptional("note"),
+    ...redactOptional("currentTitle"),
+    ...redactOptional("currentDescription"),
+    workshopContext: {
+      ...workshopContext,
+      workshopName: redactContacts(workshopContext.workshopName),
+      ...(workshopContext.summary
+        ? { summary: redactContacts(workshopContext.summary) }
+        : {}),
+      recentListings: workshopContext.recentListings.map((listing) => ({
+        ...listing,
+        title: redactContacts(listing.title),
+      })),
+    },
+  };
+}
+
 export async function generateListingDraft(
   input: AiDraftRequest,
   options: { timeoutMs?: number } = {},
@@ -1093,7 +1120,7 @@ export async function generateListingDraft(
   const request: OpenAiInput = {
     task: "draft",
     instructions: LISTING_DRAFT_SYSTEM_PROMPT,
-    data: { ...input, images: undefined },
+    data: redactDraftInput(input),
     schema: openAiDraftSchema(),
     photos,
   };

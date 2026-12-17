@@ -46,6 +46,12 @@ describe("artisan AI provider disclosures", () => {
 
     expect(markup).toContain("Token Harbor для моделі DeepSeek V4.1 Flash");
     expect(markup).toContain("використовувати для навчання моделей");
+    expect(ARTISAN_AI_ASSISTANT_LISTING_CONSENT).toContain(
+      "зведені показники кабінету",
+    );
+    expect(ARTISAN_AI_ASSISTANT_PROFILE_CONSENT).toContain(
+      "зведені показники кабінету",
+    );
     expect(markup).toContain("OpenRouter або Google Gemini");
     expect(markup).toContain(
       "OpenAI та DeepSeek V4.1 Flash перевіряють текст паралельно",

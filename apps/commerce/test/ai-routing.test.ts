@@ -216,6 +216,39 @@ describe("Token Harbor primary model", () => {
     },
   );
 
+  it("hides contacts in every draft text field", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => new Response("{}", { status: 503 }), calls);
+    const contact = "maker@example.com +380 67 123 45 67";
+
+    await generateListingDraft({
+      mode: "improve_description",
+      note: `note ${contact}`,
+      currentTitle: `title ${contact}`,
+      currentDescription: `description ${contact}`,
+      images: [],
+      workshopContext: {
+        workshopName: `workshop ${contact}`,
+        summary: `summary ${contact}`,
+        recentListings: [
+          {
+            title: `recent ${contact}`,
+            category_slug: null,
+            listing_type: "product",
+          },
+        ],
+      },
+    }).catch(() => undefined);
+
+    expect(calls.length).toBeGreaterThan(1);
+    for (const { body } of calls) {
+      const sent = JSON.stringify(body);
+      expect(sent).toContain("workshop [контакт приховано]");
+      expect(sent).not.toContain("maker@example.com");
+      expect(sent).not.toContain("123 45 67");
+    }
+  });
+
   it("sends drafts above the 4 MB free-account limit straight to the fallback", async () => {
     const calls: Parameters<typeof stubProviders>[1] = [];
     stubProviders(() => openRouterResponse({}), calls);

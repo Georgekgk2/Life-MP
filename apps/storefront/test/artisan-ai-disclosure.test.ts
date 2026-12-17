@@ -44,10 +44,17 @@ describe("artisan AI provider disclosures", () => {
     );
     vi.unstubAllGlobals();
 
-    expect(markup).toContain("OpenAI для GPT-5.4");
+    expect(markup).toContain("Token Harbor для моделі DeepSeek V4.1 Flash");
+    expect(markup).not.toContain("використовувати для навчання моделей");
+    expect(ARTISAN_AI_ASSISTANT_LISTING_CONSENT).toContain(
+      "зведені показники кабінету",
+    );
+    expect(ARTISAN_AI_ASSISTANT_PROFILE_CONSENT).toContain(
+      "зведені показники кабінету",
+    );
     expect(markup).toContain("OpenRouter або Google Gemini");
     expect(markup).toContain(
-      "OpenAI та OpenRouter перевіряють текст паралельно",
+      "OpenAI та DeepSeek V4.1 Flash перевіряють текст паралельно",
     );
     expect(markup).toContain("Nemotron фото не отримує");
     expect(markup).toContain("за стандартною політикою свого провайдера");
@@ -64,6 +71,10 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_DRAFT_CONSENT).toContain("Nemotron");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain("GPT-5.4");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
+      "Не додавайте знімки людей без їхньої згоди",
+    );
+    expect(ARTISAN_AI_DRAFT_CONSENT).toContain("Token Harbor");
+    expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
       "Фото можуть отримувати лише моделі з підтримкою зображень",
     );
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
@@ -76,7 +87,7 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("Cloudflare Workers AI");
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("(США)");
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("назва, опис і категорія");
-    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).not.toContain(
       "контакти в ній автоматично приховуються",
     );
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
@@ -102,9 +113,11 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
       "знеособлені медіанні ціни категорії",
     );
-    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain("OpenAI для GPT-5.4");
     expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
-      "резервним моделям OpenRouter або Google Gemini",
+      "Token Harbor для моделі DeepSeek V4.1 Flash",
+    );
+    expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
+      "резервним моделям OpenAI (GPT-5.4), OpenRouter або Google Gemini",
     );
     expect(ARTISAN_AI_INSIGHTS_PRIVACY).toContain(
       "контакти покупців і тексти повідомлень не передаються",
@@ -116,7 +129,7 @@ describe("artisan AI provider disclosures", () => {
       "не змінюють позиції автоматично",
     );
     expect(ARTISAN_AI_INSIGHTS_CONSENT).toBe(
-      "Дозволяю передавати зведені показники кабінету OpenAI (GPT-5.4), а за потреби — OpenRouter і Google Gemini, для формування порад.",
+      "Дозволяю передавати зведені показники кабінету Token Harbor (DeepSeek V4.1 Flash), а за потреби — OpenAI, OpenRouter і Google Gemini, для формування порад. Дані обробляються лише для формування порад.",
     );
   });
 

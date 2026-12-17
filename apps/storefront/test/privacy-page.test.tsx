@@ -85,17 +85,20 @@ describe("PrivacyPage (/privacy)", () => {
     expect(markup).toContain("не зберігаються в базі даних ЛАЙФ");
   });
 
-  it("discloses public marketplace AI assistant processing via OpenRouter when enabled", () => {
+  it("discloses public marketplace AI assistant processing via Token Harbor when enabled", () => {
     const markup = renderToStaticMarkup(React.createElement(PrivacyPage));
 
-    // Buyers card: visitor questions are processed via OpenRouter with
-    // contacts auto-redacted, without storing conversation history.
+    // Buyers card: visitor questions go through Token Harbor; per the owner's
+    // decision the free-tier retention/training note and contact redaction
+    // disclosure were removed from the page.
     expect(markup).toContain("публічний ШІ-помічник маркетплейсу активний");
-    expect(markup).toContain("контакти автоматично приховуються");
     expect(markup).toContain(
-      "OpenRouter (модель GLM-5.3 із забороною збору даних провайдером; резерв — Gemini / Nemotron)",
+      "Token Harbor (модель DeepSeek V4.1 Flash; резерв — OpenRouter, Gemini",
     );
-    expect(markup).toContain("без збереження історії розмови на сервері");
+    expect(markup).not.toContain("контакти автоматично приховуються");
+    expect(markup).not.toContain("контакти в ній автоматично приховуються");
+    expect(markup).not.toContain("навчання моделей");
+    expect(markup).toContain("TH TECHNOLOGY PTE. LTD.");
     // OpenRouter processor row mentions the public assistant as well.
     expect(markup).toContain(
       "публічного ШІ-помічника маркетплейсу (коли активний)",

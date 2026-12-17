@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { BetaFeedback } from "./beta-feedback";
 
 type NavigationItem = Readonly<{
   href: `/${string}`;
@@ -80,7 +79,6 @@ export function SiteFooter({
             ? "Бета-режим: ЛАЙФ не приймає оплату. Про оплату й доставку ви домовляєтеся з майстром напряму."
             : "Демо-режим: оплату та доставку не виконують; персональні дані обробляються лише за окремою згодою в анкеті майстра."}
         </p>
-        {showcase ? <BetaFeedback /> : null}
       </div>
     </footer>
   );

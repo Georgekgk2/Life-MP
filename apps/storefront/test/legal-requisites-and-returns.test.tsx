@@ -8,11 +8,6 @@ import RequisitesPage, {
 import ReturnsPage, { metadata as returnsMetadata } from "../app/returns/page";
 import { SiteFooter } from "../src/components/site-footer";
 
-// SiteFooter's showcase variant renders BetaFeedback, which reads the pathname.
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
-}));
-
 describe("RequisitesPage (/requisites)", () => {
   beforeEach(() => {
     vi.stubGlobal("React", React);

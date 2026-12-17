@@ -108,13 +108,13 @@ describe("isPublicAiAssistantEnabled", () => {
     ).toBe(true);
   });
 
-  it("is not enabled by an OpenAI key alone", () => {
+  it("is enabled by an OpenAI key alone, since GPT-5.4 is the last chain step", () => {
     expect(
       isPublicAiAssistantEnabled({
         PUBLIC_AI_ASSISTANT_ENABLED: "true",
         OPENAI_API_KEY: "openai-key",
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("stays disabled without the flag or with blank credentials", () => {
@@ -138,7 +138,7 @@ describe("isPublicAiAssistantEnabled", () => {
 });
 
 describe("requestPublicAssistant free-only chain", () => {
-  it("calls OpenRouter GLM-5.3 first and never OpenAI over real fetch", async () => {
+  it("calls the OpenRouter free model first and does not reach OpenAI", async () => {
     enablePublicAiAssistant();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const calls: { url: string; body: Record<string, unknown> }[] = [];
@@ -187,8 +187,10 @@ describe("requestPublicAssistant free-only chain", () => {
     ]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("openrouter.ai");
-    expect(calls[0]?.body["model"]).toBe("z-ai/glm-5.3:free");
-    expect(calls[0]?.body["provider"]).toEqual({ data_collection: "deny" });
+    expect(calls[0]?.body["model"]).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+    // Nemotron Ultra is sent without the OpenRouter data_collection policy
+    // field; the free-chain ordering still must not reach OpenAI.
+    expect(calls[0]?.body["provider"]).toBeUndefined();
     expect(calls.some((call) => call.url.includes("api.openai.com"))).toBe(
       false,
     );
@@ -197,7 +199,7 @@ describe("requestPublicAssistant free-only chain", () => {
     ).toBe(false);
   });
 
-  it("falls back glm -> gemini flash-lite -> nemotron without OpenAI", async () => {
+  it("falls back nemotron -> gemini flash-lite -> GPT-5.4", async () => {
     enablePublicAiAssistant();
     const seen: PublicAssistantRequesterArgs[] = [];
     __setPublicAssistantRequesterForTest(async (args) => {
@@ -213,17 +215,37 @@ describe("requestPublicAssistant free-only chain", () => {
 
     expect(result.reply).toBe("Готово");
     expect(seen.map((step) => step.model)).toEqual([
-      "z-ai/glm-5.3:free",
-      "gemini-flash-lite-latest",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "gemini-flash-lite-latest",
+      "gpt-5.4",
     ]);
     expect(seen.map((step) => step.provider)).toEqual([
       "openrouter",
       "google",
-      "openrouter",
+      "openai",
     ]);
     expect(seen.map((step) => step.attempt)).toEqual([1, 2, 3]);
-    expect(seen.some((step) => step.model.includes("gpt-"))).toBe(false);
+  });
+
+  it("starts with DeepSeek on Token Harbor when its key is configured", async () => {
+    enablePublicAiAssistant();
+    vi.stubEnv("TOKENHARBOR_API_KEY", "harbor-test-key");
+    const seen: PublicAssistantRequesterArgs[] = [];
+    __setPublicAssistantRequesterForTest(async (args) => {
+      seen.push(args);
+      if (seen.length < 2) throw new Error("ai_quota");
+      return { reply: "Готово", suggested_listing_ids: [] };
+    });
+
+    await requestPublicAssistant(
+      { instructions: "Відповідай", data: {}, schema: {} },
+      { validate: (raw) => validatePublicAssistantResponse(raw, []) },
+    );
+
+    expect(seen.map(({ provider, model }) => [provider, model])).toEqual([
+      ["tokenharbor", "deepseek-v4.1-flash:free"],
+      ["openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"],
+    ]);
   });
 
   it("supports a per-call requester and surfaces the last chain error", async () => {
@@ -235,7 +257,7 @@ describe("requestPublicAssistant free-only chain", () => {
           validate: (raw) => raw,
           requester: async ({ model }) => {
             throw new Error(
-              model.includes("nemotron") ? "ai_quota" : "ai_unavailable",
+              model.includes("gpt-5.4") ? "ai_quota" : "ai_unavailable",
             );
           },
         },
@@ -500,7 +522,7 @@ describe("POST /public/marketplace-assistant", () => {
       ],
     });
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.model).toBe("z-ai/glm-5.3:free");
+    expect(seen[0]?.model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
     const data = seen[0]?.input.data as {
       message: string;
       history: Array<{ text: string }>;

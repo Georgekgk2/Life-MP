@@ -348,7 +348,8 @@ describe("ChatBotWidget SSR markup", () => {
 
     expect(markup).toContain("Демо-довідка");
     expect(markup).toContain("Помічник вітрини");
-    expect(markup).toContain("Демо-довідка • Без збору ПД у чаті");
+    expect(markup).toContain("Демо-довідка");
+    expect(markup).not.toContain("Без збору ПД");
     expect(markup).toContain("Часті питання:");
     expect(markup).toContain("Як працює демо?");
     expect(markup).not.toContain("ШІ-помічник · Бета");
@@ -367,7 +368,7 @@ describe("ChatBotWidget SSR markup", () => {
 
     expect(markup).toContain("ШІ-помічник · Бета");
     expect(markup).toContain(
-      "Бета: ШІ-помічник працює на відкритих моделях і може помилятися — перевіряйте ціну та умови на сторінці позиції. Контакти тут не надаються.",
+      "Бета: ШІ-помічник працює на відкритих моделях і може помилятися — перевіряйте ціну та умови на сторінці позиції. Контакти тут не надаються. Провайдер моделі може зберігати запитання й навчати на них ШІ, тому не пишіть сюди особисті дані.",
     );
     for (const question of [
       "Як замовити в бета-версії?",

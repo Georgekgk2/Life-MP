@@ -292,7 +292,9 @@ test.describe("Artisan AI coach widget", () => {
 
     await dialog.getByRole("tab", { name: "Чат" }).click();
     await expect(
-      dialog.getByText(/текст, чат і до трьох схвалених позицій/),
+      dialog.getByText(
+        /текст, чат, зведені показники кабінету і до трьох схвалених позицій/,
+      ),
     ).toBeVisible();
 
     const sendButton = dialog.getByRole("button", { name: "Надіслати" });

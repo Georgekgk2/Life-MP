@@ -338,7 +338,8 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
             <p className="chatbot-ai-disclaimer">
               Бета: ШІ-помічник працює на відкритих моделях і може помилятися —
               перевіряйте ціну та умови на сторінці позиції. Контакти тут не
-              надаються.
+              надаються. Провайдер моделі може зберігати запитання й навчати на
+              них ШІ, тому не пишіть сюди особисті дані.
             </p>
           )}
 
@@ -492,9 +493,7 @@ export function ChatBotWidget({ aiEnabled = false }: { aiEnabled?: boolean }) {
               🔄 Очистити діалог
             </button>
             <span className="chatbot-panel__disclaimer">
-              {aiEnabled
-                ? "ШІ-помічник · Бета • Без збору ПД у чаті"
-                : "Демо-довідка • Без збору ПД у чаті"}
+              {aiEnabled ? "ШІ-помічник · Бета" : "Демо-довідка"}
             </span>
           </footer>
         </div>

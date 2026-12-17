@@ -42,6 +42,28 @@ test.describe("public showcase", () => {
     await expect(page.locator("[data-demo-products]")).toHaveCount(0);
   });
 
+  test("long card texts stay inside the card", async ({ page }) => {
+    for (const path of ["/", "/catalog"]) {
+      await page.goto(path);
+      const card = page.locator(".showcase-grid .product-card").first();
+      await expect(card).toBeVisible();
+      const overflow = await card.evaluate((element) => {
+        const long = "Майстерня тілесних і енергетичних практик для всіх ";
+        const texts = element.querySelectorAll(
+          ".card__eyebrow, .card__title-link, .card-maker-row .text-link, .card__price, .card__description",
+        );
+        texts.forEach((node) => {
+          node.textContent = long.repeat(4);
+        });
+        const right = element.getBoundingClientRect().right;
+        return [...texts]
+          .filter((node) => node.getBoundingClientRect().right > right)
+          .map((node) => node.className);
+      });
+      expect(overflow).toEqual([]);
+    }
+  });
+
   test("shows real listings first and keeps labeled demo examples", async ({
     page,
   }) => {

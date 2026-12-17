@@ -94,6 +94,22 @@ function complianceInput() {
   };
 }
 
+function draftInput(withPhoto: boolean) {
+  return {
+    mode: "draft" as const,
+    note: "Глиняна чашка",
+    images: withPhoto
+      ? [
+          {
+            mimeType: "image/webp" as const,
+            base64: Buffer.from("test-image").toString("base64"),
+          },
+        ]
+      : [],
+    workshopContext: { workshopName: "Майстерня", recentListings: [] },
+  };
+}
+
 function enableQuota() {
   vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
   queryMock.mockImplementation(async (sql: string) =>
@@ -109,6 +125,133 @@ afterEach(() => {
   queryMock.mockReset();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe("Token Harbor primary model", () => {
+  const deepSeek = "deepseek-v4.1-flash:free";
+
+  function stubProviders(
+    tokenHarbor: () => Response,
+    calls: { url: string; body: Record<string, unknown>; auth: string }[],
+  ) {
+    vi.stubEnv("TOKENHARBOR_API_KEY", "harbor-test-key");
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          url: String(url),
+          body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+          auth: new Headers(init?.headers).get("authorization") ?? "",
+        });
+        if (String(url).startsWith("https://tokenharbor.ai/"))
+          return tokenHarbor();
+        if (String(url).includes("api.openai.com"))
+          return openAiResponse(okCompliance);
+        return openRouterResponse(okCompliance);
+      }),
+    );
+  }
+
+  it("answers assistant requests first and reports the model used", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => openRouterResponse({ reply: "Готово" }), calls);
+    const onModel = vi.fn();
+
+    await expect(
+      requestAssistant(
+        { instructions: "Answer", data: {}, schema: {} },
+        { onModel },
+      ),
+    ).resolves.toEqual({ reply: "Готово" });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://tokenharbor.ai/v1/chat/completions");
+    expect(calls[0]?.auth).toBe("Bearer harbor-test-key");
+    expect(calls[0]?.body["model"]).toBe(deepSeek);
+    expect(calls[0]?.body).not.toHaveProperty("provider");
+    expect(onModel).toHaveBeenCalledExactlyOnceWith(deepSeek);
+  });
+
+  it("falls back to GPT-5.4 when the free allowance is exhausted", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(
+      () =>
+        new Response(JSON.stringify({ error: { code: "quota_exceeded" } }), {
+          status: 429,
+        }),
+      calls,
+    );
+    const onModel = vi.fn();
+
+    await requestAssistant(
+      { instructions: "Answer", data: {}, schema: {} },
+      { onModel },
+    );
+
+    expect(calls.map(({ body }) => body["model"])).toEqual([
+      deepSeek,
+      OPENAI_ASSISTANT_MODEL,
+    ]);
+    expect(calls[1]?.auth).toBe("Bearer openai-test-key");
+    expect(onModel).toHaveBeenCalledExactlyOnceWith(OPENAI_ASSISTANT_MODEL);
+  });
+
+  it.each([true, false])(
+    "receives drafts first (with photo: %s)",
+    async (withPhoto) => {
+      const calls: Parameters<typeof stubProviders>[1] = [];
+      stubProviders(() => openRouterResponse({}), calls);
+
+      await generateListingDraft(draftInput(withPhoto)).catch(() => undefined);
+
+      expect(calls[0]?.url).toContain("tokenharbor.ai");
+      expect(JSON.stringify(calls[0]?.body).includes("image_url")).toBe(
+        withPhoto,
+      );
+    },
+  );
+
+  it("sends drafts above the 4 MB free-account limit straight to the fallback", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => openRouterResponse({}), calls);
+    const input = draftInput(true);
+    input.images[0]!.base64 = "A".repeat(4_000_000);
+
+    await generateListingDraft(input).catch(() => undefined);
+
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.some(({ url }) => url.includes("tokenharbor.ai"))).toBe(false);
+  });
+
+  it("moderates in parallel with OpenAI without using OpenRouter", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => openRouterResponse(okCompliance), calls);
+
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual(
+      okCompliance,
+    );
+    expect(calls.map(({ body }) => body["model"]).sort()).toEqual(
+      [deepSeek, OPENAI_ASSISTANT_MODEL].sort(),
+    );
+  });
+
+  it("keeps a safety refusal even when the fallback approves", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(
+      () => openRouterResponse(okCompliance, "content_filter"),
+      calls,
+    );
+
+    await expect(
+      checkListingCompliance(complianceInput()),
+    ).resolves.toMatchObject({ verdict: "suspicious", risk_level: "high" });
+    expect(calls.some(({ url }) => url.includes("openrouter.ai"))).toBe(true);
+  });
 });
 
 describe("unified AI fallback routing", () => {

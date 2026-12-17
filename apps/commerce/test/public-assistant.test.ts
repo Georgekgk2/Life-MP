@@ -226,6 +226,27 @@ describe("requestPublicAssistant free-only chain", () => {
     expect(seen.some((step) => step.model.includes("gpt-"))).toBe(false);
   });
 
+  it("starts with DeepSeek on Token Harbor when its key is configured", async () => {
+    enablePublicAiAssistant();
+    vi.stubEnv("TOKENHARBOR_API_KEY", "harbor-test-key");
+    const seen: PublicAssistantRequesterArgs[] = [];
+    __setPublicAssistantRequesterForTest(async (args) => {
+      seen.push(args);
+      if (seen.length < 2) throw new Error("ai_quota");
+      return { reply: "Готово", suggested_listing_ids: [] };
+    });
+
+    await requestPublicAssistant(
+      { instructions: "Відповідай", data: {}, schema: {} },
+      { validate: (raw) => validatePublicAssistantResponse(raw, []) },
+    );
+
+    expect(seen.map(({ provider, model }) => [provider, model])).toEqual([
+      ["tokenharbor", "deepseek-v4.1-flash:free"],
+      ["openrouter", "z-ai/glm-5.3:free"],
+    ]);
+  });
+
   it("supports a per-call requester and surfaces the last chain error", async () => {
     enablePublicAiAssistant();
     await expect(

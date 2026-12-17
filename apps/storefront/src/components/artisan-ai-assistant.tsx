@@ -281,7 +281,7 @@ export function ArtisanAiAssistant({
           </h3>
         </div>
         <span className="artisan-assistant__model">
-          Основна модель · GPT-5.4
+          Основна модель · DeepSeek V4.1 Flash
         </span>
       </div>
       <p className="artisan-assistant__privacy-summary">

@@ -16,9 +16,20 @@ import {
 } from "./gemini-client.js";
 import { readGeminiConfig } from "./config.js";
 import { redactContacts } from "./assistant-contract.js";
-import { generateOpenRouterStructured } from "./openrouter-client.js";
+import {
+  generateOpenRouterStructured,
+  TOKENHARBOR_CHAT_URL,
+} from "./openrouter-client.js";
 import { observeAttempt, observeModerationPair } from "./observability.js";
 
+// Primary multimodal model (Token Harbor free tier). Free-tier prompts may be
+// retained and used for training by upstream providers; the consent texts say so.
+export const TOKENHARBOR_MODEL = "deepseek-v4.1-flash:free";
+// Reasoning tokens count against the output limit for this model.
+const TOKENHARBOR_MAX_TOKENS = 8_192;
+const TOKENHARBOR_TIMEOUT_MS = 45_000;
+const TOKENHARBOR_PUBLIC_TIMEOUT_MS = 20_000;
+const TOKENHARBOR_MODERATION_TIMEOUT_MS = 15_000;
 export const OPENAI_ASSISTANT_MODEL = "gpt-5.4";
 const DAILY_TOKEN_LIMIT = 800_000;
 const MAX_DAILY_TOKEN_LIMIT = 800_000;
@@ -74,7 +85,19 @@ export type AssistantOptions = {
   reasoning?: AssistantReasoning;
   timeoutMs?: number;
   validate?: (output: unknown) => unknown;
+  /** Receives the model that produced the returned answer. */
+  onModel?: (model: string) => void;
 };
+
+function tokenHarborKey(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env["TOKENHARBOR_API_KEY"]?.trim() || null;
+}
+
+// Cap the primary attempt so a slow free tier always leaves time for fallbacks.
+function tokenHarborDeadline(deadline: number, capMs: number): number {
+  const now = Date.now();
+  return now + Math.min(capMs, Math.max(0, deadline - now) / 2);
+}
 
 export function readOpenAiConfig(env: NodeJS.ProcessEnv = process.env) {
   const apiKey = env["OPENAI_API_KEY"]?.trim();
@@ -87,12 +110,14 @@ export function readOpenAiConfig(env: NodeJS.ProcessEnv = process.env) {
     assistantEnabled: Boolean(
       assistantRequested &&
       (apiKey ||
+        tokenHarborKey(env) ||
         env["GEMINI_API_KEY"]?.trim() ||
         env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
         env["OPENROUTER_API_KEY"]?.trim()),
     ),
     draftEnabled: Boolean(
       apiKey ||
+      tokenHarborKey(env) ||
       env["GEMINI_API_KEY"]?.trim() ||
       env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
       env["OPENROUTER_API_KEY"]?.trim(),
@@ -463,6 +488,7 @@ export function assistantEnabled(): boolean {
 export function draftEnabled(): boolean {
   return (
     isOpenAiEnabled() ||
+    Boolean(tokenHarborKey()) ||
     hasGeminiCredential() ||
     Boolean(process.env["OPENROUTER_API_KEY"]?.trim())
   );
@@ -471,6 +497,7 @@ export function draftEnabled(): boolean {
 export function moderationEnabled(): boolean {
   return (
     isOpenAiEnabled() ||
+    Boolean(tokenHarborKey()) ||
     hasGeminiCredential() ||
     Boolean(process.env["OPENROUTER_API_KEY"]?.trim())
   );
@@ -541,17 +568,36 @@ async function runUnifiedChain(
   deadline: number,
   photos?: { mimeType: string; base64: string }[],
   validate?: AssistantOptions["validate"],
+  onModel?: AssistantOptions["onModel"],
 ): Promise<unknown> {
   const primary = readGeminiConfig()?.apiKey;
   const backup = process.env["GEMINI_FALLBACK_API_KEY"]?.trim();
   const openRouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
+  const tokenHarbor = tokenHarborKey();
   const steps: {
     openAi: boolean;
+    model: string;
     run: (attempt: number) => Promise<unknown>;
   }[] = [];
+  if (tokenHarbor) {
+    steps.push({
+      openAi: false,
+      model: TOKENHARBOR_MODEL,
+      run: (attempt) =>
+        runTokenHarborModel(
+          input,
+          tokenHarbor,
+          tokenHarborDeadline(deadline, TOKENHARBOR_TIMEOUT_MS),
+          validate,
+          attempt,
+          photos,
+        ),
+    });
+  }
   if (isOpenAiEnabled()) {
     steps.push({
       openAi: true,
+      model: OPENAI_ASSISTANT_MODEL,
       run: (attempt) =>
         runOpenAiModel(
           input,
@@ -572,6 +618,7 @@ async function runUnifiedChain(
       : OPENROUTER_TEXT_MODEL;
     steps.push({
       openAi: false,
+      model: openRouterModel,
       run: (attempt) =>
         runOpenRouterModel(
           input,
@@ -587,6 +634,7 @@ async function runUnifiedChain(
   } else if (primary) {
     steps.push({
       openAi: false,
+      model: GEMINI_MODEL_FLASH,
       run: (attempt) =>
         runGeminiModel(
           input,
@@ -602,6 +650,7 @@ async function runUnifiedChain(
   if (isOpenAiEnabled()) {
     steps.push({
       openAi: true,
+      model: FALLBACK_MODEL,
       run: (attempt) =>
         runOpenAiModel(
           input,
@@ -616,6 +665,7 @@ async function runUnifiedChain(
   if (backup) {
     steps.push({
       openAi: false,
+      model: GEMINI_MODEL_FLASH_LITE,
       run: (attempt) =>
         runGeminiModel(
           input,
@@ -632,6 +682,7 @@ async function runUnifiedChain(
     if (!photos?.length) {
       steps.push({
         openAi: false,
+        model: OPENROUTER_NEMOTRON_MODEL,
         run: (attempt) =>
           runOpenRouterModel(
             input,
@@ -648,6 +699,7 @@ async function runUnifiedChain(
   } else if (primary) {
     steps.push({
       openAi: false,
+      model: GEMINI_MODEL_HYDROGEN,
       run: (attempt) =>
         runGeminiModel(
           input,
@@ -668,7 +720,9 @@ async function runUnifiedChain(
     if (openAiQuotaExhausted && step.openAi) continue;
     try {
       attempt += 1;
-      return await step.run(attempt);
+      const output = await step.run(attempt);
+      onModel?.(step.model);
+      return output;
     } catch (error) {
       lastError = error;
       if (
@@ -681,6 +735,39 @@ async function runUnifiedChain(
     }
   }
   throw lastError;
+}
+
+async function runTokenHarborModel(
+  input: OpenAiInput,
+  apiKey: string,
+  deadline: number,
+  validate: AssistantOptions["validate"] = (output) => output,
+  attempt = 1,
+  photos?: { mimeType: string; base64: string }[],
+): Promise<unknown> {
+  let usage: Usage | undefined;
+  return observeAttempt(
+    input.task ?? "assistant",
+    "tokenharbor",
+    TOKENHARBOR_MODEL,
+    () =>
+      generateOpenRouterStructured({
+        instructions: input.instructions,
+        data: input.data,
+        schema: input.schema,
+        ...(photos ? { photos } : {}),
+        endpoint: TOKENHARBOR_CHAT_URL,
+        model: TOKENHARBOR_MODEL,
+        maxTokens: TOKENHARBOR_MAX_TOKENS,
+        apiKey,
+        timeoutMs: remainingTimeout(deadline),
+        validate,
+        onUsage: (value) => {
+          usage = value;
+        },
+      }),
+    { attempt, fallback: attempt > 1, usage: () => usage },
+  );
 }
 
 async function runOpenRouterModel(
@@ -782,6 +869,7 @@ export async function requestAssistant(
     deadline,
     undefined,
     options.validate,
+    options.onModel,
   );
 }
 
@@ -796,7 +884,7 @@ export type PublicAssistantInput = {
 };
 
 export type PublicAssistantRequesterArgs = {
-  provider: "openrouter" | "google";
+  provider: "tokenharbor" | "openrouter" | "google";
   model: string;
   attempt: number;
   input: PublicAssistantInput;
@@ -831,14 +919,15 @@ export function isPublicAiAssistantEnabled(
 ): boolean {
   return Boolean(
     env["PUBLIC_AI_ASSISTANT_ENABLED"] === "true" &&
-    (env["OPENROUTER_API_KEY"]?.trim() ||
+    (tokenHarborKey(env) ||
+      env["OPENROUTER_API_KEY"]?.trim() ||
       env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
       env["GEMINI_API_KEY"]?.trim()),
   );
 }
 
 type PublicAssistantStep = {
-  provider: "openrouter" | "google";
+  provider: "tokenharbor" | "openrouter" | "google";
   model: string;
   apiKey: string;
   schemaSupported: boolean;
@@ -852,6 +941,15 @@ function publicAssistantSteps(
     process.env["GEMINI_FALLBACK_API_KEY"]?.trim() ||
     process.env["GEMINI_API_KEY"]?.trim();
   const steps: PublicAssistantStep[] = [];
+  const tokenHarbor = tokenHarborKey();
+  if (tokenHarbor) {
+    steps.push({
+      provider: "tokenharbor",
+      model: TOKENHARBOR_MODEL,
+      apiKey: tokenHarbor,
+      schemaSupported: true,
+    });
+  }
   if (openRouterKey) {
     steps.push({
       provider: "openrouter",
@@ -880,6 +978,12 @@ function publicAssistantSteps(
     // Test seam with no credentials configured: still expose the full
     // free-only chain shape so ordering can be asserted without network.
     return [
+      {
+        provider: "tokenharbor",
+        model: TOKENHARBOR_MODEL,
+        apiKey: "",
+        schemaSupported: true,
+      },
       {
         provider: "openrouter",
         model: PUBLIC_ASSISTANT_OPENROUTER_MODEL,
@@ -939,6 +1043,15 @@ export async function requestPublicAssistant<T>(
           timeoutMs: remainingTimeout(deadline),
         });
         return validateOutput(raw, options.validate) as T;
+      }
+      if (step.provider === "tokenharbor") {
+        return (await runTokenHarborModel(
+          openAiInput,
+          step.apiKey,
+          tokenHarborDeadline(deadline, TOKENHARBOR_PUBLIC_TIMEOUT_MS),
+          options.validate,
+          attempt,
+        )) as T;
       }
       if (step.provider === "google") {
         return (await runGeminiModel(
@@ -1037,9 +1150,7 @@ export async function checkListingCompliance(
       : "medium";
   const [openAi, secondary] = await Promise.all([
     runModerationOpenAi(inputRequest, reasoning, deadline, validate),
-    process.env["OPENROUTER_API_KEY"]?.trim()
-      ? runModerationOpenRouter(inputRequest, deadline, validate)
-      : runModerationGemini(inputRequest, deadline, validate),
+    runModerationSecondary(inputRequest, deadline, validate),
   ]);
   const reviews = [openAi, secondary].filter(
     (review): review is ModerationReview => review !== null,
@@ -1083,10 +1194,46 @@ export async function checkListingCompliance(
   };
 }
 
+/** Second, independent moderation opinion next to OpenAI. */
+async function runModerationSecondary(
+  input: OpenAiInput,
+  deadline: number,
+  validate: AssistantOptions["validate"],
+): Promise<ModerationReview | null> {
+  const apiKey = tokenHarborKey();
+  let blocked = false;
+  if (apiKey) {
+    try {
+      const result = (await runTokenHarborModel(
+        input,
+        apiKey,
+        tokenHarborDeadline(deadline, TOKENHARBOR_MODERATION_TIMEOUT_MS),
+        validate,
+      )) as ListingComplianceResult;
+      return { result, safetyBlocked: false };
+    } catch (error) {
+      blocked = isSafetyRefusal(error);
+    }
+  }
+  const attempts = apiKey ? 1 : 0;
+  const review = process.env["OPENROUTER_API_KEY"]?.trim()
+    ? await runModerationOpenRouter(input, deadline, validate, attempts)
+    : await runModerationGemini(input, deadline, validate, attempts);
+  if (!blocked) return review;
+  // A safety refusal must survive a later "ok" from a fallback model.
+  return review
+    ? { ...review, safetyBlocked: true }
+    : {
+        result: { verdict: "suspicious", risk_level: "high", reasons: [] },
+        safetyBlocked: true,
+      };
+}
+
 async function runModerationOpenRouter(
   input: OpenAiInput,
   deadline: number,
   validate: AssistantOptions["validate"],
+  previousAttempts = 0,
 ): Promise<ModerationReview | null> {
   const key = process.env["OPENROUTER_API_KEY"]?.trim();
   if (!key) return null;
@@ -1116,7 +1263,7 @@ async function runModerationOpenRouter(
       apiKey: key,
     },
   ];
-  let attempt = 0;
+  let attempt = previousAttempts;
   const hasGeminiFallback = Boolean(
     process.env["GEMINI_FALLBACK_API_KEY"]?.trim(),
   );
@@ -1210,6 +1357,7 @@ async function runModerationGemini(
   input: OpenAiInput,
   deadline: number,
   validate: AssistantOptions["validate"],
+  previousAttempts = 0,
 ): Promise<ModerationReview | null> {
   const primary = readGeminiConfig()?.apiKey;
   const backup = process.env["GEMINI_FALLBACK_API_KEY"]?.trim();
@@ -1221,7 +1369,7 @@ async function runModerationGemini(
     Boolean(entry),
   );
   let blocked = false;
-  let attempt = 0;
+  let attempt = previousAttempts;
   for (const { model, apiKey } of sequence) {
     const timeoutMs = remainingTimeout(deadline);
     if (timeoutMs < 1_000) break;

@@ -337,7 +337,9 @@ export function ArtisanAiWidget({
                 >
                   ШІ-радник майстра
                 </h2>
-                <span className="artisan-ai-widget__model">GPT-5.4</span>
+                <span className="artisan-ai-widget__model">
+                  DeepSeek V4.1 Flash
+                </span>
               </div>
             </div>
             <button

@@ -45,7 +45,7 @@ describe("artisan AI provider disclosures", () => {
     vi.unstubAllGlobals();
 
     expect(markup).toContain("Token Harbor для моделі DeepSeek V4.1 Flash");
-    expect(markup).toContain("використовувати для навчання моделей");
+    expect(markup).not.toContain("використовувати для навчання моделей");
     expect(ARTISAN_AI_ASSISTANT_LISTING_CONSENT).toContain(
       "зведені показники кабінету",
     );
@@ -71,7 +71,7 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_DRAFT_CONSENT).toContain("Nemotron");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain("GPT-5.4");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
-      "не додавайте знімки людей без їхньої згоди",
+      "Не додавайте знімки людей без їхньої згоди",
     );
     expect(ARTISAN_AI_DRAFT_CONSENT).toContain("Token Harbor");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
@@ -87,7 +87,7 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("Cloudflare Workers AI");
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("(США)");
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("назва, опис і категорія");
-    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).not.toContain(
       "контакти в ній автоматично приховуються",
     );
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
@@ -129,7 +129,7 @@ describe("artisan AI provider disclosures", () => {
       "не змінюють позиції автоматично",
     );
     expect(ARTISAN_AI_INSIGHTS_CONSENT).toBe(
-      "Дозволяю передавати зведені показники кабінету Token Harbor (DeepSeek V4.1 Flash), а за потреби — OpenAI, OpenRouter і Google Gemini, для формування порад. Розумію, що Token Harbor і його провайдери можуть зберігати ці дані та використовувати їх для навчання моделей.",
+      "Дозволяю передавати зведені показники кабінету Token Harbor (DeepSeek V4.1 Flash), а за потреби — OpenAI, OpenRouter і Google Gemini, для формування порад. Дані обробляються лише для формування порад.",
     );
   });
 

@@ -23,6 +23,16 @@ type OpenRouterInput = {
   }) => void;
 };
 
+/**
+ * Free models whose only endpoint keeps prompts, accepted by the owner
+ * (2026-12-17). With "deny" OpenRouter finds no endpoint and answers 404.
+ * Every other OpenRouter model is called with data collection denied.
+ */
+const DATA_COLLECTION_ACCEPTED = new Set([
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+]);
+
 const MAX_REQUEST_BYTES = 12_000_000;
 // Token Harbor rejects free-account requests above 4 MB.
 const TOKENHARBOR_MAX_REQUEST_BYTES = 4_000_000;
@@ -60,8 +70,10 @@ export async function generateOpenRouterStructured({
     ],
     max_tokens: maxTokens,
     temperature: 0.2,
-    // No `provider.data_collection` policy: the free Nvidia endpoints answer
-    // 404 "No endpoints found matching your data policy" to "deny".
+    // `provider` routing is an OpenRouter-only field.
+    ...(endpoint !== OPENROUTER_CHAT_URL || DATA_COLLECTION_ACCEPTED.has(model)
+      ? {}
+      : { provider: { data_collection: "deny" } }),
     ...(schemaSupported
       ? {
           response_format: {

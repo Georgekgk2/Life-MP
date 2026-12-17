@@ -285,6 +285,32 @@ describe("Token Harbor primary model", () => {
 });
 
 describe("unified AI fallback routing", () => {
+  it("denies data collection for OpenRouter models the owner has not accepted", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    for (const model of ["vendor/unlisted:free", OPENROUTER_VISION_MODEL]) {
+      await expect(
+        generateOpenRouterStructured({
+          instructions: "",
+          data: {},
+          schema: {},
+          model,
+          apiKey: "test",
+          timeoutMs: 5_000,
+          validate: (output) => output,
+        }),
+      ).rejects.toThrow("ai_unavailable");
+    }
+    expect(bodies[0]?.["provider"]).toEqual({ data_collection: "deny" });
+    expect(bodies[1]).not.toHaveProperty("provider");
+  });
+
   it("records sanitized attempts, error usage, and moderation fallback order", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");

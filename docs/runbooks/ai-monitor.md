@@ -45,7 +45,7 @@ docker logs --since 24h life-mp-commerce 2>&1 | node --experimental-strip-types 
 - Модель `deepseek-v4.1-flash:free` перша для чату майстра, порад, чернеток (з фото і без), публічного помічника та модерації.
 - Порядок резерву в кабінеті: GPT-5.4, Nemotron 3 Ultra (для фото Nemotron VL), gpt-6-luna, Gemini Flash-Lite. У публічному помічнику: Nemotron 3 Ultra, Gemini Flash-Lite, GPT-5.4. Останній крок витрачає спільну добову квоту `openai_daily_usage`.
 - Безкоштовний тариф дозволяє провайдерам зберігати запити, зокрема фото, й навчати на них моделі. За рішенням власника (17.12.2026) тексти сайту про це не згадують. Запити понад 4 МБ одразу йдуть до резерву. Генерація зображень лишається на FLUX.
-- Безкоштовні моделі Nvidia в OpenRouter викликаються без `provider.data_collection`. Зі значенням `deny` живий виклик `nvidia/nemotron-3.5-super-vl:free` дає 404 `No endpoints found matching your data policy` (перевірено 17.12.2026).
+- Дві безкоштовні моделі Nvidia зі списку `DATA_COLLECTION_ACCEPTED` в OpenRouter викликаються без `provider.data_collection`; решта моделей OpenRouter — лише зі значенням `deny`. Зі значенням `deny` живий виклик `nvidia/nemotron-3.5-super-vl:free` дає 404 `No endpoints found matching your data policy` (перевірено 17.12.2026).
 - Ліміти першої спроби: 45 с (кабінет), 20 с (публічний помічник), 15 с (модерація), але не більше половини часу запиту. Далі працює резерв.
 - Тариф має тижневий ліміт (ковзні 7 днів) і 60 запитів на хвилину на весь обліковий запис. 17.12.2026 ліміт вичерпався після 141 запиту. Ліміт спільний для всіх ключів облікового запису. Після вичерпання ростуть `errors` для цієї моделі та `fallbacks`. Стан: `GET https://tokenharbor.ai/api/cli/free-tier`.
 

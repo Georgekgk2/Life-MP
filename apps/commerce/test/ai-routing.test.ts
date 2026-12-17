@@ -639,6 +639,8 @@ describe("unified AI fallback routing", () => {
     // Photos must go to the multimodal vision model, never the text model.
     expect(calls[0]?.model).toBe(OPENROUTER_VISION_MODEL);
     expect(calls[0]?.model).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    // The free Nvidia endpoint answers 404 to `data_collection: "deny"`.
+    expect(calls[0]?.body).not.toHaveProperty("provider");
     const visionContent = (
       calls[0]?.body?.["messages"] as { content: Record<string, unknown>[] }[]
     )[1]?.content;

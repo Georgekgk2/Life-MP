@@ -60,11 +60,8 @@ export async function generateOpenRouterStructured({
     ],
     max_tokens: maxTokens,
     temperature: 0.2,
-    // `provider` routing is an OpenRouter-only field.
-    ...(endpoint !== OPENROUTER_CHAT_URL ||
-    model === "nvidia/nemotron-3-ultra-550b-a55b:free"
-      ? {}
-      : { provider: { data_collection: "deny" } }),
+    // No `provider.data_collection` policy: the free Nvidia endpoints answer
+    // 404 "No endpoints found matching your data policy" to "deny".
     ...(schemaSupported
       ? {
           response_format: {

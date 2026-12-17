@@ -187,7 +187,9 @@ describe("requestPublicAssistant free-only chain", () => {
     ]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("openrouter.ai");
-    expect(calls[0]?.body["model"]).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+    expect(calls[0]?.body["model"]).toBe(
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+    );
     // Nemotron Ultra is sent without the OpenRouter data_collection policy
     // field; the free-chain ordering still must not reach OpenAI.
     expect(calls[0]?.body["provider"]).toBeUndefined();

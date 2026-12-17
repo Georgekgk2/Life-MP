@@ -1128,7 +1128,7 @@ describe("unified AI fallback routing", () => {
         if (requestUrl.includes("api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
-          calls.push("glm");
+          calls.push("nemotron");
           return new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener(
               "abort",
@@ -1148,7 +1148,7 @@ describe("unified AI fallback routing", () => {
     await vi.advanceTimersByTimeAsync(25_000);
 
     await expect(moderation).resolves.toEqual(okCompliance);
-    expect(calls).toEqual(["glm", "gemini"]);
+    expect(calls).toEqual(["nemotron", "gemini"]);
     expect(timeouts).toContain(25_000);
     expect(timeouts).toContain(60_000);
     expect(Date.now()).toBe(1_800_000_025_000);
@@ -1200,7 +1200,7 @@ describe("unified AI fallback routing", () => {
     ]);
   });
 
-  it("uses the remaining shared deadline as the GLM cap and classifies timeout before fallback", async () => {
+  it("uses the remaining shared deadline as the OpenRouter cap and classifies timeout before fallback", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
@@ -1253,8 +1253,8 @@ describe("unified AI fallback routing", () => {
         error_code: "ai_timeout",
       }),
     );
-    // Одна смуга отримала таймаут OpenRouter, друга — успішний OpenAI;
-    // для схвалення цього достатньо (друга думка необов'язкова).
+    // One lane timed out on OpenRouter; the single verdict from the other lane
+    // is enough because the second opinion is optional.
     expect(
       logged.some(
         (record) =>

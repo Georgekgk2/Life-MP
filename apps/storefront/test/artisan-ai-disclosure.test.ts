@@ -33,7 +33,7 @@ const emptyDraft: ArtisanListingDraft = {
 };
 
 describe("artisan AI provider disclosures", () => {
-  it("renders the assistant consent and explains fallback, parallel moderation, and Nemotron terms", () => {
+  it("renders the assistant consent and explains fallback, moderation, and provider terms", () => {
     vi.stubGlobal("React", React);
     const markup = renderToStaticMarkup(
       React.createElement(ArtisanAiAssistant, {
@@ -54,10 +54,12 @@ describe("artisan AI provider disclosures", () => {
     );
     expect(markup).toContain("OpenRouter або Google Gemini");
     expect(markup).toContain(
-      "OpenAI та DeepSeek V4.1 Flash перевіряють текст паралельно",
+      "текст перевіряє DeepSeek V4.1 Flash, а другу думку дає перша доступна модель",
     );
-    expect(markup).toContain("Nemotron фото не отримує");
-    expect(markup).toContain("за стандартною політикою свого провайдера");
+    expect(markup).toContain("Nemotron 3 Ultra фото не отримує");
+    expect(markup).toContain(
+      "Кожен провайдер обробляє дані за власною політикою",
+    );
     expect(markup).toContain(ARTISAN_AI_ASSISTANT_LISTING_CONSENT);
     expect(markup).toContain(ARTISAN_AI_ASSISTANT_PRIVACY);
     expect(ARTISAN_AI_ASSISTANT_PROFILE_CONSENT).toContain(
@@ -68,7 +70,7 @@ describe("artisan AI provider disclosures", () => {
   it("discloses provider fallback and photo limits for generated drafts", () => {
     expect(ARTISAN_AI_DRAFT_CONSENT).toContain("OpenAI");
     expect(ARTISAN_AI_DRAFT_CONSENT).toContain("OpenRouter і Google Gemini");
-    expect(ARTISAN_AI_DRAFT_CONSENT).toContain("Nemotron");
+    expect(ARTISAN_AI_DRAFT_CONSENT).toContain("за власною політикою");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain("GPT-5.4");
     expect(ARTISAN_AI_DRAFT_PRIVACY).toContain(
       "Не додавайте знімки людей без їхньої згоди",
@@ -87,7 +89,7 @@ describe("artisan AI provider disclosures", () => {
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("Cloudflare Workers AI");
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("(США)");
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain("назва, опис і категорія");
-    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).not.toContain(
+    expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
       "контакти в ній автоматично приховуються",
     );
     expect(ARTISAN_AI_IMAGE_GEN_PRIVACY).toContain(
@@ -129,7 +131,7 @@ describe("artisan AI provider disclosures", () => {
       "не змінюють позиції автоматично",
     );
     expect(ARTISAN_AI_INSIGHTS_CONSENT).toBe(
-      "Дозволяю передавати зведені показники кабінету Token Harbor (DeepSeek V4.1 Flash), а за потреби — OpenAI, OpenRouter і Google Gemini, для формування порад. Дані обробляються лише для формування порад.",
+      "Дозволяю передавати зведені показники кабінету Token Harbor (DeepSeek V4.1 Flash), а за потреби — OpenAI, OpenRouter і Google Gemini, для формування порад.",
     );
   });
 

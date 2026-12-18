@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 18.12.2026.** Розгорнутий реліз — `DEMO-UPDATE-28b4bf3` (промоція виконана, докази в однойменному розділі); попередній реліз — `DEMO-UPDATE-ae4ddca`. Історію попередніх релізів збережено нижче. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 18.12.2026.** Розгорнутий реліз — `DEMO-UPDATE-28b4bf3` (промоція виконана, докази в однойменному розділі); наступний кандидат — `DEMO-UPDATE-88082be` (промоція ще не виконана). Історію попередніх релізів збережено нижче. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -985,3 +985,14 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Стан:** грант-PR #316 злито як `54aef4d` після дев’яти обов’язкових перевірок; promotion виконано 18.12.2026.
 - **Перевірка 18.12.2026 на life-mp.pp.ua.** `discovery`, `promote` і `verify` завершились з кодом 0; резервна копія `/var/backups/life-mp/demo-28b4bf3` має `BACKUP_COMPLETE`, `CUTOVER_STARTED`, `NO_MIGRATION`, `PROMOTION_COMPLETE`; міграцій як і раніше 197. Контейнери commerce `2d11b556…` і storefront `b83f1a57…` обидва `healthy`; у живім контейнері commerce задано `TOKENHARBOR_API_KEY` і `OPENAI_DRAFT_REASONING=medium`. `0` помилок у логах commerce за 30 хв. Головна, каталог і політика відкриваються в браузері; блоку зворотного зв’язку про бету відсутнє; бейдж «бета» і рядок футера «Бета-режим: ЛАЙФ не приймає оплату…» залишаються на розгляд власника.
 - **Обмеження:** безкоштовний тижневий ліміт Token Harbor спільний для всіх ключів акаунта; після вичерпання запити йдуть на резерв. Старий ключ Token Harbor витравлено з виводу і підлягає відкликанню у кабінеті провайдера; бекапи зі старим ключем (`pre-tokenharbor-20261218`, `pre-tokenharbor-fix-20261218`, `pre-rotate-20261218`) підлягають видаленню після відкликання. Гейти не змінюються (`allow_live_payment_gateway=false`), COM-1/COM-2/COM-3 відкриті.
+
+### DEMO-UPDATE-88082be — Nemotron-first ланцюг, LiqPay guard, мобільний /privacy overflow, промоція без міграцій
+
+- **Кандидат збірки:** main `88082be6ca9aa020de1f2895ce7c601d3ccf91fe`; зміни після `28b4bf3`: Nemotron 3.5 Super VL першою для всіх викликів (у т.ч. фото), DeepSeek V4.1 Flash другий, GLM-5.3 лише для тексту, Omni `openai/gpt-4o` останній для фото, Lightning вилучено (#318); захист LiqPay session map від некоректних сесій (#319); мобільний overflow `/privacy` на 320px і цілочисельний `attemptDeadline` для `AbortSignal.timeout` (#320).
+- **Збірка:** GitHub Release Container Images run `50351646956` (`push`, `main`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:32ac1a730e554fdbd8a67f74af9313dc152872fb52cc644e2b6abbc312598edb`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:6d577949d07f732aaccd9cbb6730a5e162c8c18643784af86eee313599c209b2`.
+- **Схема:** без міграцій. Між `28b4bf3` і `88082be` змін у `apps/commerce/src/modules/marketplace/migrations` немає; `EXPECTED_MIGRATIONS=()`.
+- **Середовище:** без змін. Уже наявні `TOKENHARBOR_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_FALLBACK_API_KEY`; `GEMINI_API_KEY` очищений.
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-28b4bf3`; схему БД не відновлювати.
+- **Стан:** грант-PR відкрито; промоцію не виконано. (Оновлюється після фактичної промоції.)
+- **Обмеження:** безкоштовні моделі OpenRouter можуть тимчасово зберігати запити згідно з політикою провайдера. Гейти не змінюються (`allow_live_payment_gateway=false`), COM-1/COM-2/COM-3 відкриті, `ARTISAN_CABINET_MODE=closed-beta`.

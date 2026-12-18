@@ -95,9 +95,10 @@ function tokenHarborKey(env: NodeJS.ProcessEnv = process.env): string | null {
 }
 
 // Cap an attempt so a slow provider always leaves time for the next one.
+// Keep the deadline integral: AbortSignal.timeout rejects fractional delays.
 function attemptDeadline(deadline: number, capMs: number): number {
   const now = Date.now();
-  return now + Math.min(capMs, Math.max(0, deadline - now) / 2);
+  return now + Math.floor(Math.min(capMs, Math.max(0, deadline - now) / 2));
 }
 
 export function readOpenAiConfig(env: NodeJS.ProcessEnv = process.env) {

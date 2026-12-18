@@ -188,7 +188,7 @@ describe("requestPublicAssistant free-only chain", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("openrouter.ai");
     expect(calls[0]?.body["model"]).toBe(
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "nvidia/nemotron-3.5-super-vl:free",
     );
     // Nemotron Ultra is sent without the OpenRouter data_collection policy
     // field; the free-chain ordering still must not reach OpenAI.
@@ -217,7 +217,7 @@ describe("requestPublicAssistant free-only chain", () => {
 
     expect(result.reply).toBe("Готово");
     expect(seen.map((step) => step.model)).toEqual([
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "nvidia/nemotron-3.5-super-vl:free",
       "gemini-flash-lite-latest",
       "gpt-5.4",
     ]);
@@ -246,7 +246,7 @@ describe("requestPublicAssistant free-only chain", () => {
 
     expect(seen.map(({ provider, model }) => [provider, model])).toEqual([
       ["tokenharbor", "deepseek-v4.1-flash:free"],
-      ["openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"],
+      ["openrouter", "nvidia/nemotron-3.5-super-vl:free"],
     ]);
   });
 
@@ -524,7 +524,7 @@ describe("POST /public/marketplace-assistant", () => {
       ],
     });
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+    expect(seen[0]?.model).toBe("nvidia/nemotron-3.5-super-vl:free");
     const data = seen[0]?.input.data as {
       message: string;
       history: Array<{ text: string }>;

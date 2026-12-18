@@ -7,7 +7,7 @@ import {
 } from "../src/modules/ai-draft/gemini-client.js";
 import {
   OPENAI_ASSISTANT_MODEL,
-  OPENROUTER_VISION_MODEL,
+  OPENROUTER_NEMOTRON_VL_MODEL,
   PUBLIC_ASSISTANT_OPENAI_MODEL,
   PUBLIC_ASSISTANT_OPENROUTER_MODEL,
   checkListingCompliance,
@@ -265,7 +265,7 @@ describe("Token Harbor primary model", () => {
       okCompliance,
     );
     expect(calls.map(({ body }) => body["model"]).sort()).toEqual(
-      [deepSeek, "nvidia/nemotron-3-ultra-550b-a55b:free"].sort(),
+      [deepSeek, "nvidia/nemotron-3.5-super-vl:free"].sort(),
     );
     expect(calls.some(({ url }) => url.includes("api.openai.com"))).toBe(false);
   });
@@ -294,7 +294,7 @@ describe("unified AI fallback routing", () => {
         return new Response("{}", { status: 503 });
       }),
     );
-    for (const model of ["vendor/unlisted:free", OPENROUTER_VISION_MODEL]) {
+    for (const model of ["vendor/unlisted:free", OPENROUTER_NEMOTRON_VL_MODEL]) {
       await expect(
         generateOpenRouterStructured({
           instructions: "",
@@ -357,7 +357,7 @@ describe("unified AI fallback routing", () => {
               total_tokens: 10,
               secret_provider_field: "must-not-log",
             });
-          expect(model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+          expect(model).toBe("nvidia/nemotron-3.5-super-vl:free");
           return new Response(
             JSON.stringify({
               usage: {
@@ -407,7 +407,7 @@ describe("unified AI fallback routing", () => {
         expect.objectContaining({
           task: "assistant",
           provider: "openrouter",
-          model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+          model: "nvidia/nemotron-3.5-super-vl:free",
           attempt: 2,
           fallback: true,
           outcome: "success",
@@ -418,7 +418,7 @@ describe("unified AI fallback routing", () => {
         expect.objectContaining({
           task: "moderation",
           provider: "openrouter",
-          model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+          model: "nvidia/nemotron-3.5-super-vl:free",
           attempt: 1,
           fallback: false,
           outcome: "error",
@@ -487,7 +487,7 @@ describe("unified AI fallback routing", () => {
     expect(calls).toEqual([
       { model: OPENAI_ASSISTANT_MODEL, key: "openai-test-key" },
       { model: GEMINI_MODEL_FLASH, key: "primary-test-key" },
-      { model: "gpt-6-luna", key: "openai-test-key" },
+      { model: "nvidia/nemotron-3.5-super-vl:free", key: "openai-test-key" },
       { model: GEMINI_MODEL_FLASH_LITE, key: "backup-test-key" },
       { model: GEMINI_MODEL_HYDROGEN, key: "primary-test-key" },
     ]);
@@ -522,7 +522,7 @@ describe("unified AI fallback routing", () => {
           const key = new Headers(init?.headers).get("authorization") ?? "";
           calls.push({ provider: "openrouter", model: body.model, key });
           policies.push(body.provider);
-          expect(body.model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+          expect(body.model).toBe("nvidia/nemotron-3.5-super-vl:free");
           nemotronBody = body as Record<string, unknown>;
           return openRouterResponse({ reply: "Готово" });
         }
@@ -545,7 +545,7 @@ describe("unified AI fallback routing", () => {
       },
       {
         provider: "openrouter",
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        model: "nvidia/nemotron-3.5-super-vl:free",
         key: "Bearer router-test-key",
       },
     ]);
@@ -597,7 +597,7 @@ describe("unified AI fallback routing", () => {
     expect(calls).toEqual([
       {
         provider: "openrouter",
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        model: "nvidia/nemotron-3.5-super-vl:free",
         key: "Bearer router-test-key",
       },
     ]);
@@ -627,7 +627,7 @@ describe("unified AI fallback routing", () => {
             model: String(body["model"]),
             body,
           });
-          return body["model"] === OPENROUTER_VISION_MODEL
+          return body["model"] === OPENROUTER_NEMOTRON_VL_MODEL
             ? new Response(
                 JSON.stringify({
                   choices: [
@@ -659,11 +659,11 @@ describe("unified AI fallback routing", () => {
       ),
     ).rejects.toThrow("gemini_http_503");
     expect(calls.map(({ provider, model }) => [provider, model])).toEqual([
-      ["openrouter", OPENROUTER_VISION_MODEL],
+      ["openrouter", OPENROUTER_NEMOTRON_VL_MODEL],
       ["google", GEMINI_MODEL_FLASH_LITE],
     ]);
     // Photos must go to the multimodal vision model, never the text model.
-    expect(calls[0]?.model).toBe(OPENROUTER_VISION_MODEL);
+    expect(calls[0]?.model).toBe(OPENROUTER_NEMOTRON_VL_MODEL);
     expect(calls[0]?.model).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
     // The free Nvidia endpoint answers 404 to `data_collection: "deny"`.
     expect(calls[0]?.body).not.toHaveProperty("provider");
@@ -727,7 +727,7 @@ describe("unified AI fallback routing", () => {
       verdict: "suspicious",
       risk_level: "high",
     });
-    expect(calls).toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
+    expect(calls).toContain("nvidia/nemotron-3.5-super-vl:free");
     expect(calls).toContain(GEMINI_MODEL_FLASH);
   });
 
@@ -938,7 +938,7 @@ describe("unified AI fallback routing", () => {
       verdict: "suspicious",
       risk_level: "high",
     });
-    expect(calls).toContain("gpt-6-luna");
+    expect(calls).toContain("nvidia/nemotron-3.5-super-vl:free");
   });
 
   it("rechecks a Gemini refusal with the backup key but never converts the refusal into approval", async () => {
@@ -1124,7 +1124,7 @@ describe("unified AI fallback routing", () => {
     await expect(
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
-    expect(calls).toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
+    expect(calls).toContain("nvidia/nemotron-3.5-super-vl:free");
     expect(calls).toContain("gemini-fallback");
     expect(timeouts).toContain(25_000);
     expect(timeouts).toContain(60_000);
@@ -1224,7 +1224,7 @@ describe("unified AI fallback routing", () => {
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
     expect(routerAttempts).toEqual([
-      { model: "nvidia/nemotron-3-ultra-550b-a55b:free", timeoutMs: 60_000 },
+      { model: "nvidia/nemotron-3.5-super-vl:free", timeoutMs: 60_000 },
     ]);
   });
 
@@ -1276,7 +1276,7 @@ describe("unified AI fallback routing", () => {
         event: "ai_attempt",
         task: "moderation",
         provider: "openrouter",
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        model: "nvidia/nemotron-3.5-super-vl:free",
         outcome: "error",
         error_code: "ai_timeout",
       }),
@@ -1305,7 +1305,7 @@ describe("unified AI fallback routing", () => {
         instructions: "Check synthetic content.",
         data: { text: "synthetic" },
         schema: { type: "object" },
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        model: "nvidia/nemotron-3.5-super-vl:free",
         apiKey: "test-key",
         timeoutMs: 5_000,
         validate: (value) => value,
@@ -1336,7 +1336,7 @@ describe("unified AI fallback routing", () => {
         instructions: "Check synthetic content.",
         data: { text: "synthetic" },
         schema: { type: "object" },
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        model: "nvidia/nemotron-3.5-super-vl:free",
         apiKey: "test-key",
         timeoutMs: 5_000,
         validate: (value) => value,
@@ -1349,7 +1349,7 @@ describe("live OpenRouter free-model pins", () => {
   it("keeps assistant/draft OpenRouter models on the live free list shape", () => {
     for (const model of [
       PUBLIC_ASSISTANT_OPENROUTER_MODEL,
-      OPENROUTER_VISION_MODEL,
+      OPENROUTER_NEMOTRON_VL_MODEL,
     ]) {
       expect(model.length).toBeGreaterThan(0);
       expect(model.endsWith(":free")).toBe(true);
@@ -1358,10 +1358,10 @@ describe("live OpenRouter free-model pins", () => {
     expect(PUBLIC_ASSISTANT_OPENAI_MODEL).toBe(OPENAI_ASSISTANT_MODEL);
     // Owner decision: OpenRouter text fallback is the live Nemotron Ultra id.
     expect(PUBLIC_ASSISTANT_OPENROUTER_MODEL).toBe(
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "nvidia/nemotron-3.5-super-vl:free",
     );
     // The photo path must use a distinct multimodal model, never the text model.
-    expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    expect(OPENROUTER_NEMOTRON_VL_MODEL).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
     // GPT-5.4 is the last visitor-chat step, after all free providers.
     expect(PUBLIC_ASSISTANT_OPENAI_MODEL).toBe(OPENAI_ASSISTANT_MODEL);
   });

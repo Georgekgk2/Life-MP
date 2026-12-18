@@ -29,8 +29,9 @@ type OpenRouterInput = {
  * Every other OpenRouter model is called with data collection denied.
  */
 const DATA_COLLECTION_ACCEPTED = new Set([
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
   "nvidia/nemotron-3.5-super-vl:free",
+  "z-ai/glm-5.3:free",
+  "openai/gpt-4o",
 ]);
 
 const MAX_REQUEST_BYTES = 12_000_000;

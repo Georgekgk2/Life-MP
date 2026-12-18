@@ -3,6 +3,7 @@ import { POST } from "../src/api/public/marketplace-assistant/route.js";
 import {
   __setPublicAssistantRequesterForTest,
   isPublicAiAssistantEnabled,
+  OPENROUTER_NEMOTRON_VL_MODEL,
   requestPublicAssistant,
   type PublicAssistantRequesterArgs,
 } from "../src/modules/ai-draft/provider.js";
@@ -187,9 +188,7 @@ describe("requestPublicAssistant free-only chain", () => {
     ]);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain("openrouter.ai");
-    expect(calls[0]?.body["model"]).toBe(
-      "nvidia/nemotron-3.5-super-vl:free",
-    );
+    expect(calls[0]?.body["model"]).toBe("nvidia/nemotron-3.5-super-vl:free");
     // Nemotron Ultra is sent without the OpenRouter data_collection policy
     // field; the free-chain ordering still must not reach OpenAI.
     expect(calls[0]?.body["provider"]).toBeUndefined();
@@ -229,7 +228,7 @@ describe("requestPublicAssistant free-only chain", () => {
     expect(seen.map((step) => step.attempt)).toEqual([1, 2, 3]);
   });
 
-  it("starts with DeepSeek on Token Harbor when its key is configured", async () => {
+  it("starts with Nemotron on OpenRouter, then DeepSeek on Token Harbor", async () => {
     enablePublicAiAssistant();
     vi.stubEnv("TOKENHARBOR_API_KEY", "harbor-test-key");
     const seen: PublicAssistantRequesterArgs[] = [];
@@ -245,8 +244,8 @@ describe("requestPublicAssistant free-only chain", () => {
     );
 
     expect(seen.map(({ provider, model }) => [provider, model])).toEqual([
+      ["openrouter", OPENROUTER_NEMOTRON_VL_MODEL],
       ["tokenharbor", "deepseek-v4.1-flash:free"],
-      ["openrouter", "nvidia/nemotron-3.5-super-vl:free"],
     ]);
   });
 

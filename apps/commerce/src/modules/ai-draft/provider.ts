@@ -23,8 +23,7 @@ import {
 import { observeAttempt, observeModerationPair } from "./observability.js";
 
 // 1. Nemotron 3.5 Super VL (free) via OpenRouter — first for all calls.
-export const OPENROUTER_NEMOTRON_VL_MODEL =
-  "nvidia/nemotron-3.5-super-vl:free";
+export const OPENROUTER_NEMOTRON_VL_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 // Reasoning tokens count against the output limit for this model.
 const TOKENHARBOR_MAX_TOKENS = 8_192;
 const TOKENHARBOR_TIMEOUT_MS = 45_000;
@@ -47,11 +46,9 @@ const MODERATION_FALLBACK_TIMEOUT_MS = 25_000;
 // With one verdict in hand, stop starting attempts for the optional second one.
 const SECOND_OPINION_WINDOW_MS = 30_000;
 // 3. GLM-5.3 via OpenRouter (text).
-export const OPENROUTER_GLM_MODEL =
-  "z-ai/glm-5.3:free";
+export const OPENROUTER_GLM_MODEL = "z-ai/glm-5.3:free";
 // 4. Omni via OpenRouter — last for photos.
-export const OPENROUTER_OMNI_MODEL =
-  "openai/gpt-4o";
+export const OPENROUTER_OMNI_MODEL = "openai/gpt-4o";
 // Lightning (gpt-6-luna) removed per owner decision — not in the chain.
 let sharedPool: Pool | null = null;
 
@@ -616,22 +613,24 @@ async function runUnifiedChain(
           ),
       });
     }
-    // 3. GLM-5.3 via OpenRouter — third.
-    steps.push({
-      openAi: false,
-      model: OPENROUTER_GLM_MODEL,
-      run: (attempt) =>
-        runOpenRouterModel(
-          input,
-          OPENROUTER_GLM_MODEL,
-          openRouterKey,
-          deadline,
-          photos,
-          validate,
-          false,
-          attempt,
-        ),
-    });
+    // 3. GLM-5.3 via OpenRouter — third, text-only: never send photos to it.
+    if (!photos?.length) {
+      steps.push({
+        openAi: false,
+        model: OPENROUTER_GLM_MODEL,
+        run: (attempt) =>
+          runOpenRouterModel(
+            input,
+            OPENROUTER_GLM_MODEL,
+            openRouterKey,
+            deadline,
+            photos,
+            validate,
+            false,
+            attempt,
+          ),
+      });
+    }
     // 4. Omni via OpenRouter — last for photos.
     if (photos?.length) {
       steps.push({
@@ -782,8 +781,6 @@ async function runOpenRouterModel(
   schemaSupported = true,
   attempt = 1,
 ): Promise<unknown> {
-  if (model === OPENROUTER_NEMOTRON_VL_MODEL && photos?.length)
-    throw new Error("ai_unavailable");
   let usage: Usage | undefined;
   return observeAttempt(
     input.task ?? "assistant",

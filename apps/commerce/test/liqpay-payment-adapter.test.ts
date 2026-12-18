@@ -995,13 +995,14 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     expect(() => LiqpayPaymentProvider.validateOptions({})).toThrow();
   });
 
-  it("initiatePayment returns pending checkout payload; non-UAH rejected; idempotency key used as order_id", async () => {
+  it("initiatePayment maps the Medusa session_id to order_id and ignores an overridden idempotency key", async () => {
     const { ledger, provider } = makeProvider();
 
     await expect(
       provider.initiatePayment({
         amount: 100,
         currency_code: "USD",
+        data: { session_id: "lp_usd" },
         context: { idempotency_key: "lp_usd" },
       }),
     ).rejects.toThrow();
@@ -1009,24 +1010,43 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     const initiated = await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
-      context: { idempotency_key: "lp_prov_1" },
+      data: { session_id: "payses_internal_1" },
+      context: { idempotency_key: "caller_override_1" },
     });
-    expect(initiated.id).toBe("lp_prov_1");
+    expect(initiated.id).toBe("payses_internal_1");
     expect(initiated.status).toBe("pending");
-    expect(initiated.data?.["order_id"]).toBe("lp_prov_1");
+    expect(initiated.data?.["order_id"]).toBe("payses_internal_1");
+    expect(initiated.data?.["session_id"]).toBe("payses_internal_1");
     expect(initiated.data?.["checkout_url"]).toBe(
       "https://www.liqpay.ua/api/3/checkout",
     );
     expect(typeof initiated.data?.["data"]).toBe("string");
     expect(typeof initiated.data?.["signature"]).toBe("string");
-    expect((await ledger.getInvoice("lp_prov_1"))?.status).toBe("pending");
+    expect((await ledger.getInvoice("payses_internal_1"))?.status).toBe(
+      "pending",
+    );
+    expect(await ledger.getInvoice("caller_override_1")).toBeNull();
+  });
 
-    const generated = await provider.initiatePayment({
-      amount: 50,
-      currency_code: "uah",
-    });
-    expect(generated.id).toMatch(/^lp_/);
-    expect(generated.status).toBe("pending");
+  it("initiatePayment fails closed without a valid Medusa session_id before side effects", async () => {
+    const { transport, ledger, provider } = makeProvider();
+    const requestAction = vi.spyOn(transport, "requestAction");
+    const saveInvoice = vi.spyOn(ledger, "saveInvoice");
+
+    for (const sessionId of [undefined, "", "   ", " payses_1"]) {
+      await expect(
+        provider.initiatePayment({
+          amount: 50,
+          currency_code: "UAH",
+          data: sessionId === undefined ? {} : { session_id: sessionId },
+          context: { idempotency_key: "caller_override_1" },
+        }),
+      ).rejects.toThrow("requires a valid Medusa session_id");
+    }
+
+    expect(requestAction).not.toHaveBeenCalled();
+    expect(saveInvoice).not.toHaveBeenCalled();
+    expect(await ledger.getInvoice("caller_override_1")).toBeNull();
   });
 
   it("authorizePayment maps hold_wait -> authorized via fake status", async () => {
@@ -1034,6 +1054,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     const initiated = await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
+      data: { session_id: "lp_prov_auth" },
       context: { idempotency_key: "lp_prov_auth" },
     });
     await simulateBrowserHold(transport, "lp_prov_auth", 680);
@@ -1053,6 +1074,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     const initiated = await provider.initiatePayment({
       amount: 100,
       currency_code: "UAH",
+      data: { session_id: "lp_prov_cap" },
       context: { idempotency_key: "lp_prov_cap" },
     });
     await simulateBrowserHold(transport, "lp_prov_cap");
@@ -1078,6 +1100,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     const initiated = await provider.initiatePayment({
       amount: 100,
       currency_code: "UAH",
+      data: { session_id: "lp_prov_cancel" },
       context: { idempotency_key: "lp_prov_cancel" },
     });
     const cancelled = await provider.cancelPayment({ data: initiated.data });
@@ -1093,7 +1116,8 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
-      context: { idempotency_key: "lp_prov_hook" },
+      data: { session_id: "lp_prov_hook" },
+      context: { idempotency_key: "caller_override_hook" },
     });
 
     const cb = signedCallback("lp_prov_hook");
@@ -1112,6 +1136,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
+      data: { session_id: "lp_prov_hook2" },
       context: { idempotency_key: "lp_prov_hook2" },
     });
     const cb2 = signedCallback("lp_prov_hook2");
@@ -1133,6 +1158,7 @@ describe("LiqpayPaymentProvider (Medusa wrapper)", () => {
     await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
+      data: { session_id: "lp_prov_badhook" },
       context: { idempotency_key: "lp_prov_badhook" },
     });
     const cb = signedCallback("lp_prov_badhook");
@@ -1239,6 +1265,7 @@ describe("Review regressions B1: real Medusa BigNumber amounts", () => {
     const byNumber = await provider.initiatePayment({
       amount: new BigNumber(680),
       currency_code: "UAH",
+      data: { session_id: "lp_bn_1" },
       context: { idempotency_key: "lp_bn_1" },
     });
     expect(byNumber.status).toBe("pending");
@@ -1247,6 +1274,7 @@ describe("Review regressions B1: real Medusa BigNumber amounts", () => {
     const byString = await provider.initiatePayment({
       amount: new BigNumber("680.00"),
       currency_code: "UAH",
+      data: { session_id: "lp_bn_2" },
       context: { idempotency_key: "lp_bn_2" },
     });
     expect(byString.status).toBe("pending");
@@ -1260,6 +1288,7 @@ describe("Review regressions B1: real Medusa BigNumber amounts", () => {
     const initiated = await provider.initiatePayment({
       amount: new BigNumber(100),
       currency_code: "UAH",
+      data: { session_id: "lp_bn_ref" },
       context: { idempotency_key: "lp_bn_ref" },
     });
     await simulateBrowserHold(transport, "lp_bn_ref");
@@ -1297,6 +1326,7 @@ describe("Review regressions B2: no raw-status fallback bypassing FSM/invariants
     const initiated = await provider.initiatePayment({
       amount: 100,
       currency_code: "UAH",
+      data: { session_id: "lp_b2_1" },
       context: { idempotency_key: "lp_b2_1" },
     });
     await simulateBrowserHold(transport, "lp_b2_1");
@@ -1321,6 +1351,7 @@ describe("Review regressions B2: no raw-status fallback bypassing FSM/invariants
     const initiated = await provider.initiatePayment({
       amount: 100,
       currency_code: "UAH",
+      data: { session_id: "lp_b2_2" },
       context: { idempotency_key: "lp_b2_2" },
     });
     transport.requestAction = async (action: string) => {
@@ -1848,6 +1879,7 @@ describe("Review regressions B4: updatePayment v1 semantics", () => {
     const initiated = await provider.initiatePayment({
       amount: new BigNumber(680),
       currency_code: "UAH",
+      data: { session_id: "lp_b4_1" },
       context: { idempotency_key: "lp_b4_1" },
     });
 
@@ -1889,6 +1921,7 @@ describe("Review regressions B4: updatePayment v1 semantics", () => {
     const initiated = await provider.initiatePayment({
       amount: 100,
       currency_code: "UAH",
+      data: { session_id: "lp_b4_2" },
       context: { idempotency_key: "lp_b4_2" },
     });
     await simulateBrowserHold(transport, "lp_b4_2");
@@ -1913,6 +1946,7 @@ describe("Review regressions B5/M2/nit: webhook actions, capture amount, signatu
     await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
+      data: { session_id: "lp_b5_1" },
       context: { idempotency_key: "lp_b5_1" },
     });
     const hold = signedCallback("lp_b5_1");
@@ -1944,6 +1978,7 @@ describe("Review regressions B5/M2/nit: webhook actions, capture amount, signatu
     const initiated = await provider.initiatePayment({
       amount: 250,
       currency_code: "UAH",
+      data: { session_id: "lp_m2_1" },
       context: { idempotency_key: "lp_m2_1" },
     });
     await simulateBrowserHold(transport, "lp_m2_1", 250);
@@ -1971,6 +2006,7 @@ describe("Review regressions B5/M2/nit: webhook actions, capture amount, signatu
     await provider.initiatePayment({
       amount: 680,
       currency_code: "UAH",
+      data: { session_id: "lp_sigwire" },
       context: { idempotency_key: "lp_sigwire" },
     });
     const cb = signedCallback("lp_sigwire");

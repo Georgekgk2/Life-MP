@@ -25,10 +25,14 @@ type OpenRouterInput = {
 
 /**
  * Free models whose only endpoint keeps prompts, accepted by the owner
- * (2026-12-17). With "deny" OpenRouter finds no endpoint and answers 404.
- * Every other OpenRouter model is called with data collection denied.
+ * (2026-12-17 for VL; Omni added with owner approval). With "deny" OpenRouter
+ * finds no endpoint and answers 404. Every other OpenRouter model is called
+ * with data collection denied.
  */
-const DATA_COLLECTION_ACCEPTED = new Set(["nvidia/nemotron-3.5-super-vl:free"]);
+const DATA_COLLECTION_ACCEPTED = new Set([
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+]);
 
 const MAX_REQUEST_BYTES = 12_000_000;
 // Token Harbor rejects free-account requests above 4 MB.

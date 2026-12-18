@@ -8,6 +8,7 @@ import {
 import {
   OPENAI_ASSISTANT_MODEL,
   OPENROUTER_GLM_MODEL,
+  OPENROUTER_NEMOTRON_MODEL,
   OPENROUTER_NEMOTRON_VL_MODEL,
   OPENROUTER_OMNI_MODEL,
   PUBLIC_ASSISTANT_OPENAI_MODEL,
@@ -213,10 +214,12 @@ describe("Nemotron-first provider chain", () => {
       { onModel },
     );
 
+    // Owner order for text calls: VL, DeepSeek, GLM, Nemotron 3 Ultra, GPT-5.4.
     expect(calls.map(({ body }) => body["model"])).toEqual([
       OPENROUTER_NEMOTRON_VL_MODEL,
       deepSeek,
       OPENROUTER_GLM_MODEL,
+      OPENROUTER_NEMOTRON_MODEL,
       OPENAI_ASSISTANT_MODEL,
     ]);
     const openAiCall = calls.find(({ url }) => url.includes("api.openai.com"));
@@ -707,10 +710,11 @@ describe("unified AI fallback routing", () => {
         image_url: { url: `data:image/webp;base64,${image}` },
       }),
     );
-    // The text-only GLM step must be skipped when photos are present: no GLM
-    // call may occur. Omni is the last photo-capable OpenRouter step.
+    // The text-only GLM and Ultra steps must be skipped when photos are
+    // present. Omni is the last photo-capable OpenRouter step.
     const models = calls.map(({ model }) => model);
     expect(models).not.toContain(OPENROUTER_GLM_MODEL);
+    expect(models).not.toContain(OPENROUTER_NEMOTRON_MODEL);
     expect(models).toContain(OPENROUTER_OMNI_MODEL);
     // Gemini is not in the chain when an OpenRouter key is configured, so no
     // google call may occur.

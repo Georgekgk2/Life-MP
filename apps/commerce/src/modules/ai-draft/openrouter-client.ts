@@ -28,11 +28,7 @@ type OpenRouterInput = {
  * (2026-12-17). With "deny" OpenRouter finds no endpoint and answers 404.
  * Every other OpenRouter model is called with data collection denied.
  */
-const DATA_COLLECTION_ACCEPTED = new Set([
-  "nvidia/nemotron-3.5-super-vl:free",
-  "z-ai/glm-5.3:free",
-  "openai/gpt-4o",
-]);
+const DATA_COLLECTION_ACCEPTED = new Set(["nvidia/nemotron-3.5-super-vl:free"]);
 
 const MAX_REQUEST_BYTES = 12_000_000;
 // Token Harbor rejects free-account requests above 4 MB.

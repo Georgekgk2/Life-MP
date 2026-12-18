@@ -1,0 +1,22 @@
+# Gitleaks ignore list for full-history scans.
+# All entries below are false positives: placeholder values in unit/E2E test
+# fixtures (VALID_RESET_TOKEN = aaaa.bbbb.cccc, password = aaaaaaaaa1) in
+# apps/storefront test files, flagged by the generic-api-key rule.
+# Verified manually on 2026-12-19; see docs/runbooks/security-and-containment.md.
+
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/e2e/artisan-photos-and-reset.spec.ts:generic-api-key:398
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:454
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:469
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:478
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:490
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:514
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:537
+194c53c589995e4b4f1d2d68a7f5dd7faa803db6:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:538
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/e2e/artisan-photos-and-reset.spec.ts:generic-api-key:398
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:454
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:469
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:478
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:490
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:514
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:537
+b8497e03b19bcb31e57d4b2bb3c55f364baa8bf0:apps/storefront/test/artisan-photos-and-reset.test.ts:generic-api-key:538

@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 18.12.2026.** Розгорнутий реліз — `DEMO-UPDATE-28b4bf3` (промоція виконана, докази в однойменному розділі); наступний кандидат — `DEMO-UPDATE-88082be` (промоція ще не виконана). Історію попередніх релізів збережено нижче. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 18.12.2026.** Розгорнутий реліз — `DEMO-UPDATE-28b4bf3` (промоція виконана, докази в однойменному розділі); наступний кандидат — `DEMO-UPDATE-5afe30e` (промоція ще не виконана). Історію попередніх релізів збережено нижче. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -992,6 +992,17 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Збірка:** GitHub Release Container Images run `50351646956` (`push`, `main`).
 - **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:32ac1a730e554fdbd8a67f74af9313dc152872fb52cc644e2b6abbc312598edb`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:6d577949d07f732aaccd9cbb6730a5e162c8c18643784af86eee313599c209b2`.
 - **Схема:** без міграцій. Між `28b4bf3` і `88082be` змін у `apps/commerce/src/modules/marketplace/migrations` немає; `EXPECTED_MIGRATIONS=()`.
+- **Середовище:** без змін. Уже наявні `TOKENHARBOR_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_FALLBACK_API_KEY`; `GEMINI_API_KEY` очищений.
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-28b4bf3`; схему БД не відновлювати.
+- **Стан:** грант-PR #321 злито як `cdad91e`; промоції не виконано — замінено грантом `DEMO-UPDATE-5afe30e`.
+- **Обмеження:** безкоштовні моделі OpenRouter можуть тимчасово зберігати запити згідно з політикою провайдера. Гейти не змінюються (`allow_live_payment_gateway=false`), COM-1/COM-2/COM-3 відкриті, `ARTISAN_CABINET_MODE=closed-beta`.
+
+### DEMO-UPDATE-5afe30e — відновлений порядок моделей власника, Omni id і data collection, промоція без міграцій
+
+- **Кандидат збірки:** main `5afe30e9fcdad739ce298b79d444356f064a453e`; зміни після `88082be`: відновлено порядок моделей за рішенням власника — текст VL → DeepSeek → GLM-5.3 → Ultra → GPT-5.4, фото VL → DeepSeek → Omni → GPT-5.4; Omni `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` замість `openai/gpt-4o`; `DATA_COLLECTION_ACCEPTED` — VL і Omni (#322, #323).
+- **Збірка:** GitHub Release Container Images run `50384994951` (`push`, `main`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e7eb7642f74715db040c8a038abb72000c0cf8c97c3890ec5e78085aeb1d054e`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:13a23dbb9c818aceb41c374f1ca4703ce5d9d9e663016a465b7d2dfada37b47d`.
+- **Схема:** без міграцій. Між `88082be` і `5afe30e` змін у `apps/commerce/src/modules/marketplace/migrations` немає; `EXPECTED_MIGRATIONS=()`.
 - **Середовище:** без змін. Уже наявні `TOKENHARBOR_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_FALLBACK_API_KEY`; `GEMINI_API_KEY` очищений.
 - **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-28b4bf3`; схему БД не відновлювати.
 - **Стан:** грант-PR відкрито; промоцію не виконано. (Оновлюється після фактичної промоції.)

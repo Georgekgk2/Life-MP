@@ -30,8 +30,8 @@ type OpenRouterInput = {
  */
 const DATA_COLLECTION_ACCEPTED = new Set([
   "nvidia/nemotron-3.5-super-vl:free",
-  "z-ai/glm-5.3:free",
-  "openai/gpt-4o",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
 ]);
 
 const MAX_REQUEST_BYTES = 12_000_000;

@@ -45,11 +45,14 @@ const ROUTING_TIMEOUT_MS = 110_000;
 const MODERATION_FALLBACK_TIMEOUT_MS = 25_000;
 // With one verdict in hand, stop starting attempts for the optional second one.
 const SECOND_OPINION_WINDOW_MS = 30_000;
-// 3. GLM-5.3 via OpenRouter (text).
+// 3. GLM-5.3 via OpenRouter (text) — third.
 export const OPENROUTER_GLM_MODEL = "z-ai/glm-5.3:free";
-// 4. Omni via OpenRouter — last for photos.
-export const OPENROUTER_OMNI_MODEL = "openai/gpt-4o";
-// Lightning (gpt-6-luna) removed per owner decision — not in the chain.
+// Nemotron 3 Ultra (free, text-only) via OpenRouter — after GLM, never with photos.
+export const OPENROUTER_NEMOTRON_MODEL =
+  "nvidia/nemotron-3-ultra-550b-a55b:free";
+// 4. Nemotron 3 Nano Omni via OpenRouter — last for photos.
+export const OPENROUTER_OMNI_MODEL =
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
 let sharedPool: Pool | null = null;
 
 type OpenAiInput = {
@@ -623,6 +626,24 @@ async function runUnifiedChain(
           runOpenRouterModel(
             input,
             OPENROUTER_GLM_MODEL,
+            openRouterKey,
+            deadline,
+            photos,
+            validate,
+            false,
+            attempt,
+          ),
+      });
+    }
+    // Nemotron 3 Ultra via OpenRouter — text-only fallback after GLM.
+    if (!photos?.length) {
+      steps.push({
+        openAi: false,
+        model: OPENROUTER_NEMOTRON_MODEL,
+        run: (attempt) =>
+          runOpenRouterModel(
+            input,
+            OPENROUTER_NEMOTRON_MODEL,
             openRouterKey,
             deadline,
             photos,

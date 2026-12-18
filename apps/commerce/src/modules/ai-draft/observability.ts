@@ -1,4 +1,4 @@
-export type AiProvider = "openai" | "openrouter" | "google";
+export type AiProvider = "openai" | "openrouter" | "google" | "tokenharbor";
 
 type AttemptEvent = {
   event: "ai_attempt";
@@ -116,9 +116,9 @@ export async function observeAttempt<T>(
 function safeModel(model: string): string {
   if (
     [
+      "deepseek-v4.1-flash:free",
       "gpt-5.4",
       "gpt-6-luna",
-      "z-ai/glm-5.3:free",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
       "nvidia/nemotron-3.5-super-vl:free",
       "gemini-flash-latest",

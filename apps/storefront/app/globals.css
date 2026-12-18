@@ -8025,6 +8025,12 @@
     color: var(--color-ink-subtle);
   }
 
+  /* An implicit grid column grows to its longest nowrap line and pushes card
+     text past the edge; a bounded track keeps wrapping and ellipsis working. */
+  .card__content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* Product cards: titles clamp to 2 lines; price, eyebrow and maker
      name stay on one line (ellipsis) so grid rows align. */
   .showcase-grid .card__title-link {

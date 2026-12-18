@@ -27,7 +27,7 @@ const providerMocks = vi.hoisted(() => ({
 vi.mock("../src/modules/ai-draft/provider.js", () => ({
   assistantEnabled: providerMocks.enabled,
   requestAssistant: providerMocks.requestAssistant,
-  OPENAI_ASSISTANT_MODEL: "test-model",
+  TOKENHARBOR_MODEL: "test-model",
 }));
 
 type Row = Record<string, unknown>;

@@ -7,15 +7,15 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-ae4ddca
+STATE=/var/backups/life-mp/demo-28b4bf3
 # Credential checksum anchors live outside backup rotation and must never be
 # deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
 CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:a99285b9c7d7ce2d40a798a25b210486a390c3a3320e4f891b8fad36663c5abe
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:4fd2ad52db9c5a82ee7c246b402d292294adfb2360242e3b15913355ec5428f4
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:2d11b556d1b5fc7adcbc23ae7d772ada9afd43f742ff424333fb8c15802e75ef
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:b83f1a572d176276c13eb29a8c70a5dc8c9bf75bb3202e29842c99bea2741873
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
-unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
+unset TOKENHARBOR_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
 
 test "$(uname -m)" = x86_64
 cd "$DIR"
@@ -121,7 +121,7 @@ assert_runtime() {
   assert_service_runtime storefront "$2" || return 1
 }
 verify_ai_runtime() {
-  docker exec life-mp-commerce node -e 'const c=require("node:crypto");const e=process.env;const h=v=>c.createHash("sha256").update(v||"").digest("hex");const ok=Boolean(e.OPENAI_API_KEY)&&Boolean(e.OPENROUTER_API_KEY)&&Boolean(e.GEMINI_FALLBACK_API_KEY)&&!e.GEMINI_API_KEY&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="false"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="openai"&&e.OPENAI_DRAFT_REASONING==="medium"&&e.IMAGE_MODERATION_ENABLED==="true"&&e.IMAGE_GENERATION_ENABLED==="true"&&e.IMAGE_GEN_DAILY_LIMIT==="200"&&e.IMAGE_GEN_VENDOR_DAILY_LIMIT==="30"&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_TOKEN)&&e.INQUIRY_CHAT_ENABLED==="true"&&e.SERVICE_REVIEWS_ENABLED==="true"&&e.PUBLIC_AI_ASSISTANT_ENABLED==="true"&&(!process.argv[1]||(h(e.OPENROUTER_API_KEY)===process.argv[1]&&h(e.GEMINI_FALLBACK_API_KEY)===process.argv[2]));process.exit(ok?0:1)' "${1:-}" "${2:-}"
+  docker exec life-mp-commerce node -e 'const c=require("node:crypto");const e=process.env;const h=v=>c.createHash("sha256").update(v||"").digest("hex");const ok=Boolean(e.TOKENHARBOR_API_KEY)&&Boolean(e.OPENAI_API_KEY)&&Boolean(e.OPENROUTER_API_KEY)&&Boolean(e.GEMINI_FALLBACK_API_KEY)&&!e.GEMINI_API_KEY&&e.OPENAI_ASSISTANT_ENABLED==="true"&&e.OPENAI_MODERATION_SHADOW_ENABLED==="false"&&e.OPENAI_DAILY_TOKEN_LIMIT==="800000"&&e.AI_DRAFT_PROVIDER==="openai"&&e.OPENAI_DRAFT_REASONING==="medium"&&e.IMAGE_MODERATION_ENABLED==="true"&&e.IMAGE_GENERATION_ENABLED==="true"&&e.IMAGE_GEN_DAILY_LIMIT==="200"&&e.IMAGE_GEN_VENDOR_DAILY_LIMIT==="30"&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_1_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_2_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_3_TOKEN)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_ID)&&Boolean(e.CLOUDFLARE_AI_ACCOUNT_4_TOKEN)&&e.INQUIRY_CHAT_ENABLED==="true"&&e.SERVICE_REVIEWS_ENABLED==="true"&&e.PUBLIC_AI_ASSISTANT_ENABLED==="true"&&(!process.argv[1]||(h(e.OPENROUTER_API_KEY)===process.argv[1]&&h(e.GEMINI_FALLBACK_API_KEY)===process.argv[2]));process.exit(ok?0:1)' "${1:-}" "${2:-}"
   docker exec life-mp-storefront node -e 'const e=process.env;const ok=e.INQUIRY_CHAT_ENABLED==="true"&&e.SERVICE_REVIEWS_ENABLED==="true"&&e.PUBLIC_AI_ASSISTANT_ENABLED==="true";process.exit(ok?0:1)'
   local columns flux_tables
   columns=$(docker exec -i life-mp-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='openai_daily_usage' AND column_name IN ('day_utc','used_tokens','reserved_tokens')")
@@ -374,10 +374,14 @@ CANDIDATE_IMAGES=$(compose "$CANDIDATE" config --format json |
   jq -ce '{services:{commerce:{image:.services.commerce.image},storefront:{image:.services.storefront.image}}}')
 jq -e --arg c "$COMMERCE" --arg s "$STOREFRONT" \
   '.services.commerce.image==$c and .services.storefront.image==$s' <<< "$CANDIDATE_IMAGES" >/dev/null
+# This grant introduces exactly one commerce variable. Require a value before any mutation;
+# it is the only environment entry excluded from the normalized comparison below.
+compose "$CANDIDATE" config --format json |
+  jq -e '(.services.commerce.environment.TOKENHARBOR_API_KEY // "") | length > 0' >/dev/null
 ACTIVE_HASH=$(compose "$DIR/docker-compose.prod.yml" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.TOKENHARBOR_API_KEY)' | sha256sum | awk '{print $1}')
 CANDIDATE_HASH=$(compose "$CANDIDATE" config --format json |
-  jq -S 'del(.services.commerce.image,.services.storefront.image)' | sha256sum | awk '{print $1}')
+  jq -S 'del(.services.commerce.image,.services.storefront.image,.services.commerce.environment.TOKENHARBOR_API_KEY)' | sha256sum | awk '{print $1}')
 printf '%s\n' "$ACTIVE_IMAGES" > "$PREFLIGHT/active.images.json"
 printf '%s\n' "$CANDIDATE_IMAGES" > "$PREFLIGHT/candidate.images.json"
 printf '%s\n' "$ACTIVE_HASH" > "$PREFLIGHT/active.normalized.sha256"

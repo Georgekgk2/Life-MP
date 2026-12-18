@@ -145,7 +145,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-ae4ddca)** |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-28b4bf3)** |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -216,3 +216,4 @@
 Якщо публікація в GHCR або завантаження образів за дайджестом зазнає невдачі, діючий публічний демо-реліз залишається незмінним. Повернення до збірки з вихідного коду на сервері суворо заборонено.
 | **Scoped Demo Update (DEMO-UPDATE-f2df9a7)** | Ціни в ₴ у демо-каталозі/пошуку/помічнику та правило «зворотну доставку несе покупець» (PR #304), repin живих OpenRouter-моделей: GLM-5.3 для тексту, Nemotron VL для фото (PR #303), run 49807431885; без міграцій | **Promoted and verified 16.12.2026** |
 | **Scoped Demo Update (DEMO-UPDATE-ae4ddca)** | Гарантовані ціни в ₴ у демо-режимі: фолбек на фікстури з розкриттям, коли живий снапшот каталогу недоступний (PR #308), fail-closed для `production`; run 49835639448; без міграцій | **Promoted and verified 16.12.2026** |
+| **Scoped Demo Update (DEMO-UPDATE-28b4bf3)** | DeepSeek V4.1 Flash (Token Harbor) першою текстовою моделлю з ланцюжками резерву; виправлення карток і текстів; LiqPay (PR #313); фото-модель Nemotron VL; PR #311–#315; run 50300869646; без міграцій | **Promoted and verified 18.12.2026** |

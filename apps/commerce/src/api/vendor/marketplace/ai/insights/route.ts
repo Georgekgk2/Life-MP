@@ -2,7 +2,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { z } from "zod";
 import {
   assistantEnabled,
-  OPENAI_ASSISTANT_MODEL,
+  TOKENHARBOR_MODEL,
   requestAssistant,
 } from "../../../../../modules/ai-draft/provider.js";
 import {
@@ -176,6 +176,7 @@ export async function POST(
 
   try {
     const instructions = buildVendorInsightsPrompt(metrics);
+    let answeredBy: string = TOKENHARBOR_MODEL;
     const generatedAdvice = (await requestAssistant(
       {
         instructions,
@@ -187,6 +188,9 @@ export async function POST(
         reasoning: "low",
         timeoutMs: 60_000,
         validate: validateVendorInsightsResponse,
+        onModel: (model) => {
+          answeredBy = model;
+        },
       },
     )) as VendorInsightAdvice;
     const advice = ensureProfilePhotoWarningCard(generatedAdvice, metrics);
@@ -198,7 +202,7 @@ export async function POST(
         metrics,
         fingerprint,
         advice,
-        model: OPENAI_ASSISTANT_MODEL,
+        model: answeredBy,
       },
     );
 

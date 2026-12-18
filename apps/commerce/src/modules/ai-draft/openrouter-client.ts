@@ -1,4 +1,12 @@
+export const OPENROUTER_CHAT_URL =
+  "https://openrouter.ai/api/v1/chat/completions";
+export const TOKENHARBOR_CHAT_URL =
+  "https://tokenharbor.ai/v1/chat/completions";
+
 type OpenRouterInput = {
+  /** OpenAI-compatible endpoint; OpenRouter unless stated otherwise. */
+  endpoint?: typeof OPENROUTER_CHAT_URL | typeof TOKENHARBOR_CHAT_URL;
+  maxTokens?: number;
   instructions: string;
   data: unknown;
   schema: Record<string, unknown>;
@@ -15,9 +23,23 @@ type OpenRouterInput = {
   }) => void;
 };
 
+/**
+ * Free models whose only endpoint keeps prompts, accepted by the owner
+ * (2026-12-17). With "deny" OpenRouter finds no endpoint and answers 404.
+ * Every other OpenRouter model is called with data collection denied.
+ */
+const DATA_COLLECTION_ACCEPTED = new Set([
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+]);
+
 const MAX_REQUEST_BYTES = 12_000_000;
+// Token Harbor rejects free-account requests above 4 MB.
+const TOKENHARBOR_MAX_REQUEST_BYTES = 4_000_000;
 
 export async function generateOpenRouterStructured({
+  endpoint = OPENROUTER_CHAT_URL,
+  maxTokens = 4096,
   instructions,
   data,
   schema,
@@ -46,9 +68,10 @@ export async function generateOpenRouterStructured({
       { role: "system", content: system },
       { role: "user", content },
     ],
-    max_tokens: 4096,
+    max_tokens: maxTokens,
     temperature: 0.2,
-    ...(model === "nvidia/nemotron-3-ultra-550b-a55b:free"
+    // `provider` routing is an OpenRouter-only field.
+    ...(endpoint !== OPENROUTER_CHAT_URL || DATA_COLLECTION_ACCEPTED.has(model)
       ? {}
       : { provider: { data_collection: "deny" } }),
     ...(schemaSupported
@@ -60,12 +83,15 @@ export async function generateOpenRouterStructured({
         }
       : {}),
   });
-  if (Buffer.byteLength(body) > MAX_REQUEST_BYTES)
-    throw new Error("ai_unavailable");
+  const maxBytes =
+    endpoint === TOKENHARBOR_CHAT_URL
+      ? TOKENHARBOR_MAX_REQUEST_BYTES
+      : MAX_REQUEST_BYTES;
+  if (Buffer.byteLength(body) > maxBytes) throw new Error("ai_unavailable");
   let response: Response;
   const signal = AbortSignal.timeout(timeoutMs);
   try {
-    response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    response = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
       signal,

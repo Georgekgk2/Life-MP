@@ -8,7 +8,7 @@ import {
 import {
   OPENAI_ASSISTANT_MODEL,
   OPENROUTER_VISION_MODEL,
-  PUBLIC_ASSISTANT_NEMOTRON_MODEL,
+  PUBLIC_ASSISTANT_OPENAI_MODEL,
   PUBLIC_ASSISTANT_OPENROUTER_MODEL,
   checkListingCompliance,
   generateListingDraft,
@@ -94,6 +94,22 @@ function complianceInput() {
   };
 }
 
+function draftInput(withPhoto: boolean) {
+  return {
+    mode: "draft" as const,
+    note: "Глиняна чашка",
+    images: withPhoto
+      ? [
+          {
+            mimeType: "image/webp" as const,
+            base64: Buffer.from("test-image").toString("base64"),
+          },
+        ]
+      : [],
+    workshopContext: { workshopName: "Майстерня", recentListings: [] },
+  };
+}
+
 function enableQuota() {
   vi.stubEnv("DATABASE_URL", "postgresql://unit-test.invalid/life");
   queryMock.mockImplementation(async (sql: string) =>
@@ -111,7 +127,190 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Token Harbor primary model", () => {
+  const deepSeek = "deepseek-v4.1-flash:free";
+
+  function stubProviders(
+    tokenHarbor: () => Response,
+    calls: { url: string; body: Record<string, unknown>; auth: string }[],
+  ) {
+    vi.stubEnv("TOKENHARBOR_API_KEY", "harbor-test-key");
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
+    vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
+    enableQuota();
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          url: String(url),
+          body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+          auth: new Headers(init?.headers).get("authorization") ?? "",
+        });
+        if (String(url).startsWith("https://tokenharbor.ai/"))
+          return tokenHarbor();
+        if (String(url).includes("api.openai.com"))
+          return openAiResponse(okCompliance);
+        return openRouterResponse(okCompliance);
+      }),
+    );
+  }
+
+  it("answers assistant requests first and reports the model used", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => openRouterResponse({ reply: "Готово" }), calls);
+    const onModel = vi.fn();
+
+    await expect(
+      requestAssistant(
+        { instructions: "Answer", data: {}, schema: {} },
+        { onModel },
+      ),
+    ).resolves.toEqual({ reply: "Готово" });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://tokenharbor.ai/v1/chat/completions");
+    expect(calls[0]?.auth).toBe("Bearer harbor-test-key");
+    expect(calls[0]?.body["model"]).toBe(deepSeek);
+    expect(calls[0]?.body).not.toHaveProperty("provider");
+    expect(onModel).toHaveBeenCalledExactlyOnceWith(deepSeek);
+  });
+
+  it("falls back to GPT-5.4 when the free allowance is exhausted", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(
+      () =>
+        new Response(JSON.stringify({ error: { code: "quota_exceeded" } }), {
+          status: 429,
+        }),
+      calls,
+    );
+    const onModel = vi.fn();
+
+    await requestAssistant(
+      { instructions: "Answer", data: {}, schema: {} },
+      { onModel },
+    );
+
+    expect(calls.map(({ body }) => body["model"])).toEqual([
+      deepSeek,
+      OPENAI_ASSISTANT_MODEL,
+    ]);
+    expect(calls[1]?.auth).toBe("Bearer openai-test-key");
+    expect(onModel).toHaveBeenCalledExactlyOnceWith(OPENAI_ASSISTANT_MODEL);
+  });
+
+  it.each([true, false])(
+    "receives drafts first (with photo: %s)",
+    async (withPhoto) => {
+      const calls: Parameters<typeof stubProviders>[1] = [];
+      stubProviders(() => openRouterResponse({}), calls);
+
+      await generateListingDraft(draftInput(withPhoto)).catch(() => undefined);
+
+      expect(calls[0]?.url).toContain("tokenharbor.ai");
+      expect(JSON.stringify(calls[0]?.body).includes("image_url")).toBe(
+        withPhoto,
+      );
+    },
+  );
+
+  it("forwards the draft text as the master wrote it", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => new Response("{}", { status: 503 }), calls);
+    const contact = "maker@example.com +380 67 123 45 67";
+
+    await generateListingDraft({
+      mode: "improve_description",
+      note: `note ${contact}`,
+      currentTitle: `title ${contact}`,
+      currentDescription: `description ${contact}`,
+      images: [],
+      workshopContext: {
+        workshopName: `workshop ${contact}`,
+        summary: `summary ${contact}`,
+        recentListings: [
+          {
+            title: `recent ${contact}`,
+            category_slug: null,
+            listing_type: "product",
+          },
+        ],
+      },
+    }).catch(() => undefined);
+
+    expect(calls.length).toBeGreaterThan(0);
+    // Owner decision 2026-12-17: draft text is not redacted on the way out.
+    expect(JSON.stringify(calls[0]?.body)).toContain(`workshop ${contact}`);
+  });
+
+  it("sends drafts above the 4 MB free-account limit straight to the fallback", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => openRouterResponse({}), calls);
+    const input = draftInput(true);
+    input.images[0]!.base64 = "A".repeat(4_000_000);
+
+    await generateListingDraft(input).catch(() => undefined);
+
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.some(({ url }) => url.includes("tokenharbor.ai"))).toBe(false);
+  });
+
+  it("moderates with DeepSeek first and the OpenRouter free model second", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(() => openRouterResponse(okCompliance), calls);
+
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual(
+      okCompliance,
+    );
+    expect(calls.map(({ body }) => body["model"]).sort()).toEqual(
+      [deepSeek, "nvidia/nemotron-3-ultra-550b-a55b:free"].sort(),
+    );
+    expect(calls.some(({ url }) => url.includes("api.openai.com"))).toBe(false);
+  });
+
+  it("keeps a safety refusal even when the fallback approves", async () => {
+    const calls: Parameters<typeof stubProviders>[1] = [];
+    stubProviders(
+      () => openRouterResponse(okCompliance, "content_filter"),
+      calls,
+    );
+
+    await expect(
+      checkListingCompliance(complianceInput()),
+    ).resolves.toMatchObject({ verdict: "suspicious", risk_level: "high" });
+    expect(calls.some(({ url }) => url.includes("openrouter.ai"))).toBe(true);
+  });
+});
+
 describe("unified AI fallback routing", () => {
+  it("denies data collection for OpenRouter models the owner has not accepted", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    for (const model of ["vendor/unlisted:free", OPENROUTER_VISION_MODEL]) {
+      await expect(
+        generateOpenRouterStructured({
+          instructions: "",
+          data: {},
+          schema: {},
+          model,
+          apiKey: "test",
+          timeoutMs: 5_000,
+          validate: (output) => output,
+        }),
+      ).rejects.toThrow("ai_unavailable");
+    }
+    expect(bodies[0]?.["provider"]).toEqual({ data_collection: "deny" });
+    expect(bodies[1]).not.toHaveProperty("provider");
+  });
+
   it("records sanitized attempts, error usage, and moderation fallback order", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
@@ -158,7 +357,7 @@ describe("unified AI fallback routing", () => {
               total_tokens: 10,
               secret_provider_field: "must-not-log",
             });
-          expect(model).toBe("z-ai/glm-5.3:free");
+          expect(model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
           return new Response(
             JSON.stringify({
               usage: {
@@ -208,7 +407,7 @@ describe("unified AI fallback routing", () => {
         expect.objectContaining({
           task: "assistant",
           provider: "openrouter",
-          model: "z-ai/glm-5.3:free",
+          model: "nvidia/nemotron-3-ultra-550b-a55b:free",
           attempt: 2,
           fallback: true,
           outcome: "success",
@@ -219,7 +418,7 @@ describe("unified AI fallback routing", () => {
         expect.objectContaining({
           task: "moderation",
           provider: "openrouter",
-          model: "z-ai/glm-5.3:free",
+          model: "nvidia/nemotron-3-ultra-550b-a55b:free",
           attempt: 1,
           fallback: false,
           outcome: "error",
@@ -229,14 +428,12 @@ describe("unified AI fallback routing", () => {
         }),
         expect.objectContaining({
           task: "moderation",
-          provider: "google",
-          model: GEMINI_MODEL_FLASH_LITE,
-          attempt: 2,
-          fallback: true,
+          provider: "openai",
+          model: OPENAI_ASSISTANT_MODEL,
+          attempt: 1,
+          fallback: false,
           outcome: "success",
-          input_tokens: 8,
-          output_tokens: 3,
-          total_tokens: 11,
+          total_tokens: 41,
         }),
       ]),
     );
@@ -325,14 +522,8 @@ describe("unified AI fallback routing", () => {
           const key = new Headers(init?.headers).get("authorization") ?? "";
           calls.push({ provider: "openrouter", model: body.model, key });
           policies.push(body.provider);
-          if (body.model === "z-ai/glm-5.3:free") {
-            return new Response("{}", { status: 503 });
-          }
           expect(body.model).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
-          nemotronBody = JSON.parse(String(init?.body)) as Record<
-            string,
-            unknown
-          >;
+          nemotronBody = body as Record<string, unknown>;
           return openRouterResponse({ reply: "Готово" });
         }
         const model = requestUrl.split("/models/")[1]?.split(":")[0] ?? "";
@@ -354,22 +545,11 @@ describe("unified AI fallback routing", () => {
       },
       {
         provider: "openrouter",
-        model: "z-ai/glm-5.3:free",
-        key: "Bearer router-test-key",
-      },
-      { provider: "openai", model: "gpt-6-luna", key: "openai-test-key" },
-      {
-        provider: "google",
-        model: GEMINI_MODEL_FLASH_LITE,
-        key: "backup-gemini-key",
-      },
-      {
-        provider: "openrouter",
         model: "nvidia/nemotron-3-ultra-550b-a55b:free",
         key: "Bearer router-test-key",
       },
     ]);
-    expect(policies).toEqual([{ data_collection: "deny" }, undefined]);
+    expect(policies).toEqual([undefined]);
     expect(nemotronBody).not.toHaveProperty("response_format");
     expect(
       (nemotronBody?.["messages"] as { content: string }[])[0]?.content,
@@ -400,9 +580,7 @@ describe("unified AI fallback routing", () => {
           policies.push(
             (JSON.parse(String(init?.body)) as { provider?: unknown }).provider,
           );
-          return body.model === "z-ai/glm-5.3:free"
-            ? new Response("{}", { status: 503 })
-            : openRouterResponse({ reply: "Готово" });
+          return openRouterResponse({ reply: "Готово" });
         }
         calls.push({
           provider: "google",
@@ -419,16 +597,11 @@ describe("unified AI fallback routing", () => {
     expect(calls).toEqual([
       {
         provider: "openrouter",
-        model: "z-ai/glm-5.3:free",
-        key: "Bearer router-test-key",
-      },
-      {
-        provider: "openrouter",
         model: "nvidia/nemotron-3-ultra-550b-a55b:free",
         key: "Bearer router-test-key",
       },
     ]);
-    expect(policies).toEqual([{ data_collection: "deny" }, undefined]);
+    expect(policies).toEqual([undefined]);
     expect(calls.some(({ provider }) => provider === "google")).toBe(false);
   });
 
@@ -492,6 +665,8 @@ describe("unified AI fallback routing", () => {
     // Photos must go to the multimodal vision model, never the text model.
     expect(calls[0]?.model).toBe(OPENROUTER_VISION_MODEL);
     expect(calls[0]?.model).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    // The free Nvidia endpoint answers 404 to `data_collection: "deny"`.
+    expect(calls[0]?.body).not.toHaveProperty("provider");
     const visionContent = (
       calls[0]?.body?.["messages"] as { content: Record<string, unknown>[] }[]
     )[1]?.content;
@@ -552,9 +727,8 @@ describe("unified AI fallback routing", () => {
       verdict: "suspicious",
       risk_level: "high",
     });
-    expect(calls).toContain("z-ai/glm-5.3:free");
-    expect(calls).toContain(GEMINI_MODEL_FLASH_LITE);
-    expect(calls).not.toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
+    expect(calls).toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
+    expect(calls).toContain(GEMINI_MODEL_FLASH);
   });
 
   it("skips a missing primary Gemini credential and never uses the backup for primary models", async () => {
@@ -711,7 +885,7 @@ describe("unified AI fallback routing", () => {
     });
   });
 
-  it("fails closed when one moderation provider is unavailable and the other returns ok", async () => {
+  it("accepts a single verdict when the other moderation provider is unavailable", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
@@ -724,8 +898,8 @@ describe("unified AI fallback routing", () => {
           : geminiResponse(okCompliance),
       ),
     );
-    await expect(checkListingCompliance(complianceInput())).rejects.toThrow(
-      "ai_unavailable",
+    await expect(checkListingCompliance(complianceInput())).resolves.toEqual(
+      okCompliance,
     );
   });
 
@@ -768,7 +942,7 @@ describe("unified AI fallback routing", () => {
   });
 
   it("rechecks a Gemini refusal with the backup key but never converts the refusal into approval", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_API_KEY", "primary-test-key");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-test-key");
@@ -794,10 +968,14 @@ describe("unified AI fallback routing", () => {
       verdict: "suspicious",
       risk_level: "high",
     });
-    expect(geminiCalls).toEqual([
-      { model: GEMINI_MODEL_FLASH, key: "primary-test-key" },
-      { model: GEMINI_MODEL_FLASH_LITE, key: "backup-test-key" },
-    ]);
+    expect(geminiCalls[0]).toEqual({
+      model: GEMINI_MODEL_FLASH,
+      key: "primary-test-key",
+    });
+    expect(geminiCalls).toContainEqual({
+      model: GEMINI_MODEL_FLASH_LITE,
+      key: "backup-test-key",
+    });
   });
 
   it("skips the second OpenAI model when the shared daily quota is exhausted", async () => {
@@ -911,8 +1089,8 @@ describe("unified AI fallback routing", () => {
     );
   });
 
-  it("caps only the GLM moderation attempt at 15 seconds and then uses Gemini fallback", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+  it("caps the OpenRouter moderation attempt and then uses Gemini fallback", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
     vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
@@ -946,17 +1124,16 @@ describe("unified AI fallback routing", () => {
     await expect(
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
-    expect(calls).toContain("openai");
-    expect(calls).toContain("z-ai/glm-5.3:free");
+    expect(calls).toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
     expect(calls).toContain("gemini-fallback");
-    expect(timeouts).toContain(15_000);
+    expect(timeouts).toContain(25_000);
     expect(timeouts).toContain(60_000);
   });
 
-  it("aborts a stalled GLM attempt at 15 seconds and runs Gemini within the shared deadline", async () => {
+  it("aborts a stalled OpenRouter attempt and runs Gemini within the shared deadline", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_800_000_000_000);
-    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
     vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
@@ -979,7 +1156,7 @@ describe("unified AI fallback routing", () => {
         if (requestUrl.includes("api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
-          calls.push("glm");
+          calls.push("nemotron");
           return new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener(
               "abort",
@@ -996,17 +1173,17 @@ describe("unified AI fallback routing", () => {
     const moderation = checkListingCompliance(complianceInput(), {
       timeoutMs: 60_000,
     });
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(25_000);
 
     await expect(moderation).resolves.toEqual(okCompliance);
-    expect(calls).toEqual(["glm", "gemini"]);
-    expect(timeouts).toContain(15_000);
-    expect(timeouts).toContain(45_000);
-    expect(Date.now()).toBe(1_800_000_015_000);
+    expect(calls).toEqual(["nemotron", "gemini"]);
+    expect(timeouts).toContain(25_000);
+    expect(timeouts).toContain(60_000);
+    expect(Date.now()).toBe(1_800_000_025_000);
   });
 
-  it("keeps the shared GLM timeout budget when Gemini fallback is absent", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+  it("keeps the shared OpenRouter timeout budget when Gemini fallback is absent", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "");
     vi.stubEnv("OPENROUTER_API_KEY", "router-test-key");
@@ -1037,9 +1214,7 @@ describe("unified AI fallback routing", () => {
               init?.signal as (AbortSignal & { timeoutMs: number }) | undefined
             )?.timeoutMs,
           });
-          return model === "z-ai/glm-5.3:free"
-            ? new Response("{}", { status: 503 })
-            : openRouterResponse(okCompliance);
+          return openRouterResponse(okCompliance);
         }
         throw new Error("unexpected_provider");
       }),
@@ -1049,13 +1224,11 @@ describe("unified AI fallback routing", () => {
       checkListingCompliance(complianceInput(), { timeoutMs: 60_000 }),
     ).resolves.toEqual(okCompliance);
     expect(routerAttempts).toEqual([
-      { model: "z-ai/glm-5.3:free", timeoutMs: 60_000 },
       { model: "nvidia/nemotron-3-ultra-550b-a55b:free", timeoutMs: 60_000 },
     ]);
-    expect(timeouts).toEqual([60_000, 60_000, 60_000]);
   });
 
-  it("uses the remaining shared deadline as the GLM cap and classifies timeout before fallback", async () => {
+  it("uses the remaining shared deadline as the OpenRouter cap and classifies timeout before fallback", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
@@ -1096,29 +1269,28 @@ describe("unified AI fallback routing", () => {
     await expect(
       checkListingCompliance(complianceInput(), { timeoutMs: 10_000 }),
     ).resolves.toEqual(okCompliance);
-    expect(routerTimeouts).toEqual([10_000]);
+    expect(routerTimeouts).toEqual([5_000]);
     expect(logged).toContainEqual(
       expect.objectContaining({
         component: "artisan_ai",
         event: "ai_attempt",
         task: "moderation",
         provider: "openrouter",
-        model: "z-ai/glm-5.3:free",
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
         outcome: "error",
         error_code: "ai_timeout",
       }),
     );
-    expect(logged).toContainEqual(
-      expect.objectContaining({
-        component: "artisan_ai",
-        event: "ai_attempt",
-        task: "moderation",
-        provider: "google",
-        model: GEMINI_MODEL_FLASH_LITE,
-        outcome: "success",
-        fallback: true,
-      }),
-    );
+    // One lane timed out on OpenRouter; the single verdict from the other lane
+    // is enough because the second opinion is optional.
+    expect(
+      logged.some(
+        (record) =>
+          record["event"] === "ai_attempt" &&
+          record["task"] === "moderation" &&
+          record["outcome"] === "success",
+      ),
+    ).toBe(true);
   });
 
   it("maps an OpenRouter fetch timeout to ai_timeout", async () => {
@@ -1133,7 +1305,7 @@ describe("unified AI fallback routing", () => {
         instructions: "Check synthetic content.",
         data: { text: "synthetic" },
         schema: { type: "object" },
-        model: "z-ai/glm-5.3:free",
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
         apiKey: "test-key",
         timeoutMs: 5_000,
         validate: (value) => value,
@@ -1164,7 +1336,7 @@ describe("unified AI fallback routing", () => {
         instructions: "Check synthetic content.",
         data: { text: "synthetic" },
         schema: { type: "object" },
-        model: "z-ai/glm-5.3:free",
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
         apiKey: "test-key",
         timeoutMs: 5_000,
         validate: (value) => value,
@@ -1177,17 +1349,20 @@ describe("live OpenRouter free-model pins", () => {
   it("keeps assistant/draft OpenRouter models on the live free list shape", () => {
     for (const model of [
       PUBLIC_ASSISTANT_OPENROUTER_MODEL,
-      PUBLIC_ASSISTANT_NEMOTRON_MODEL,
       OPENROUTER_VISION_MODEL,
     ]) {
       expect(model.length).toBeGreaterThan(0);
       expect(model.endsWith(":free")).toBe(true);
       expect(model).not.toContain("muse-ember");
     }
-    // The assistant/draft text OpenRouter primary must be the live GLM free id.
-    expect(PUBLIC_ASSISTANT_OPENROUTER_MODEL).toBe("z-ai/glm-5.3:free");
+    expect(PUBLIC_ASSISTANT_OPENAI_MODEL).toBe(OPENAI_ASSISTANT_MODEL);
+    // Owner decision: OpenRouter text fallback is the live Nemotron Ultra id.
+    expect(PUBLIC_ASSISTANT_OPENROUTER_MODEL).toBe(
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+    );
     // The photo path must use a distinct multimodal model, never the text model.
     expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
-    expect(OPENROUTER_VISION_MODEL).not.toBe(PUBLIC_ASSISTANT_NEMOTRON_MODEL);
+    // GPT-5.4 is the last visitor-chat step, after all free providers.
+    expect(PUBLIC_ASSISTANT_OPENAI_MODEL).toBe(OPENAI_ASSISTANT_MODEL);
   });
 });

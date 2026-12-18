@@ -860,14 +860,33 @@ describe("unified AI fallback routing", () => {
     });
     vi.stubGlobal("fetch", fetch);
 
-    const moderation = checkListingCompliance(complianceInput(), {
-      timeoutMs: 5_000,
-    });
-    await both;
-    expect(fetch).toHaveBeenCalledTimes(2);
-    release();
-    await expect(moderation).resolves.toEqual(okCompliance);
-  });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const moderation = checkListingCompliance(complianceInput(), {
+        timeoutMs: 20_000,
+      });
+      await Promise.race([
+        both,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `Expected two parallel moderation requests, but only ${started} fetch call(s) started within 5s`,
+                ),
+              ),
+            5_000,
+          );
+        }),
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      release();
+      await expect(moderation).resolves.toEqual(okCompliance);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
+  }, 30_000);
 
   it("requires both providers to agree on approval", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");

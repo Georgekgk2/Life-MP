@@ -7,12 +7,12 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-28b4bf3
+STATE=/var/backups/life-mp/demo-88082be
 # Credential checksum anchors live outside backup rotation and must never be
 # deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
 CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:2d11b556d1b5fc7adcbc23ae7d772ada9afd43f742ff424333fb8c15802e75ef
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:b83f1a572d176276c13eb29a8c70a5dc8c9bf75bb3202e29842c99bea2741873
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:32ac1a730e554fdbd8a67f74af9313dc152872fb52cc644e2b6abbc312598edb
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:6d577949d07f732aaccd9cbb6730a5e162c8c18643784af86eee313599c209b2
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset TOKENHARBOR_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
@@ -305,7 +305,7 @@ case "$OPERATION" in
     verify_schema
     health
     refs
-    echo 'HTTP, image, GPT-5.4 primary routing, Gemini fallback, and quota table verified.'
+    echo 'HTTP, image, Nemotron 3.5 Super VL primary routing, Token Harbor/OpenAI/Gemini fallback, and quota table verified.'
     exit 0
     ;;
 esac

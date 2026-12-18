@@ -1150,9 +1150,10 @@ export async function checkListingCompliance(
   return {
     verdict: "ok",
     risk_level: riskLevel,
-    reasons: [
-      ...new Set(reviews.flatMap(({ reasons }) => reasons)),
-    ].slice(0, 3),
+    reasons: [...new Set(reviews.flatMap(({ reasons }) => reasons))].slice(
+      0,
+      3,
+    ),
   };
 }
 

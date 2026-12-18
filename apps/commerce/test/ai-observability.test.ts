@@ -30,9 +30,14 @@ describe("privacy-safe AI observability", () => {
   it("normalizes failure codes and records moderation disagreement", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     await expect(
-      observeAttempt("draft", "openrouter", "z-ai/glm-5.3:free", async () => {
-        throw new Error("sensitive raw content");
-      }),
+      observeAttempt(
+        "draft",
+        "openrouter",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        async () => {
+          throw new Error("sensitive raw content");
+        },
+      ),
     ).rejects.toThrow();
     observeModerationPair(["ok", "suspicious"]);
     expect(JSON.parse(String(info.mock.calls[0]?.[0])).error_code).toBe(

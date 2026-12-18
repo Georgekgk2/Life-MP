@@ -285,6 +285,32 @@ describe("Token Harbor primary model", () => {
 });
 
 describe("unified AI fallback routing", () => {
+  it("denies data collection for OpenRouter models the owner has not accepted", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    for (const model of ["vendor/unlisted:free", OPENROUTER_VISION_MODEL]) {
+      await expect(
+        generateOpenRouterStructured({
+          instructions: "",
+          data: {},
+          schema: {},
+          model,
+          apiKey: "test",
+          timeoutMs: 5_000,
+          validate: (output) => output,
+        }),
+      ).rejects.toThrow("ai_unavailable");
+    }
+    expect(bodies[0]?.["provider"]).toEqual({ data_collection: "deny" });
+    expect(bodies[1]).not.toHaveProperty("provider");
+  });
+
   it("records sanitized attempts, error usage, and moderation fallback order", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
@@ -639,6 +665,8 @@ describe("unified AI fallback routing", () => {
     // Photos must go to the multimodal vision model, never the text model.
     expect(calls[0]?.model).toBe(OPENROUTER_VISION_MODEL);
     expect(calls[0]?.model).not.toBe(PUBLIC_ASSISTANT_OPENROUTER_MODEL);
+    // The free Nvidia endpoint answers 404 to `data_collection: "deny"`.
+    expect(calls[0]?.body).not.toHaveProperty("provider");
     const visionContent = (
       calls[0]?.body?.["messages"] as { content: Record<string, unknown>[] }[]
     )[1]?.content;
@@ -1128,7 +1156,7 @@ describe("unified AI fallback routing", () => {
         if (requestUrl.includes("api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
-          calls.push("glm");
+          calls.push("nemotron");
           return new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener(
               "abort",
@@ -1148,7 +1176,7 @@ describe("unified AI fallback routing", () => {
     await vi.advanceTimersByTimeAsync(25_000);
 
     await expect(moderation).resolves.toEqual(okCompliance);
-    expect(calls).toEqual(["glm", "gemini"]);
+    expect(calls).toEqual(["nemotron", "gemini"]);
     expect(timeouts).toContain(25_000);
     expect(timeouts).toContain(60_000);
     expect(Date.now()).toBe(1_800_000_025_000);
@@ -1200,7 +1228,7 @@ describe("unified AI fallback routing", () => {
     ]);
   });
 
-  it("uses the remaining shared deadline as the GLM cap and classifies timeout before fallback", async () => {
+  it("uses the remaining shared deadline as the OpenRouter cap and classifies timeout before fallback", async () => {
     vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
     vi.stubEnv("OPENAI_ASSISTANT_ENABLED", "true");
     vi.stubEnv("GEMINI_FALLBACK_API_KEY", "backup-gemini-key");
@@ -1253,8 +1281,8 @@ describe("unified AI fallback routing", () => {
         error_code: "ai_timeout",
       }),
     );
-    // Одна смуга отримала таймаут OpenRouter, друга — успішний OpenAI;
-    // для схвалення цього достатньо (друга думка необов'язкова).
+    // One lane timed out on OpenRouter; the single verdict from the other lane
+    // is enough because the second opinion is optional.
     expect(
       logged.some(
         (record) =>

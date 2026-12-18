@@ -22,9 +22,8 @@ import {
 } from "./openrouter-client.js";
 import { observeAttempt, observeModerationPair } from "./observability.js";
 
-// Primary multimodal model (Token Harbor free tier). Its upstream providers may
-// retain free-tier prompts and train on them.
-export const TOKENHARBOR_MODEL = "deepseek-v4.1-flash:free";
+// 1. Nemotron 3.5 Super VL (free) via OpenRouter — first for all calls.
+export const OPENROUTER_NEMOTRON_VL_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 // Reasoning tokens count against the output limit for this model.
 const TOKENHARBOR_MAX_TOKENS = 8_192;
 const TOKENHARBOR_TIMEOUT_MS = 45_000;
@@ -32,6 +31,8 @@ const TOKENHARBOR_PUBLIC_TIMEOUT_MS = 20_000;
 const TOKENHARBOR_MODERATION_TIMEOUT_MS = 15_000;
 const PUBLIC_FALLBACK_TIMEOUT_MS = 15_000;
 export const OPENAI_ASSISTANT_MODEL = "gpt-5.4";
+// 2. DeepSeek via Token Harbor — second.
+export const TOKENHARBOR_MODEL = "deepseek-v4.1-flash:free";
 const DAILY_TOKEN_LIMIT = 800_000;
 const MAX_DAILY_TOKEN_LIMIT = 800_000;
 const MAX_OUTPUT_TOKENS = 4_096;
@@ -44,13 +45,11 @@ const ROUTING_TIMEOUT_MS = 110_000;
 const MODERATION_FALLBACK_TIMEOUT_MS = 25_000;
 // With one verdict in hand, stop starting attempts for the optional second one.
 const SECOND_OPINION_WINDOW_MS = 30_000;
-const FALLBACK_MODEL = "gpt-6-luna";
-// Text-only OpenRouter free model (assistant/draft text, moderation, public
-// chat). Standard provider policy, no photos.
-export const OPENROUTER_NEMOTRON_MODEL =
-  "nvidia/nemotron-3-ultra-550b-a55b:free";
-// Multimodal OpenRouter free model (text+image+video) for photo-bearing calls.
-export const OPENROUTER_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+// 3. GLM-5.3 via OpenRouter (text).
+export const OPENROUTER_GLM_MODEL = "z-ai/glm-5.3:free";
+// 4. Omni via OpenRouter — last for photos.
+export const OPENROUTER_OMNI_MODEL = "openai/gpt-4o";
+// Lightning (gpt-6-luna) removed per owner decision — not in the chain.
 let sharedPool: Pool | null = null;
 
 type OpenAiInput = {
@@ -581,50 +580,15 @@ async function runUnifiedChain(
     model: string;
     run: (attempt: number) => Promise<unknown>;
   }[] = [];
-  if (tokenHarbor) {
-    steps.push({
-      openAi: false,
-      model: TOKENHARBOR_MODEL,
-      run: (attempt) =>
-        runTokenHarborModel(
-          input,
-          tokenHarbor,
-          attemptDeadline(deadline, TOKENHARBOR_TIMEOUT_MS),
-          validate,
-          attempt,
-          photos,
-        ),
-    });
-  }
-  if (isOpenAiEnabled()) {
-    steps.push({
-      openAi: true,
-      model: OPENAI_ASSISTANT_MODEL,
-      run: (attempt) =>
-        runOpenAiModel(
-          input,
-          OPENAI_ASSISTANT_MODEL,
-          reasoning,
-          deadline,
-          validate,
-          attempt,
-        ),
-    });
-  }
   if (openRouterKey) {
-    // Photo-bearing calls must go to the multimodal free model; text-only
-    // calls stay on the text free model. Never send image parts to a
-    // text-only model.
-    const openRouterModel = photos?.length
-      ? OPENROUTER_VISION_MODEL
-      : OPENROUTER_NEMOTRON_MODEL;
+    // 1. Nemotron 3.5 Super VL (free) via OpenRouter — first for all calls.
     steps.push({
       openAi: false,
-      model: openRouterModel,
+      model: OPENROUTER_NEMOTRON_VL_MODEL,
       run: (attempt) =>
         runOpenRouterModel(
           input,
-          openRouterModel,
+          OPENROUTER_NEMOTRON_VL_MODEL,
           openRouterKey,
           deadline,
           photos,
@@ -633,7 +597,60 @@ async function runUnifiedChain(
           attempt,
         ),
     });
+    // 2. DeepSeek via Token Harbor — second.
+    if (tokenHarbor) {
+      steps.push({
+        openAi: false,
+        model: TOKENHARBOR_MODEL,
+        run: (attempt) =>
+          runTokenHarborModel(
+            input,
+            tokenHarbor,
+            attemptDeadline(deadline, TOKENHARBOR_TIMEOUT_MS),
+            validate,
+            attempt,
+            photos,
+          ),
+      });
+    }
+    // 3. GLM-5.3 via OpenRouter — third, text-only: never send photos to it.
+    if (!photos?.length) {
+      steps.push({
+        openAi: false,
+        model: OPENROUTER_GLM_MODEL,
+        run: (attempt) =>
+          runOpenRouterModel(
+            input,
+            OPENROUTER_GLM_MODEL,
+            openRouterKey,
+            deadline,
+            photos,
+            validate,
+            false,
+            attempt,
+          ),
+      });
+    }
+    // 4. Omni via OpenRouter — last for photos.
+    if (photos?.length) {
+      steps.push({
+        openAi: false,
+        model: OPENROUTER_OMNI_MODEL,
+        run: (attempt) =>
+          runOpenRouterModel(
+            input,
+            OPENROUTER_OMNI_MODEL,
+            openRouterKey,
+            deadline,
+            photos,
+            validate,
+            false,
+            attempt,
+          ),
+      });
+    }
   } else if (primary) {
+    // No OpenRouter key: fall back to Gemini.
     steps.push({
       openAi: false,
       model: GEMINI_MODEL_FLASH,
@@ -648,49 +665,49 @@ async function runUnifiedChain(
           attempt,
         ),
     });
+    if (backup) {
+      steps.push({
+        openAi: false,
+        model: GEMINI_MODEL_FLASH_LITE,
+        run: (attempt) =>
+          runGeminiModel(
+            input,
+            GEMINI_MODEL_FLASH_LITE,
+            backup,
+            deadline,
+            photos,
+            validate,
+            attempt,
+          ),
+      });
+    }
+    if (!openRouterKey && primary) {
+      steps.push({
+        openAi: false,
+        model: GEMINI_MODEL_HYDROGEN,
+        run: (attempt) =>
+          runGeminiModel(
+            input,
+            GEMINI_MODEL_HYDROGEN,
+            primary,
+            deadline,
+            photos,
+            validate,
+            attempt,
+          ),
+      });
+    }
   }
   if (isOpenAiEnabled()) {
     steps.push({
       openAi: true,
-      model: FALLBACK_MODEL,
+      model: OPENAI_ASSISTANT_MODEL,
       run: (attempt) =>
         runOpenAiModel(
           input,
-          FALLBACK_MODEL,
+          OPENAI_ASSISTANT_MODEL,
           reasoning,
           deadline,
-          validate,
-          attempt,
-        ),
-    });
-  }
-  if (backup) {
-    steps.push({
-      openAi: false,
-      model: GEMINI_MODEL_FLASH_LITE,
-      run: (attempt) =>
-        runGeminiModel(
-          input,
-          GEMINI_MODEL_FLASH_LITE,
-          backup,
-          deadline,
-          photos,
-          validate,
-          attempt,
-        ),
-    });
-  }
-  if (!openRouterKey && primary) {
-    steps.push({
-      openAi: false,
-      model: GEMINI_MODEL_HYDROGEN,
-      run: (attempt) =>
-        runGeminiModel(
-          input,
-          GEMINI_MODEL_HYDROGEN,
-          primary,
-          deadline,
-          photos,
           validate,
           attempt,
         ),
@@ -764,8 +781,6 @@ async function runOpenRouterModel(
   schemaSupported = true,
   attempt = 1,
 ): Promise<unknown> {
-  if (model === OPENROUTER_NEMOTRON_MODEL && photos?.length)
-    throw new Error("ai_unavailable");
   let usage: Usage | undefined;
   return observeAttempt(
     input.task ?? "assistant",
@@ -854,7 +869,7 @@ export async function requestAssistant(
   );
 }
 
-export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = OPENROUTER_NEMOTRON_MODEL;
+export const PUBLIC_ASSISTANT_OPENROUTER_MODEL = OPENROUTER_NEMOTRON_VL_MODEL;
 export const PUBLIC_ASSISTANT_GEMINI_MODEL = GEMINI_MODEL_FLASH_LITE;
 export const PUBLIC_ASSISTANT_OPENAI_MODEL = OPENAI_ASSISTANT_MODEL;
 
@@ -923,14 +938,14 @@ function publicAssistantSteps(
     apiKey: string | null | undefined;
   }[] = [
     {
+      provider: "openrouter",
+      model: OPENROUTER_NEMOTRON_VL_MODEL,
+      apiKey: process.env["OPENROUTER_API_KEY"]?.trim(),
+    },
+    {
       provider: "tokenharbor",
       model: TOKENHARBOR_MODEL,
       apiKey: tokenHarborKey(),
-    },
-    {
-      provider: "openrouter",
-      model: PUBLIC_ASSISTANT_OPENROUTER_MODEL,
-      apiKey: process.env["OPENROUTER_API_KEY"]?.trim(),
     },
     {
       provider: "google",
@@ -1202,7 +1217,7 @@ function moderationSteps(
     add((deadline, attempt) =>
       runOpenRouterModel(
         input,
-        OPENROUTER_NEMOTRON_MODEL,
+        OPENROUTER_NEMOTRON_VL_MODEL,
         openRouterKey,
         deadline,
         undefined,
@@ -1212,7 +1227,7 @@ function moderationSteps(
       ),
     );
   if (isOpenAiEnabled())
-    for (const model of [OPENAI_ASSISTANT_MODEL, FALLBACK_MODEL])
+    for (const model of [OPENAI_ASSISTANT_MODEL])
       add(
         (deadline, attempt) =>
           runOpenAiModel(input, model, reasoning, deadline, validate, attempt),

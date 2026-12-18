@@ -33,7 +33,7 @@ describe("privacy-safe AI observability", () => {
       observeAttempt(
         "draft",
         "openrouter",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "nvidia/nemotron-3.5-super-vl:free",
         async () => {
           throw new Error("sensitive raw content");
         },

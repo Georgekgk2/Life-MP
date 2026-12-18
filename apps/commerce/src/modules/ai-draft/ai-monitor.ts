@@ -19,9 +19,9 @@ export type AiMonitorReport = {
 const MODELS = new Set([
   "deepseek-v4.1-flash:free",
   "gpt-5.4",
-  "gpt-6-luna",
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
   "nvidia/nemotron-3.5-super-vl:free",
+  "z-ai/glm-5.3:free",
+  "openai/gpt-4o",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
   "gemini-4-hydrogen",

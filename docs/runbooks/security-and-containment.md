@@ -45,6 +45,16 @@ pnpm audit --prod --audit-level=high
 
 Для окремого CodeQL/Trivy/Gitleaks доказу використовуйте відповідний GitHub run або локальну команду збережену з датою, commit і exit status. Не переносіть PASS зі старого SHA на незакомічений worktree.
 
+Аудити Gitleaks у `.github/workflows/security.yml` та `.github/workflows/release-images.yml` явно використовують `.gitleaks.toml`. Локальна перевірка потребує встановленого `gitleaks` версії 8.24.3 або новішої та Python 3:
+
+```bash
+GITLEAKS_CONFIG=.gitleaks.toml gitleaks git --redact
+GITLEAKS_CONFIG=.gitleaks.toml gitleaks protect --staged --redact
+python3 .github/tests/test_gitleaks_config.py .gitleaks.toml
+```
+
+Перша команда сканує історію Git, друга перевіряє підготовлені до commit зміни, а третя тестує власні правила на синтетичних рядках у пам'яті. Кожна команда має завершитися з кодом `0`. Параметр `--redact` приховує знайдені значення у виводі.
+
 ## 4. Персональні дані та журнали
 
 - `apps/commerce/src/utils/pii-masking.ts` і пов’язані middleware повинні маскувати PII у структурованих логах.

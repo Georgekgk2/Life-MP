@@ -248,7 +248,11 @@ jobs:
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+      - name: Verify project Gitleaks rules
+        run: python3 .github/tests/test_gitleaks_config.py .gitleaks.toml
 
       - name: Enable Corepack
         run: corepack enable

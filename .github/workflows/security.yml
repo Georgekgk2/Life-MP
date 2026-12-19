@@ -38,7 +38,11 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+      - name: Verify project Gitleaks rules
+        run: python3 .github/tests/test_gitleaks_config.py .gitleaks.toml
 
   # ===========================================================================
   # Dependency Audit (Fail-Closed)

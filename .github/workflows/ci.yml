@@ -43,6 +43,11 @@ jobs:
       - name: Verify deployment containment (Fail-Closed Preflight)
         run: node scripts/verify-deployment-containment.mjs
 
+      - name: Verify backup-check policy and offline behavior
+        run: |
+          python3 -I -B infra/scripts/backup-check-client.py --check-policy
+          python3 -I -B infra/scripts/tests/backup-check.test.py
+
       - name: Check documentation
         run: pnpm docs:check
       - name: Lint

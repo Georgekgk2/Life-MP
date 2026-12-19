@@ -10,7 +10,7 @@
 
 Цей запис стосується лише чинного `public-demo` на `https://life-mp.pp.ua`. Він не закриває комерційні, юридичні, платіжні чи фіскальні ворота.
 
-**Актуалізація 19.12.2026.** Розгорнутий реліз — `DEMO-UPDATE-c72d13c` (промоція виконана, докази в однойменному розділі); попередній реліз — `DEMO-UPDATE-5afe30e`. Історію попередніх релізів збережено нижче. Нижче збережено історичний запис перевірки V3 після #200.
+**Актуалізація 19.12.2026.** Розгорнутий реліз — `DEMO-UPDATE-c72d13c` (промоція виконана, докази в однойменному розділі); попередній реліз — `DEMO-UPDATE-5afe30e`; наступний кандидат — `DEMO-UPDATE-34ed8c1` (промоція ще не виконана). Історію попередніх релізів збережено нижче. Нижче збережено історичний запис перевірки V3 після #200.
 
 - **Source і збірка:** head `4efd940f7dcd4b18535a4b380a0af749cacc9ddc` у PR #199 пройшов дев’ять обов’язкових перевірок і злився як `71be6b4b975cf9f885cef8a806db0f35b897e2eb`. Із цього merge commit GitHub Release Container Images run [49070513498](https://github.com/Georgekgk2/Life-MP/actions/runs/49070513498) побудував і підписав два образи. Релізний PR #200 із фіксацією образів і процедурою міграції пройшов дев’ять перевірок на head `b79c11c4db75c23f4bb8cbd0fc5e3a801a0c0804` і злився як `e3a9a35b3159dddf3d3eb362554ff7a982500a7b`.
 - **Активні образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:e77755971d75513d6bf817b7ce9acc04204267d9a98ebbebcd352f7259f8b783`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:1971a5ff9bbe5161035b4ef3b3162b10873ba492b0e02d0ded17c441dc51376e`. Cosign перевірив provenance для обох digest і source commit.
@@ -1020,3 +1020,13 @@ _*All DEMO-UPDATE-* entries in this document_*: `Closed / Runtime-Verified` up t
 - **Стан:** грант-PR #328 злито як `4346edd` після дев’яти обов’язкових перевірок; promotion виконано 19.12.2026.
 - **Перевірка 19.12.2026 на life-mp.pp.ua.** `discovery`, `promote` і `verify` з чистого worktree на `4346edd` завершились з кодом 0. Контейнери commerce `4115332b…` і storefront `f0632f6c…` обидва `healthy`; `verify` підтвердив HTTP, digest образів, схему БД і таблицю квоти, а також наявність потрібних ключів та прапорців AI-провайдерів у контейнерах. Порядок моделей, фактичну відповідь основної моделі та роботу резерву `verify` не перевіряє, хоча його підсумковий рядок згадує routing і fallback; цей пункт лишається `NOT VERIFIED`. Повторні `verify` і `discovery` того ж дня завершились з кодом 0; їх виконав той самий виконавець, незалежної перевірки не було. HTTP 200 для `/`, `/catalog`, `/checkout`, `/it-services`, `/requisites`; на `/it-services` показано шість послуг із цінами в ₴; посилання на `/it-services` є у футері. Живий запит до AI-моделі не надсилали.
 - **Обмеження:** сторінка не вмикає оплат; гейти не змінюються (`allow_live_payment_gateway=false`), COM-1/COM-2/COM-3 відкриті, `ARTISAN_CABINET_MODE=closed-beta`.
+
+### DEMO-UPDATE-34ed8c1 — тексти про оплату й повернення коштів за IT-послуги, промоція без міграцій
+
+- **Кандидат збірки:** main `34ed8c13a2dcc425fe721fea38e91fd006a48bf0`; зміни після `c72d13c`: умови повернення коштів за IT-послуги ФОП на `/returns`, узгоджені тексти про оплату на `/it-services`, `/privacy` і у футері (#330).
+- **Збірка:** GitHub Release Container Images run `50503080336` (`push`, `main`).
+- **Образи:** commerce `ghcr.io/georgekgk2/life-commerce@sha256:b437b112024f5c5c9c3b071daa30fb6ab9f604742dfdea72e38085e5115c98ae`; storefront `ghcr.io/georgekgk2/life-storefront@sha256:6bf1b101ab44bbf28d6f337dccab90fd435593d3d9c32d120ee616ae1861172e`.
+- **Схема:** без міграцій. Між `c72d13c` і `34ed8c1` змін у міграціях немає; `EXPECTED_MIGRATIONS=()`.
+- **Середовище:** без змін.
+- **Відкат:** застосунків до попередніх immutable digest `DEMO-UPDATE-c72d13c`; схему БД не відновлювати.
+- **Обмеження:** зміни лише текстові й не вмикають оплат; гейти не змінюються (`allow_live_payment_gateway=false`), COM-1/COM-2/COM-3 відкриті, `ARTISAN_CABINET_MODE=closed-beta`.

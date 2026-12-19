@@ -17,6 +17,7 @@ const footerNavigation: readonly NavigationItem[] = [
   { href: "/privacy", label: "Політика конфіденційності" },
   { href: "/requisites", label: "Реквізити" },
   { href: "/returns", label: "Обмін і повернення" },
+  { href: "/it-services", label: "IT-послуги ФОП" },
 ];
 
 const showcaseFooterPaths = [
@@ -27,6 +28,7 @@ const showcaseFooterPaths = [
   "/privacy",
   "/requisites",
   "/returns",
+  "/it-services",
 ];
 
 export function SiteFooter({

@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   decodeMarketplaceImage,
   MAX_IMAGE_BYTES,
-} from "./marketplace-image-data.mjs";
+} from "../scripts/generate-marketplace-images.mjs";
 
 test("accepts supported JPEG, PNG, and WebP signatures", () => {
   const samples = [

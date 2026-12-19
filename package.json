@@ -12,7 +12,7 @@
     "docs:check": "node scripts/check-docs.mjs",
     "lint": "pnpm --filter './apps/*' --filter './packages/*' --recursive run lint",
     "typecheck": "pnpm --filter './apps/*' --filter './packages/*' --recursive run typecheck",
-    "test": "pnpm --filter './apps/*' --filter './packages/*' --recursive run test && node --test scripts/marketplace-image-data.test.mjs",
+    "test": "pnpm --filter './apps/*' --filter './packages/*' --recursive run test && node --test tests/marketplace-image-data.test.mjs",
     "test:integration": "pnpm --filter @life/commerce run test:integration:http",
     "test:migrations": "pnpm --filter @life/commerce run test:migrations",
     "build": "pnpm --filter './apps/*' --filter './packages/*' --recursive run build",

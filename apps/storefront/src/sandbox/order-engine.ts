@@ -395,7 +395,6 @@ export const SandboxOrderEngine = {
           commissionAmountUah: child.platformCommissionUah,
           status: "settled",
           settledAt: now,
-          iban: `UA${Math.floor(100000000000000000000000000 + Math.random() * 900000000000000000000000000)}`,
         };
         state.settlements.push(createdSettlement);
       }

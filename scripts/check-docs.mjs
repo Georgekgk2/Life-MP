@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import {
+  constants,
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
 import { resolve, relative, dirname, join } from "node:path";
 
 const root = resolve(process.cwd());
@@ -31,6 +39,25 @@ function exists(path) {
     return true;
   } catch {
     return false;
+  }
+}
+
+function readRegularFile(path) {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+      return { status: "missing" };
+    }
+    throw error;
+  }
+
+  try {
+    if (!fstatSync(fd).isFile()) return { status: "not-file" };
+    return { status: "file", text: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -103,10 +130,15 @@ for (const path of markdownFiles) {
       continue;
     }
 
-    if (rawAnchor && statSync(resolvedTarget).isFile()) {
-      const targetText = readFileSync(resolvedTarget, "utf8");
+    if (rawAnchor) {
+      const target = readRegularFile(resolvedTarget);
+      if (target.status === "missing") {
+        fail(`${display(path)}: локальне посилання не існує: ${rawLink}`);
+        continue;
+      }
+      if (target.status === "not-file") continue;
       const targetSlugs = new Set(
-        [...targetText.matchAll(/^#{1,6}\s+(.+)$/gm)].map((match) =>
+        [...target.text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((match) =>
           headingSlug(match[1]),
         ),
       );

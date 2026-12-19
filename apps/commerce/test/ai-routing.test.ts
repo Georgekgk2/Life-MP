@@ -20,6 +20,35 @@ import {
 } from "../src/modules/ai-draft/provider.js";
 import { generateOpenRouterStructured } from "../src/modules/ai-draft/openrouter-client.js";
 
+function hasUrlHostname(
+  value: string | URL | Request,
+  hostname: string,
+): boolean {
+  try {
+    const url = value instanceof Request ? value.url : String(value);
+    return new URL(url).hostname === hostname;
+  } catch {
+    return false;
+  }
+}
+
+describe("hasUrlHostname", () => {
+  it("matches only the parsed hostname", () => {
+    expect(
+      hasUrlHostname("https://api.openai.com/v1/responses", "api.openai.com"),
+    ).toBe(true);
+    expect(
+      hasUrlHostname("https://api.openai.com.evil.test/v1", "api.openai.com"),
+    ).toBe(false);
+    expect(
+      hasUrlHostname(
+        "https://evil.test/?next=api.openai.com",
+        "api.openai.com",
+      ),
+    ).toBe(false);
+  });
+});
+
 const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 
 vi.mock("pg", () => ({
@@ -159,7 +188,7 @@ describe("Nemotron-first provider chain", () => {
           return (
             responders.tokenHarbor ?? (() => openRouterResponse(okCompliance))
           )();
-        if (String(url).includes("api.openai.com"))
+        if (hasUrlHostname(url, "api.openai.com"))
           return openAiResponse(okCompliance);
         if (String(url).includes("openrouter.ai"))
           return (
@@ -222,7 +251,9 @@ describe("Nemotron-first provider chain", () => {
       OPENROUTER_NEMOTRON_MODEL,
       OPENAI_ASSISTANT_MODEL,
     ]);
-    const openAiCall = calls.find(({ url }) => url.includes("api.openai.com"));
+    const openAiCall = calls.find(({ url }) =>
+      hasUrlHostname(url, "api.openai.com"),
+    );
     expect(openAiCall?.auth).toBe("Bearer openai-test-key");
     expect(onModel).toHaveBeenCalledExactlyOnceWith(OPENAI_ASSISTANT_MODEL);
   });
@@ -303,7 +334,9 @@ describe("Nemotron-first provider chain", () => {
     expect(calls.map(({ body }) => body["model"]).sort()).toEqual(
       [deepSeek, OPENROUTER_NEMOTRON_VL_MODEL].sort(),
     );
-    expect(calls.some(({ url }) => url.includes("api.openai.com"))).toBe(false);
+    expect(calls.some(({ url }) => hasUrlHostname(url, "api.openai.com"))).toBe(
+      false,
+    );
   });
 
   it("keeps a safety refusal even when the fallback approves", async () => {
@@ -370,7 +403,7 @@ describe("unified AI fallback routing", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com")) {
+        if (hasUrlHostname(requestUrl, "api.openai.com")) {
           openAiCalls += 1;
           if (openAiCalls === 1)
             return new Response(
@@ -503,7 +536,7 @@ describe("unified AI fallback routing", () => {
     const calls: { model: string; key: string }[] = [];
     const fetch = vi.fn(
       async (url: string | URL | Request, init?: RequestInit) => {
-        if (String(url).includes("api.openai.com")) {
+        if (hasUrlHostname(url, "api.openai.com")) {
           const model = String(
             (JSON.parse(String(init?.body)) as { model?: unknown }).model,
           );
@@ -550,7 +583,7 @@ describe("unified AI fallback routing", () => {
     const fetch = vi.fn(
       async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com")) {
+        if (hasUrlHostname(requestUrl, "api.openai.com")) {
           const model = String(
             (JSON.parse(String(init?.body)) as { model?: unknown }).model,
           );
@@ -733,7 +766,7 @@ describe("unified AI fallback routing", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com")) {
+        if (hasUrlHostname(requestUrl, "api.openai.com")) {
           calls.push("openai");
           return new Response(
             JSON.stringify({
@@ -858,7 +891,7 @@ describe("unified AI fallback routing", () => {
       started += 1;
       if (started === 2) bothStarted();
       await gate;
-      if (String(url).includes("api.openai.com"))
+      if (hasUrlHostname(url, "api.openai.com"))
         return openAiResponse(okCompliance);
       return geminiResponse(okCompliance);
     });
@@ -905,7 +938,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request) =>
-        String(url).includes("api.openai.com")
+        hasUrlHostname(url, "api.openai.com")
           ? openAiResponse(suspicious)
           : geminiResponse(okCompliance),
       ),
@@ -930,7 +963,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request) =>
-        String(url).includes("api.openai.com")
+        hasUrlHostname(url, "api.openai.com")
           ? openAiResponse(lowRisk)
           : geminiResponse(lowRisk),
       ),
@@ -953,7 +986,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request) =>
-        String(url).includes("api.openai.com")
+        hasUrlHostname(url, "api.openai.com")
           ? openAiResponse(suspicious)
           : new Response("{}", { status: 503 }),
       ),
@@ -973,7 +1006,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request) =>
-        String(url).includes("api.openai.com")
+        hasUrlHostname(url, "api.openai.com")
           ? new Response("{}", { status: 503 })
           : geminiResponse(okCompliance),
       ),
@@ -993,7 +1026,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request) => {
-        if (String(url).includes("api.openai.com")) {
+        if (hasUrlHostname(url, "api.openai.com")) {
           calls.push(OPENAI_ASSISTANT_MODEL);
           return openAiResponse(okCompliance);
         }
@@ -1032,7 +1065,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-        if (String(url).includes("api.openai.com"))
+        if (hasUrlHostname(url, "api.openai.com"))
           return openAiResponse(okCompliance);
         const model = String(url).split("/models/")[1]?.split(":")[0] ?? "";
         const key =
@@ -1069,7 +1102,7 @@ describe("unified AI fallback routing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-        if (String(url).includes("api.openai.com")) {
+        if (hasUrlHostname(url, "api.openai.com")) {
           calls.push(
             String(
               (JSON.parse(String(init?.body)) as { model?: unknown }).model,
@@ -1099,7 +1132,7 @@ describe("unified AI fallback routing", () => {
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         bodies.push({ url: String(url), body });
-        if (String(url).includes("api.openai.com")) {
+        if (hasUrlHostname(url, "api.openai.com")) {
           return new Response(
             JSON.stringify({
               status: "completed",
@@ -1210,7 +1243,7 @@ describe("unified AI fallback routing", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com")) {
+        if (hasUrlHostname(requestUrl, "api.openai.com")) {
           calls.push("openai");
           return openAiResponse(okCompliance);
         }
@@ -1257,7 +1290,7 @@ describe("unified AI fallback routing", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com"))
+        if (hasUrlHostname(requestUrl, "api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
           calls.push("nemotron");
@@ -1307,7 +1340,7 @@ describe("unified AI fallback routing", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com"))
+        if (hasUrlHostname(requestUrl, "api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
           const model = (JSON.parse(String(init?.body)) as { model: string })
@@ -1357,7 +1390,7 @@ describe("unified AI fallback routing", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const requestUrl = String(url);
-        if (requestUrl.includes("api.openai.com"))
+        if (hasUrlHostname(requestUrl, "api.openai.com"))
           return openAiResponse(okCompliance);
         if (requestUrl.includes("openrouter.ai")) {
           routerTimeouts.push(

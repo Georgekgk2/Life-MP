@@ -6,13 +6,52 @@
  * and saves them into the apps/storefront/public/images/ directory tree.
  */
 
-import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { mkdir } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import path from "node:path";
-import os from "node:os";
+import { pathToFileURL } from "node:url";
 
-const execFileAsync = promisify(execFile);
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_IMAGE_BYTES / 3);
+
+export function decodeMarketplaceImage(base64Data, mimeType) {
+  if (
+    typeof base64Data !== "string" ||
+    base64Data.length === 0 ||
+    base64Data.length > MAX_BASE64_LENGTH
+  ) {
+    throw new Error("Invalid image data in candidate response");
+  }
+
+  const buffer = Buffer.from(base64Data, "base64");
+  if (
+    buffer.toString("base64") !== base64Data ||
+    buffer.length > MAX_IMAGE_BYTES
+  ) {
+    throw new Error("Invalid image data in candidate response");
+  }
+
+  const formats = {
+    "image/jpeg":
+      buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff,
+    "image/png": buffer
+      .subarray(0, 8)
+      .equals(Buffer.from("89504e470d0a1a0a", "hex")),
+    "image/webp":
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP",
+  };
+  if (
+    typeof mimeType !== "string" ||
+    !Object.hasOwn(formats, mimeType) ||
+    formats[mimeType] !== true
+  ) {
+    throw new Error("Candidate response is not a supported image");
+  }
+
+  return buffer;
+}
 
 const API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const MODEL = "gemini-3.1-flash-image";
@@ -29,6 +68,28 @@ function getApiKey() {
     );
   }
   return key;
+}
+
+function convertToWebp(buffer, outputPath) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "cwebp",
+      ["-q", "85", "-quiet", "-o", outputPath, "--", "-"],
+      { stdio: ["pipe", "ignore", "pipe"] },
+    );
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      stderr = `${stderr}${chunk}`.slice(-2000);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`cwebp failed (${code}): ${stderr}`));
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(buffer);
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -243,11 +304,6 @@ async function generateSingleImage(task, apiKey) {
   await mkdir(targetDir, { recursive: true });
 
   const finalWebpPath = path.join(targetDir, task.filename);
-  const tempJpgPath = path.join(
-    os.tmpdir(),
-    `gen-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`,
-  );
-
   const url = `${API_BASE_URL}/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const requestPayload = {
@@ -283,38 +339,18 @@ async function generateSingleImage(task, apiKey) {
       }
 
       const data = await response.json();
-      let base64Data = null;
-
       const part = data.candidates?.[0]?.content?.parts?.find(
         (p) => p.inlineData?.data,
       );
-      if (part?.inlineData?.data) {
-        base64Data = part.inlineData.data;
-      }
-
-      if (!base64Data) {
+      if (!part?.inlineData?.data) {
         throw new Error("No image data in candidate response");
       }
 
-      const buffer = Buffer.from(base64Data, "base64");
-      await writeFile(tempJpgPath, buffer);
-
-      // Convert temp JPG to optimized WebP using cwebp
-      try {
-        await execFileAsync("cwebp", [
-          "-q",
-          "85",
-          "-quiet",
-          tempJpgPath,
-          "-o",
-          finalWebpPath,
-        ]);
-      } catch {
-        // Fallback: copy as webp directly
-        await writeFile(finalWebpPath, buffer);
-      } finally {
-        await unlink(tempJpgPath).catch(() => {});
-      }
+      const buffer = decodeMarketplaceImage(
+        part.inlineData.data,
+        part.inlineData.mimeType,
+      );
+      await convertToWebp(buffer, finalWebpPath);
 
       return finalWebpPath;
     } catch (err) {
@@ -376,7 +412,12 @@ async function main() {
   console.log(`========================================`);
 }
 
-main().catch((err) => {
-  console.error("Fatal error:", err);
-  process.exit(1);
-});
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  main().catch((err) => {
+    console.error("Fatal error:", err);
+    process.exit(1);
+  });
+}

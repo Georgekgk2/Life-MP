@@ -703,22 +703,20 @@ async function runUnifiedChain(
           ),
       });
     }
-    if (!openRouterKey && primary) {
-      steps.push({
-        openAi: false,
-        model: GEMINI_MODEL_HYDROGEN,
-        run: (attempt) =>
-          runGeminiModel(
-            input,
-            GEMINI_MODEL_HYDROGEN,
-            primary,
-            deadline,
-            photos,
-            validate,
-            attempt,
-          ),
-      });
-    }
+    steps.push({
+      openAi: false,
+      model: GEMINI_MODEL_HYDROGEN,
+      run: (attempt) =>
+        runGeminiModel(
+          input,
+          GEMINI_MODEL_HYDROGEN,
+          primary,
+          deadline,
+          photos,
+          validate,
+          attempt,
+        ),
+    });
   }
   if (isOpenAiEnabled()) {
     steps.push({

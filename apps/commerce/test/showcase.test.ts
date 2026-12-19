@@ -559,7 +559,7 @@ describe("listing inquiry", () => {
       message: "<script>alert(1)</script>",
       quote: { label: "<i>Мала</i>", price_uah: 300 },
     });
-    expect(mail.html).not.toMatch(/<script>|<b>|<i>/);
+    expect(mail.html).not.toMatch(/<\/?(?:script|b|i)\b/i);
     expect(ShowcaseInquiryInput.safeParse({ ...body, to: "x" }).success).toBe(
       false,
     );

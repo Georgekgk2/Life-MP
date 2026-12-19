@@ -16,6 +16,15 @@ import {
 import { MARKETPLACE_MODULE } from "../src/modules/marketplace/constants.js";
 import type { MarketplaceServiceType } from "../src/types/service-types.js";
 
+function hasUrlHostname(value: string | URL | Request, hostname: string) {
+  try {
+    const url = value instanceof Request ? value.url : String(value);
+    return new URL(url).hostname === hostname;
+  } catch {
+    return false;
+  }
+}
+
 function catalogItem(
   overrides: Partial<PublicCatalogContextItem> = {},
 ): PublicCatalogContextItem {
@@ -192,9 +201,9 @@ describe("requestPublicAssistant free-only chain", () => {
     // Nemotron Ultra is sent without the OpenRouter data_collection policy
     // field; the free-chain ordering still must not reach OpenAI.
     expect(calls[0]?.body["provider"]).toBeUndefined();
-    expect(calls.some((call) => call.url.includes("api.openai.com"))).toBe(
-      false,
-    );
+    expect(
+      calls.some((call) => hasUrlHostname(call.url, "api.openai.com")),
+    ).toBe(false);
     expect(
       calls.some((call) => String(call.body["model"] ?? "").includes("gpt-")),
     ).toBe(false);

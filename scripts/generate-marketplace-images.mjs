@@ -6,13 +6,10 @@
  * and saves them into the apps/storefront/public/images/ directory tree.
  */
 
-import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { mkdir } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import path from "node:path";
-import os from "node:os";
-
-const execFileAsync = promisify(execFile);
+import { decodeMarketplaceImage } from "./marketplace-image-data.mjs";
 
 const API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const MODEL = "gemini-3.1-flash-image";
@@ -29,6 +26,28 @@ function getApiKey() {
     );
   }
   return key;
+}
+
+function convertToWebp(buffer, outputPath) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "cwebp",
+      ["-q", "85", "-quiet", "-o", outputPath, "--", "-"],
+      { stdio: ["pipe", "ignore", "pipe"] },
+    );
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      stderr = `${stderr}${chunk}`.slice(-2000);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`cwebp failed (${code}): ${stderr}`));
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(buffer);
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -243,11 +262,6 @@ async function generateSingleImage(task, apiKey) {
   await mkdir(targetDir, { recursive: true });
 
   const finalWebpPath = path.join(targetDir, task.filename);
-  const tempJpgPath = path.join(
-    os.tmpdir(),
-    `gen-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`,
-  );
-
   const url = `${API_BASE_URL}/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const requestPayload = {
@@ -283,38 +297,18 @@ async function generateSingleImage(task, apiKey) {
       }
 
       const data = await response.json();
-      let base64Data = null;
-
       const part = data.candidates?.[0]?.content?.parts?.find(
         (p) => p.inlineData?.data,
       );
-      if (part?.inlineData?.data) {
-        base64Data = part.inlineData.data;
-      }
-
-      if (!base64Data) {
+      if (!part?.inlineData?.data) {
         throw new Error("No image data in candidate response");
       }
 
-      const buffer = Buffer.from(base64Data, "base64");
-      await writeFile(tempJpgPath, buffer);
-
-      // Convert temp JPG to optimized WebP using cwebp
-      try {
-        await execFileAsync("cwebp", [
-          "-q",
-          "85",
-          "-quiet",
-          tempJpgPath,
-          "-o",
-          finalWebpPath,
-        ]);
-      } catch {
-        // Fallback: copy as webp directly
-        await writeFile(finalWebpPath, buffer);
-      } finally {
-        await unlink(tempJpgPath).catch(() => {});
-      }
+      const buffer = decodeMarketplaceImage(
+        part.inlineData.data,
+        part.inlineData.mimeType,
+      );
+      await convertToWebp(buffer, finalWebpPath);
 
       return finalWebpPath;
     } catch (err) {

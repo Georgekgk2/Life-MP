@@ -100,6 +100,7 @@ describe("Sandbox Multi-Vendor Order Engine (Phase 4C)", () => {
       firstChild.vendorPayoutUah,
     );
     expect(deliveredRes.settlement?.status).toBe("settled");
+    expect(deliveredRes.settlement?.iban).toBeUndefined();
 
     // Parent is not yet completed because second child is still pending
     const orderMid = SandboxOrderEngine.getOrder(parentOrder.orderNumber);

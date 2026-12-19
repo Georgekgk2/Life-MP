@@ -1,0 +1,30 @@
+{
+  "schema": "life-mp.backup-check-client-policy/v1",
+  "grant_id": "LIFE-MP-BACKUP-RO-20261220-01",
+  "grant_state": "inactive_pending_route",
+  "host": "34.139.21.224",
+  "user": "life-mp-backup-check",
+  "remote_command": "life-mp-backup-check-v1",
+  "remote_script": {
+    "path": "infra/scripts/backup-check-remote.py",
+    "sha256": "60b31a066296193bbedc8ea7c47a23edeb4a3085aa9385b182f1c2c2d30a442a"
+  },
+  "verifier": {
+    "path": "infra/scripts/verify-backups.py",
+    "sha256": "3f7c97c472bb8044ef2c947bf1a6f5f3c63dad69248bbea7c950b5d3dd2e6a4c"
+  },
+  "scope_sha256": "17b3922fe00914d27f04f7491ccc77a8c2daf910fde03e316e784c47cb06d825",
+  "deployment_policy_sha256": "e617c88a05de9a82946631ad0aca01073d5a3440602de981846e7938e804a470",
+  "client_sha256": "c9d1c11e24cd41c7ab2b7daf9d9f34b53d5f1e6154de28f9a837374a41a48572",
+  "attempt": {
+    "count": 1,
+    "expires_after_seconds": 1800,
+    "deadline_seconds": 120
+  },
+  "operator_files": {
+    "approval": "/etc/life-mp/backup-check-approval.json",
+    "known_hosts": "/etc/life-mp/backup-check-known_hosts",
+    "identity": "/etc/life-mp/backup-check_id_ed25519",
+    "receipt_directory": "/var/lib/life-mp/backup-check"
+  }
+}

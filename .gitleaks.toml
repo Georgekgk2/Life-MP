@@ -1,0 +1,88 @@
+title = "Life-MP high-signal credential rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "life-payment-provider-credentials"
+description = "Life-MP payment, shipping, and provider credential assignment"
+regex = '''(?i)\b(?:LIQPAY_PRIVATE_KEY|FONDY_SECRET_KEY|WAYFORPAY_(?:SECRET_KEY|API_KEY)|MONOBANK_SANDBOX_TOKEN|NOVA_POSHTA_API_KEY|R2_(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY)|CLOUDFLARE_API_TOKEN|RESEND_API_KEY|MUX_TOKEN_SECRET)\b["']?[ \t]*(?:=|:)[ \t]*["']?([A-Za-z0-9_+/-][A-Za-z0-9_./+=:-]{11,})'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["liqpay", "fondy", "wayforpay", "monobank", "nova_poshta", "r2_", "cloudflare", "resend", "mux"]
+
+    [[rules.allowlists]]
+    description = "Ignore exact environment references and known non-secret fixtures"
+    regexTarget = "secret"
+    regexes = [
+      '''(?i)^process\.env\.[A-Z0-9_]+$''',
+      '''^sandbox_s1234567890private$''',
+      '''(?i)^(?:your-secret|your_token|replace-me|change-me|placeholder|dummy|sample|example|changeme)$''',
+    ]
+
+[[rules]]
+id = "life-service-secret-assignments"
+description = "Life-MP service secret and password assignment"
+regex = '''(?i)\b(?:MEDUSA_SECRET_KEY|JWT_SECRET|COOKIE_SECRET|PAYLOAD_SECRET|REDIS_PASSWORD|SENTRY_AUTH_TOKEN)\b["']?[ \t]*(?:=|:)[ \t]*["']?([A-Za-z0-9_+/-][A-Za-z0-9_./+=:-]{11,})'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["secret", "token", "password"]
+
+    [[rules.allowlists]]
+    description = "Ignore exact environment references and known non-secret fixtures"
+    regexTarget = "secret"
+    regexes = [
+      '''(?i)^process\.env\.[A-Z0-9_]+$''',
+      '''^super_secret_key_minimum_16_chars_long$''',
+      '''^test-preview-secret-0123456789abcdef$''',
+      '''(?i)^(?:your-secret|your_token|replace-me|change-me|placeholder|dummy|sample|example|changeme)$''',
+    ]
+
+    [[rules.allowlists]]
+    description = "Ignore known historical service config templates only"
+    condition = "AND"
+    commits = ["7814748b5804e913192272cbdc2010ce642f1000"]
+    paths = ["^deploy/\\.env\\.prod\\.template$"]
+
+    [[rules.allowlists]]
+    description = "Ignore known historical service config examples only"
+    condition = "AND"
+    commits = ["adca4a95d884f240daab56dc7809f80be5323fbb"]
+    paths = ["^\\.env\\.example$"]
+
+[[rules]]
+id = "life-generic-named-secrets"
+description = "Long high-entropy values assigned to explicitly named secret variables"
+regex = '''\b(?:[A-Z][A-Z0-9]*_)+(?:SECRET|TOKEN|API_KEY|PRIVATE_KEY|PASSWORD)\b["']?[ \t]*(?:=|:)[ \t]*["']?([A-Za-z0-9_+/-][A-Za-z0-9_./+=:-]{23,})'''
+secretGroup = 1
+entropy = 3.7
+keywords = ["secret", "token", "api_key", "private_key", "password"]
+
+    [[rules.allowlists]]
+    description = "Ignore exact environment references and known non-secret fixtures"
+    regexTarget = "secret"
+    regexes = [
+      '''(?i)^process\.env\.[A-Z0-9_]+$''',
+      '''^super_secret_key_minimum_16_chars_long$''',
+      '''^sandbox_s1234567890private$''',
+      '''^test-preview-secret-0123456789abcdef$''',
+      '''(?i)^(?:your-secret|your_token|replace-me|change-me|placeholder|dummy|sample|example|changeme)$''',
+    ]
+
+    [[rules.allowlists]]
+    description = "Ignore known historical image test fixture only"
+    condition = "AND"
+    commits = ["ab576a0cd90b2cb8553d8b315ee1cf0db8c4d952", "4bbfd2ed3577b188894bc8c9bf70097b6bf88a5d"]
+    paths = ["^apps/commerce/test/image-generation\\.test\\.ts$"]
+
+    [[rules.allowlists]]
+    description = "Ignore known historical service template placeholders only"
+    condition = "AND"
+    commits = ["7814748b5804e913192272cbdc2010ce642f1000"]
+    paths = ["^deploy/\\.env\\.prod\\.template$"]
+
+    [[rules.allowlists]]
+    description = "Ignore known historical service example placeholders only"
+    condition = "AND"
+    commits = ["adca4a95d884f240daab56dc7809f80be5323fbb"]
+    paths = ["^\\.env\\.example$"]

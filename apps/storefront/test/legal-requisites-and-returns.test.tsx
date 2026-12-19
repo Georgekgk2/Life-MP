@@ -69,6 +69,15 @@ describe("ReturnsPage (/returns)", () => {
     expect(markup).toContain("7");
   });
 
+  it("states refund terms for the operator's IT services", () => {
+    const markup = renderToStaticMarkup(React.createElement(ReturnsPage));
+
+    expect(markup).toContain('id="it-services"');
+    expect(markup).toContain("До початку робіт від послуги можна відмовитися");
+    expect(markup).toContain("фактично наданих послуг");
+    expect(markup).toContain("не обмежують прав споживача");
+  });
+
   it("explains how to start a return with the operator contact details", () => {
     const markup = renderToStaticMarkup(React.createElement(ReturnsPage));
 

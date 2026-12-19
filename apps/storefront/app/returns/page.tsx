@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Обмін і повернення",
   description:
-    "Умови повернення та обміну товарів, придбаних на life-mp.pp.ua: строки повернення, порядок оформлення, повернення коштів і контакти.",
+    "Умови повернення та обміну товарів, придбаних на life-mp.pp.ua, і повернення коштів за IT-послуги ФОП: строки повернення, порядок оформлення, повернення коштів і контакти.",
 };
 
 export default function ReturnsPage() {
@@ -19,7 +19,7 @@ export default function ReturnsPage() {
             <h1>Обмін і повернення</h1>
             <p className="page-intro__lead">
               Умови повернення та обміну товарів, придбаних на сайті
-              life-mp.pp.ua.
+              life-mp.pp.ua, і повернення коштів за IT-послуги ФОП.
             </p>
           </div>
         </div>
@@ -105,9 +105,48 @@ export default function ReturnsPage() {
               </p>
             </article>
 
-            <article className="privacy-page__section" id="contacts">
+            <article className="privacy-page__section" id="it-services">
               <header className="privacy-page__section-header">
                 <span className="privacy-page__section-number">04</span>
+                <h2 className="privacy-page__section-title">
+                  Повернення коштів за IT-послуги ФОП
+                </h2>
+              </header>
+              <p className="privacy-page__section-lead">
+                Ці умови стосуються{" "}
+                <Link className="text-link" href="/it-services">
+                  IT-послуг ФОП
+                </Link>
+                . Якщо договір із клієнтом встановлює інші умови, діє договір.
+              </p>
+              <ul className="privacy-page__rights-list">
+                <li>
+                  До початку робіт від послуги можна відмовитися. Сплачені кошти
+                  повертаються повністю.
+                </li>
+                <li>
+                  Після початку робіт повертається сума за вирахуванням вартості
+                  фактично наданих послуг.
+                </li>
+                <li>
+                  Якщо послугу надано з недоліками, клієнт може вимагати
+                  безоплатно їх усунути або зменшити ціну.
+                </li>
+                <li>
+                  Щоб повернути кошти, напишіть на email нижче та вкажіть номер
+                  договору або рахунку. Кошти повертаються протягом 7 днів після
+                  погодження суми.
+                </li>
+              </ul>
+              <p className="privacy-page__section-lead">
+                Ці умови не обмежують прав споживача, встановлених
+                законодавством України.
+              </p>
+            </article>
+
+            <article className="privacy-page__section" id="contacts">
+              <header className="privacy-page__section-header">
+                <span className="privacy-page__section-number">05</span>
                 <h2 className="privacy-page__section-title">
                   Контакти та документи
                 </h2>

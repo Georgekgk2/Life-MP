@@ -133,7 +133,7 @@ test.describe("public showcase", () => {
       page.locator("main article:not([data-demo-product])"),
     ).toHaveCount(1);
 
-    await page.getByRole("link", { name: "Послуги" }).click();
+    await page.getByRole("link", { name: "Послуги", exact: true }).click();
     await expect(page).toHaveURL(/type=service/);
     await expect(
       page.getByRole("heading", { name: "За цим запитом позицій не знайдено" }),

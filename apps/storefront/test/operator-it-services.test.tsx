@@ -53,8 +53,16 @@ describe("OperatorItServicesPage (/it-services)", () => {
     expect(markup).toContain("georgiykostyakov@gmail.com");
     expect(markup).toContain("+380632599229");
     expect(markup).toContain('href="/requisites"');
-    expect(markup).toContain('href="/returns"');
+    expect(markup).toContain('href="/returns#it-services"');
     expect(markup).toContain('href="/privacy"');
+  });
+
+  it("does not claim that the site itself takes online payments", () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(OperatorItServicesPage),
+    );
+    expect(markup).not.toContain("приймається онлайн");
+    expect(markup).toContain("а не через каталог ЛАЙФ");
   });
 
   it("formats amounts as whole hryvnias with the ₴ sign", () => {
@@ -77,5 +85,6 @@ describe("SiteFooter links the operator services page", () => {
     );
     expect(markup).toContain('href="/it-services"');
     expect(markup).toContain("IT-послуги ФОП");
+    expect(markup).toContain("ЛАЙФ не приймає оплату за позиції майстрів");
   });
 });

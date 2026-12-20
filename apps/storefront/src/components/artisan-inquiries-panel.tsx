@@ -52,9 +52,11 @@ function formatTimestamp(iso: string): string {
 export function ArtisanInquiriesPanel({
   onChatEnabledChange,
   onUnreadCountChange,
+  isActive = false,
 }: {
   onChatEnabledChange?: (enabled: boolean) => void;
   onUnreadCountChange?: (count: number) => void;
+  isActive?: boolean;
 } = {}) {
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
   const [inquiries, setInquiries] = useState<VendorInquirySummary[]>([]);
@@ -80,13 +82,18 @@ export function ArtisanInquiriesPanel({
   >(null);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const threadRequestRef = useRef<symbol | null>(null);
+  const listRequestRef = useRef<symbol | null>(null);
+  const wasActiveRef = useRef(isActive);
 
-  // Load inquiries list on mount
+  // Load once for the cabinet badge, then refresh when the tab is reopened.
   const loadInquiries = useCallback(async () => {
+    const request = Symbol();
+    listRequestRef.current = request;
     setIsLoadingList(true);
     setErrorMessage(null);
     try {
       const data = await fetchVendorInquiries();
+      if (listRequestRef.current !== request) return;
       setChatEnabled(data.chat_enabled);
       onChatEnabledChange?.(data.chat_enabled);
 
@@ -99,19 +106,27 @@ export function ArtisanInquiriesPanel({
         onUnreadCountChange?.(totalUnread);
       }
     } catch (err: unknown) {
+      if (listRequestRef.current !== request) return;
       if (err instanceof InquiryApiError) {
         setErrorMessage(err.message);
       } else {
         setErrorMessage("Не вдалося завантажити звернення.");
       }
     } finally {
-      setIsLoadingList(false);
+      if (listRequestRef.current === request) setIsLoadingList(false);
     }
   }, [onChatEnabledChange, onUnreadCountChange]);
 
   useEffect(() => {
     void loadInquiries();
   }, [loadInquiries]);
+
+  useEffect(() => {
+    if (isActive && !wasActiveRef.current) {
+      void loadInquiries();
+    }
+    wasActiveRef.current = isActive;
+  }, [isActive, loadInquiries]);
 
   // Open thread detail view
   async function handleOpenThread(inquiryId: string) {
@@ -129,6 +144,8 @@ export function ArtisanInquiriesPanel({
     try {
       const thread = await fetchVendorInquiryThread(inquiryId);
       if (threadRequestRef.current !== request) return;
+      listRequestRef.current = null;
+      setIsLoadingList(false);
       setActiveThread(thread);
       setInquiries((prev) => {
         const next = prev.map((item) =>

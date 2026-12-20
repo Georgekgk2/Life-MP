@@ -472,6 +472,134 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("artisan inquiry badge stays loaded while editing and refreshes when inquiries open or manually refresh", async ({
+    page,
+  }) => {
+    let inquiryLoads = 0;
+    let releaseDelayedInquiryLoad: (() => void) | undefined;
+    let notifyDelayedInquiryLoadStarted: (() => void) | undefined;
+    const delayedInquiryLoadStarted = new Promise<void>((resolve) => {
+      notifyDelayedInquiryLoadStarted = resolve;
+    });
+    await page.route("**/artisan/api/profile", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockProfile),
+      }),
+    );
+    await page.route("**/artisan/api/listings", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ listings: [mockListing] }),
+      }),
+    );
+    await page.route("**/artisan/api/inquiries", async (route) => {
+      inquiryLoads += 1;
+      const unreadCount = inquiryLoads;
+      if (inquiryLoads === 2) {
+        await new Promise<void>((resolve) => {
+          releaseDelayedInquiryLoad = resolve;
+          notifyDelayedInquiryLoadStarted?.();
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          inquiries: [
+            {
+              id: "inq_test_101",
+              listing_id: "lst_cup",
+              listing_title: "Глиняне горнятко «Світанок»",
+              buyer_name: "Оксана",
+              buyer_contact_channel: "email",
+              buyer_contact_value: "oksana@example.com",
+              quote_label: null,
+              quote_price_uah: null,
+              status: "new",
+              completed_at: null,
+              last_message_at: "2026-12-14T10:05:00Z",
+              latest_message_preview: "Підкажіть, будь ласка.",
+              unread_count: unreadCount,
+              created_at: "2026-12-14T10:00:00Z",
+            },
+          ],
+          chat_enabled: true,
+        }),
+      });
+    });
+    await page.route("**/artisan/api/inquiries/inq_test_101", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "inq_test_101",
+          listing_id: "lst_cup",
+          listing_title: "Глиняне горнятко «Світанок»",
+          buyer_name: "Оксана",
+          buyer_contact_channel: "email",
+          buyer_contact_value: "oksana@example.com",
+          quote_label: null,
+          quote_price_uah: null,
+          status: "new",
+          completed_at: null,
+          last_message_at: "2026-12-14T10:05:00Z",
+          created_at: "2026-12-14T10:00:00Z",
+          messages: [
+            {
+              id: "msg_1",
+              inquiry_id: "inq_test_101",
+              sender: "buyer",
+              body: "Підкажіть, будь ласка.",
+              created_at: "2026-12-14T10:05:00Z",
+            },
+          ],
+        }),
+      }),
+    );
+
+    await page.goto("/artisan/cabinet");
+    const inquiriesTab = page.getByRole("tab", { name: /Звернення/ });
+    await expect(inquiriesTab).toHaveText(/\+1/);
+    expect(inquiryLoads).toBe(1);
+
+    await page
+      .getByRole("button", {
+        name: "Редагувати: Глиняне горнятко «Світанок»",
+      })
+      .click();
+    const title = page.getByLabel("Назва виробу");
+    await title.fill("Перша версія");
+    await title.fill("Остаткова назва чернетки");
+    await expect(title).toHaveValue("Остаткова назва чернетки");
+    expect(inquiryLoads).toBe(1);
+
+    await page.getByRole("button", { name: "Скасувати" }).click();
+    await inquiriesTab.click();
+    await delayedInquiryLoadStarted;
+    expect(inquiryLoads).toBe(2);
+
+    await page.locator(".artisan-inquiries__card-name").click();
+    await expect(page.getByText("Підкажіть, будь ласка.")).toBeVisible();
+    const delayedListResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/artisan/api/inquiries") &&
+        response.request().method() === "GET",
+    );
+    releaseDelayedInquiryLoad?.();
+    await delayedListResponse;
+    await expect(inquiriesTab).not.toContainText(/\+/);
+
+    await page.getByRole("button", { name: "← До списку звернень" }).click();
+    await page.getByRole("button", { name: "Оновити список" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Звернення \+3/ }),
+    ).toBeVisible();
+    expect(inquiryLoads).toBe(3);
+  });
+
   test("artisan can retry a transient thread failure and recover an expired session", async ({
     page,
   }) => {

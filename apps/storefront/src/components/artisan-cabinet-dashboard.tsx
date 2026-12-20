@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -343,6 +344,12 @@ export function ArtisanCabinetDashboard() {
   >("listings");
   const [unreadInquiriesCount, setUnreadInquiriesCount] = useState(0);
   const [inquiryChatEnabled, setInquiryChatEnabled] = useState(false);
+  const handleInquiryChatEnabledChange = useCallback((enabled: boolean) => {
+    setInquiryChatEnabled(enabled);
+    if (!enabled) {
+      setActiveCabinetTab("listings");
+    }
+  }, []);
 
   useEffect(() => {
     if (
@@ -1981,12 +1988,8 @@ export function ArtisanCabinetDashboard() {
         >
           <ArtisanInquiriesPanel
             onUnreadCountChange={setUnreadInquiriesCount}
-            onChatEnabledChange={(enabled) => {
-              setInquiryChatEnabled(enabled);
-              if (!enabled) {
-                setActiveCabinetTab("listings");
-              }
-            }}
+            onChatEnabledChange={handleInquiryChatEnabledChange}
+            isActive={editor === null && activeCabinetTab === "inquiries"}
           />
         </div>
 

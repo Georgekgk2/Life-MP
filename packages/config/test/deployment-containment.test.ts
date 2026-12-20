@@ -162,29 +162,36 @@ describe("packages/config deployment-containment scanner", () => {
     }
   });
 
-  it("fails when any gate in deployment-policy is true", () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "life-containment-fail-gate-"));
-    try {
-      mkdirSync(join(tempDir, "infra"), { recursive: true });
-      const activeGates = createValidPolicyGates();
-      activeGates["allow_remote_deployment"] = true;
-
-      writeFileSync(
-        join(tempDir, "infra", "deployment-policy.json"),
-        JSON.stringify({
-          version: "1.0.0",
-          status: "CONTAINED",
-          gates: activeGates,
-        }),
+  it("fails when any gate, including operator SSH, is true in Phase P0", () => {
+    for (const openedGate of [
+      "allow_remote_deployment",
+      "allow_ssh_execution",
+    ]) {
+      const tempDir = mkdtempSync(
+        join(tmpdir(), "life-containment-fail-gate-"),
       );
+      try {
+        mkdirSync(join(tempDir, "infra"), { recursive: true });
+        const activeGates = createValidPolicyGates();
+        activeGates[openedGate] = true;
 
-      const result = scanDeploymentContainment(tempDir);
-      expect(result.valid).toBe(false);
-      expect(result.violations.some((v) => v.rule === "P0-GATE-LOCKED")).toBe(
-        true,
-      );
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+        writeFileSync(
+          join(tempDir, "infra", "deployment-policy.json"),
+          JSON.stringify({
+            version: "1.0.0",
+            status: "CONTAINED",
+            gates: activeGates,
+          }),
+        );
+
+        const result = scanDeploymentContainment(tempDir);
+        expect(result.valid).toBe(false);
+        expect(result.violations.some((v) => v.rule === "P0-GATE-LOCKED")).toBe(
+          true,
+        );
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     }
   });
 
@@ -780,6 +787,59 @@ jobs:
       expect(result.violations).toHaveLength(0);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts either strict boolean value for the Phase P2 operator SSH gate", () => {
+    for (const sshEnabled of [false, true]) {
+      const tempDir = mkdtempSync(join(tmpdir(), "life-containment-p2-ssh-"));
+      try {
+        mkdirSync(join(tempDir, "infra"), { recursive: true });
+        const p2Gates = createValidPolicyGates();
+        p2Gates["allow_ghcr_image_push"] = true;
+        p2Gates["allow_ssh_execution"] = sshEnabled;
+        writeFileSync(
+          join(tempDir, "infra", "deployment-policy.json"),
+          JSON.stringify({ status: "CONTAINED_PHASE_P2", gates: p2Gates }),
+        );
+
+        const result = scanDeploymentContainment(tempDir);
+        expect(result.valid).toBe(true);
+        expect(result.violations).toHaveLength(0);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("rejects a missing or non-boolean Phase P2 operator SSH gate", () => {
+    for (const sshValue of [undefined, "true", 1, null]) {
+      const tempDir = mkdtempSync(
+        join(tmpdir(), "life-containment-p2-ssh-bad-"),
+      );
+      try {
+        mkdirSync(join(tempDir, "infra"), { recursive: true });
+        const p2Gates: Record<string, unknown> = createValidPolicyGates();
+        p2Gates["allow_ghcr_image_push"] = true;
+        if (sshValue === undefined) delete p2Gates["allow_ssh_execution"];
+        else p2Gates["allow_ssh_execution"] = sshValue;
+        writeFileSync(
+          join(tempDir, "infra", "deployment-policy.json"),
+          JSON.stringify({ status: "CONTAINED_PHASE_P2", gates: p2Gates }),
+        );
+
+        const result = scanDeploymentContainment(tempDir);
+        expect(result.valid).toBe(false);
+        expect(
+          result.violations.some(
+            (v) =>
+              (v.rule === "P0-GATE-MISSING" || v.rule === "P2-GATE-STATE") &&
+              v.message.includes("allow_ssh_execution"),
+          ),
+        ).toBe(true);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     }
   });
 

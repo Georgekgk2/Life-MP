@@ -4,6 +4,8 @@
 - **Власник ADR:** технічний та інфраструктурний власник Life-MP
 - **Статус:** Accepted (Прийнято; Фаза P2.1 завершена, перехід на незмінні дайджести у Фазі P2.2)
 
+**Актуалізація P2, 2026-12-20 (чинна після злиття policy версії 1.4.0):** конкретне прохання про SSH-діагностику дозволяє оператору або делегованому агенту виконати мінімальні перевірки лише для читання й перевірити результат у межах завдання. Уже погоджене технічне обслуговування також дозволене в межах погодженої роботи. Це не дозволяє ручне чи загальне виробниче розгортання. До злиття policy 1.4.0 чинними лишаються попередні обмеження. Історію інциденту та попередніх грантів збережено; цей ADR не змінює вузький demo runner для окремо авторизованої промоції.
+
 ## Контекст
 
 1. **Проблема збірки на цільовому хості:**
@@ -100,9 +102,9 @@
   - Тригер публікації дозволено виключно для події `push` у гілку `main`;
   - Суворо заборонено використання `pull_request_target` (`P0-NO-PR-TARGET`);
   - Права `packages: write` обмежені виключно джобою публікації;
-  - Заборонено використання SSH, віддалених команд, екшенів деплою (`appleboy/ssh-action`) та секретів хоста (`DEPLOY_SSH_KEY`);
-  - Усі інші гейти (`allow_remote_deployment`, `allow_ssh_execution`, `allow_production_dns_tls`, `allow_live_payment_gateway`, `allow_live_shipping_api`, `allow_live_fiscalization`) **зобов'язані залишатися суворо `false`**;
-  - Допускається наявність опціонального суворого об'єкта `scoped_demo_update` у політиці, який діє виключно після злиття узгодженого виконуваного PR і авторизує прив'язаний до SHA-256 скрипт для ізольованого демо-стенду без зміни глобальних гейтів (`allow_remote_deployment` та `allow_ssh_execution` лишаються `false`).
+  - CI/workflow заборонено використовувати SSH, віддалені команди, екшени розгортання (`appleboy/ssh-action`) і секрети хоста (`DEPLOY_SSH_KEY`); це не забороняє оператору обмежену SSH-діагностику за конкретним запитом;
+  - Гейти `allow_remote_deployment`, `allow_production_dns_tls`, `allow_live_payment_gateway`, `allow_live_shipping_api` та `allow_live_fiscalization` **зобов'язані залишатися суворо `false`**. `allow_ssh_execution` дозволяє лише SSH-діагностику та погоджене технічне обслуговування за P2; воно не відкриває розгортання;
+  - Допускається наявність опціонального суворого об'єкта `scoped_demo_update` у політиці. Він діє лише після злиття погодженого PR і дозволяє скриптам, закріпленим за SHA-256, промотувати ізольоване демо. Він не змінює `allow_remote_deployment` і не розширює дозволи на SSH.
 
 ### 4. Розділення публікації (P2a) та промоції (P2b)
 
@@ -119,11 +121,11 @@
 ### 5. Межі дозволу розгортання та виняток для публічного демо
 
 - **Цей ADR НЕ дозволяє загальне розгортання на продакшні:**
-  Загальне віддалене розгортання (generic remote deployment), прямий SSH-доступ оператора чи CI, бойові production-гейти та комерційний запуск залишаються **суворо забороненими** (`allow_remote_deployment: false`, `allow_ssh_execution: false`, `allow_production_dns_tls: false`, `allow_live_payment_gateway: false`, `allow_live_shipping_api: false`, `allow_live_fiscalization: false`).
+  Загальне та ручне віддалене розгортання, SSH-розгортання через CI, бойові production-гейти й комерційний запуск залишаються **суворо забороненими** (`allow_remote_deployment: false`, `allow_production_dns_tls: false`, `allow_live_payment_gateway: false`, `allow_live_shipping_api: false`, `allow_live_fiscalization: false`). `allow_ssh_execution` не дозволяє розгортання; операторську SSH-діагностику й погоджене обслуговування регулює політика P2.
 - **Попередня обмежена промоція public-demo (`DEMO-UPDATE-d3b5afec`, закрита):**
   - Була обмежена одноразовим grant після merge узгодженого PR `feature/demo-promotion-d3b5afec` у `main`; довільні віддалені мутації до цього merge були заборонені.
   - Точний історичний scope: public-demo `https://life-mp.pp.ua` (`34.139.21.224`, `medgemma-user`), commit `d3b5afec16a043fcb9192bfbbc8c882628c8b831`, run `36925554797` та immutable images, зафіксовані в readiness record. Цей grant закритий і не авторизує наступні digest.
-  - Виконання відбулося виключно через SHA-256-verified `scripts/promote-public-demo.mjs` та `infra/scripts/promote-public-demo.sh`; manual SSH bypass був і лишається забороненим.
+  - Виконання відбулося виключно через перевірені за SHA-256 `scripts/promote-public-demo.mjs` та `infra/scripts/promote-public-demo.sh`; ручне SSH-розгортання лишається забороненим. Це історичне обмеження стосується промоції й не забороняє P2 SSH-діагностику після злиття policy 1.4.0.
 - **Попередня промоція public-demo (`DEMO-UPDATE-ed8b2e68`, закрита):**
   - Промоція виконувалася за результатами PR #117; verified на хості 2026-10-02.
 - **Новий обмежений scope public-demo (`DEMO-UPDATE-7226ce7`):**

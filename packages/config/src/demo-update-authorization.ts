@@ -94,7 +94,6 @@ export type DemoUpdateAuthorization = z.infer<
 export const REQUIRED_P2_POLICY_GATES: Readonly<Record<string, boolean>> =
   Object.freeze({
     allow_remote_deployment: false,
-    allow_ssh_execution: false,
     allow_ghcr_image_push: true,
     allow_production_dns_tls: false,
     allow_live_payment_gateway: false,
@@ -245,8 +244,16 @@ export function readDemoUpdateAuthorization(
     }
   }
 
+  if (typeof gatesRecord["allow_ssh_execution"] !== "boolean") {
+    throw new Error('Policy gate "allow_ssh_execution" must be a boolean.');
+  }
+
   for (const [gateName, gateValue] of Object.entries(gatesRecord)) {
-    if (gateName === "allow_ghcr_image_push") continue;
+    if (
+      gateName === "allow_ghcr_image_push" ||
+      gateName === "allow_ssh_execution"
+    )
+      continue;
     if (gateValue !== false) {
       throw new Error(`Global gate "${gateName}" must remain locked (false).`);
     }

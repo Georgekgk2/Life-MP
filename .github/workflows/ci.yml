@@ -53,7 +53,9 @@ jobs:
           umask 077
           python3 -I -B infra/scripts/tests/check-backups-daily.test.py
           python3 -I -B infra/scripts/tests/backup-stage-and-alert.test.py
+          python3 -I -B infra/scripts/tests/monitor-disk-usage.test.py
           python3 -I -B infra/scripts/tests/prepare-demo-release.test.py
+          systemd-analyze verify infra/systemd/life-mp-disk-monitor.service infra/systemd/life-mp-disk-monitor.timer
 
       - name: Check documentation
         run: pnpm docs:check

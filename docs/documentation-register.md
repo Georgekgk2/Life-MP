@@ -61,6 +61,7 @@
 | `docs/runbooks/disaster-recovery.md`                             | Runbook                 | Робочий посібник         | Технічний власник + інфраструктура    | Перевірене відновлення БД; V3 застосунки відкочуються парою     |
 | `docs/runbooks/backup-session-broker.md`                         | Runbook                 | План / чернетка          | Технічний власник + інфраструктура    | Майбутній одноразовий SSH-маршрут перевірки резервних копій     |
 | `docs/runbooks/daily-backup-check.md` | Runbook | Робочий посібник | Технічний власник + інфраструктура | Щоденна перевірка цілісності резервних копій |
+| `docs/runbooks/disk-usage-monitor.md` | Runbook | Робочий посібник | Технічний власник + інфраструктура | Пороги, сповіщення і відновлення місця на диску |
 | `docs/runbooks/prepare-demo-release.md` | Runbook | Робочий посібник | Технічний власник + інфраструктура | Підготовка змін для релізу без розгортання |
 | `docs/runbooks/closed-beta-release-8d516aa.md` | Runbook | План / чернетка | Технічний власник + інфраструктура | Обмеження кандидата 8d516aa, синтетична міграція й умови staging / backup review |
 | `docs/runbooks/repository-bootstrap.md`                          | Runbook                 | Робочий посібник         | Технічний власник                     | Безпечний імпорт і Git/CI hygiene                               |

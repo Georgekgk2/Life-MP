@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-34ed8c1",
+    "id": "DEMO-UPDATE-c233db7",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "34ed8c13a2dcc425fe721fea38e91fd006a48bf0",
-    "release_run_id": 50503080336,
+    "source_commit": "c233db78c7dad18061cf012ce63269a0be4b5765",
+    "release_run_id": 50614709602,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-34ed8c1",
+    "host_backup_directory": "/var/backups/life-mp/demo-c233db7",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:b437b112024f5c5c9c3b071daa30fb6ab9f604742dfdea72e38085e5115c98ae",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:6bf1b101ab44bbf28d6f337dccab90fd435593d3d9c32d120ee616ae1861172e"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:68d9060a9a873a8268a8e084c00a7ccdef7367612a27b833d250d9cfe38c5023",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:9b29723e26a75f92beec98ee1806a03dad0d2cd0767c2848747358d1b2269386"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "afcade594608e0e2a82bc12f992ab9806a63a516f807332f92627b15e9290fa7"
+      "sha256": "061484d63dc4717b9b1f9ccf3647629df378114ef8de1488d776acff2a0f7aba"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013 and allows operator- or agent-directed SSH for Life-MP diagnosis and explicitly approved tasks on the project server, without a per-command exception PR. This gate does not authorize unattended workflows or generic remote deployment; allow_remote_deployment remains false. The hash-bound DEMO-UPDATE-34ed8c1 runner remains the only path for its fixed public-demo deployment operations, and only after this exact-scope deployment PR merges with all required CI checks passing. This policy is not evidence of a completed deployment. DEMO-UPDATE-34ed8c1 publishes source 34ed8c13a2dcc425fe721fea38e91fd006a48bf0, which aligns the payment and refund texts for the operator IT services on /it-services, /returns, /privacy and in the footer (#330) on top of c72d13c. No schema migration since c72d13c; cumulative schema remains 197 migrations and EXPECTED_MIGRATIONS stays empty. No environment change: TOKENHARBOR_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY and GEMINI_FALLBACK_API_KEY remain; GEMINI_API_KEY stays cleared. No gate change: allow_live_payment_gateway stays false, COM-1/COM-2/COM-3 remain open, ARTISAN_CABINET_MODE=closed-beta must remain set in prod.",
+  "rationale": "Review-only exact-scope proposal for immutable public-demo source c233db78c7dad18061cf012ce63269a0be4b5765 and release workflow 50614709602. It preserves global deployment/payment/shipping/fiscalization gates, requires the exact one-migration bounded runner with source-file SHA pin, pre-migration backup/restore proof, post-migration schema assertions and exact image digests. This proposal is not an owner grant or deployment record. The runner and every authorization/pin change require normal PR review and all required checks before any later separately authorized execution.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

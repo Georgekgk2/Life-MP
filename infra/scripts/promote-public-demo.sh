@@ -7,12 +7,12 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-34ed8c1
+STATE=/var/backups/life-mp/demo-c233db7
 # Credential checksum anchors live outside backup rotation and must never be
 # deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
 CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:b437b112024f5c5c9c3b071daa30fb6ab9f604742dfdea72e38085e5115c98ae
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:6bf1b101ab44bbf28d6f337dccab90fd435593d3d9c32d120ee616ae1861172e
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:68d9060a9a873a8268a8e084c00a7ccdef7367612a27b833d250d9cfe38c5023
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:9b29723e26a75f92beec98ee1806a03dad0d2cd0767c2848747358d1b2269386
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset TOKENHARBOR_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
@@ -143,11 +143,31 @@ psql_scalar() {
 schema_column() {
   psql_scalar <<< "SELECT data_type||':'||is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='catalog_listing' AND column_name='approved_snapshot'"
 }
+inquiry_privacy_columns() {
+  psql_scalar <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='listing_inquiry' AND column_name IN ('archived_at','retention_anonymized_at')"
+}
+application_privacy_columns() {
+  psql_scalar <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='artisan_application' AND column_name IN ('privacy_deletion_requested_at','privacy_anonymized_at')"
+}
+privacy_schema_types_valid() {
+  psql_scalar <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND data_type='timestamp with time zone' AND is_nullable='YES' AND ((table_name='listing_inquiry' AND column_name IN ('archived_at','retention_anonymized_at')) OR (table_name='artisan_application' AND column_name IN ('privacy_deletion_requested_at','privacy_anonymized_at')))"
+}
+privacy_retention_index() {
+  psql_scalar <<< "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='listing_inquiry' AND indexname='IDX_listing_inquiry_archived_retention'"
+}
+# BEGIN PURE privacy_retention_index_valid
+privacy_retention_index_valid() {
+  psql_scalar <<< "SELECT count(*) FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class tbl ON tbl.oid=i.indrelid JOIN pg_namespace ns ON ns.oid=tbl.relnamespace WHERE ns.nspname='public' AND tbl.relname='listing_inquiry' AND idx.relname='IDX_listing_inquiry_archived_retention' AND i.indisvalid AND i.indisready AND i.indnkeyatts=1 AND i.indnatts=1 AND pg_get_indexdef(i.indexrelid,1,true)='archived_at' AND pg_get_expr(i.indpred,i.indrelid)='((status = ''archived''::text) AND (deleted_at IS NULL))'"
+}
+# END PURE privacy_retention_index_valid
+archived_inquiries_missing_archive_time() {
+  psql_scalar <<< "SELECT count(*) FROM listing_inquiry WHERE status='archived' AND archived_at IS NULL"
+}
 # Bounded additive schema step; never a schema rollback.
 # Declare the migrations this grant introduces as "Name|sha256" entries. The list MAY be empty
 # (release without schema change). Preflight requires the pending set (candidate image minus
 # mikro_orm_migrations) to equal this list exactly, in any order.
-EXPECTED_MIGRATIONS=()
+EXPECTED_MIGRATIONS=("Migration20261220100000|956220c4143fc81b2a1686416818d07d5c03722d8ffbe8be426cc91c6081253b")
 MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
 MIGRATION_RUNNER="life-mp-migrate-${STATE##*demo-}"
 expected_names() {
@@ -173,6 +193,9 @@ migration_sets_match() {
 # END PURE migration_sets_match
 migration_recorded() {
   psql_scalar <<< "SELECT count(*) FROM mikro_orm_migrations WHERE name='$1'"
+}
+migration_journal_count() {
+  psql_scalar <<< "SELECT count(*) FROM mikro_orm_migrations"
 }
 photo_schema_columns() {
   psql_scalar <<< "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vendor_profile' AND column_name IN ('photo_id','photo_storage_key','photo_mime_type','photo_width','photo_height','photo_size_bytes','photo_moderation_status','photo_moderation_advisory','photo_updated_at')"
@@ -207,6 +230,10 @@ migration_preflight() {
     test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/$name.ts" | awk '{print $1}')" = "$expected_sha" || return 1
   done
   test "$(schema_column)" = 'jsonb:YES' || return 1
+  test "$(migration_journal_count)" = 197 || return 1
+  test "$(inquiry_privacy_columns)" = 0 || return 1
+  test "$(application_privacy_columns)" = 0 || return 1
+  test "$(privacy_retention_index)" = 0 || return 1
   test "$(migration_recorded Migration20261214180000)" = 1 || return 1
   listed=$(candidate_image_file ls -1 "$MIGRATION_SOURCE") || return 1
   applied=$(psql_scalar <<< "SELECT name FROM mikro_orm_migrations") || return 1
@@ -234,7 +261,8 @@ verify_migration_result() {
   read -r -a before < "$STATE/migration.before.txt" || return 1
   read -r -a after <<< "$(migration_counts)" || return 1
   test "${#before[@]}" = 4 && test "${#after[@]}" = 4 || return 1
-  test "${after[0]}" = "$(( before[0] + ${#EXPECTED_MIGRATIONS[@]} ))" || return 1
+  test "${before[0]}" = 197 || return 1
+  test "${after[0]}" = 198 || return 1
   test "${after[1]}" = "${before[1]}" && test "${after[2]}" = "${before[2]}" || return 1
   # after[3] (catalog_listing rows) is evidence only.
   printf '%s\n' "${after[*]}" > "$STATE/migration.after.txt" || return 1
@@ -272,6 +300,13 @@ verify_schema() {
   test "$(migration_recorded Migration20261215120000)" = 1 || return 1
   test "$(inquiry_customer_column)" = 'text:YES' || return 1
   test "$(migration_recorded Migration20261215130000)" = 1 || return 1
+  test "$(migration_recorded Migration20261220100000)" = 1 || return 1
+  test "$(migration_journal_count)" = 198 || return 1
+  test "$(inquiry_privacy_columns)" = 2 || return 1
+  test "$(application_privacy_columns)" = 2 || return 1
+  test "$(privacy_schema_types_valid)" = 4 || return 1
+  test "$(archived_inquiries_missing_archive_time)" = 0 || return 1
+  test "$(privacy_retention_index_valid)" = 1 || return 1
   test "$(synthetic_publishable_key_rows)" = 1 || return 1
   test "$(synthetic_publishable_key_sales_channel_links)" = 0 || return 1
   local expected
@@ -279,6 +314,7 @@ verify_schema() {
     test -z "$expected" || test "$(migration_recorded "$expected")" = 1 || return 1
   done <<< "$(expected_names)"
 }
+# BEGIN PURE start_apps
 start_apps() {
   compose "$DIR/docker-compose.prod.yml" stop --timeout 30 storefront || return 1
   compose "$DIR/docker-compose.prod.yml" up -d --no-deps --no-build --pull never \
@@ -286,6 +322,7 @@ start_apps() {
   compose "$DIR/docker-compose.prod.yml" up -d --no-deps --no-build --pull never \
     --wait --wait-timeout 180 storefront || return 1
 }
+# END PURE start_apps
 
 validate_host
 case "$OPERATION" in
@@ -344,13 +381,36 @@ rollback_apps() {
   verify_credentials || return 1
   touch "$STATE/ROLLBACK_COMPLETE" || return 1
 }
+# BEGIN PURE stop_irreversible_cutover_apps
+stop_irreversible_cutover_apps() {
+  local stop_rc=0 verify_rc=0
+  compose "$DIR/docker-compose.prod.yml" stop --timeout 30 storefront commerce || stop_rc=$?
+  apps_stopped || verify_rc=$?
+  if (( stop_rc != 0 )); then
+    echo "STOP: bounded application stop command failed (exit $stop_rc)." >&2
+  fi
+  if (( verify_rc != 0 )); then
+    echo "STOP: application stop verification failed (exit $verify_rc); commerce and storefront may not both be stopped." >&2
+  fi
+  (( stop_rc == 0 && verify_rc == 0 ))
+}
+# END PURE stop_irreversible_cutover_apps
+# BEGIN PURE finish
 finish() {
   local rc=$?
   trap - EXIT
   trap '' INT TERM HUP
   set +e
   if (( rc != 0 && MUTATED == 1 )); then
-    if rollback_apps; then
+    if [[ -e "$STATE/MIGRATION_STARTED" && -e "$STATE/CUTOVER_STARTED" ]]; then
+      if stop_irreversible_cutover_apps; then
+        echo 'Promotion failed after irreversible cutover; both application services were stopped. No old image restart or DB restore was attempted.' >&2
+      else
+        echo 'STOP: promotion failed after irreversible cutover; stop/verification failed. No old image restart or DB restore was attempted.' >&2
+      fi
+    elif [[ -e "$STATE/MIGRATION_STARTED" ]]; then
+      echo 'STOP: migration started; applications remain stopped. Automatic app/Compose rollback withheld; this handler did not restore the database.' >&2
+    elif rollback_apps; then
       echo 'Promotion failed; captured prior images restored.' >&2
     else
       echo 'STOP: rollback verification failed. No DB restore/prune is permitted.' >&2
@@ -358,6 +418,7 @@ finish() {
   fi
   exit "$rc"
 }
+# END PURE finish
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -409,6 +470,10 @@ if [[ "$OPERATION" == rollback ]]; then
   if [[ -n "$CURRENT_C" ]]; then assert_service_runtime commerce "$CURRENT_C"; fi
   if [[ -n "$CURRENT_S" ]]; then assert_service_runtime storefront "$CURRENT_S"; fi
   docker image inspect "$OLD_C" "$OLD_S" >/dev/null
+  if [[ -e "$STATE/MIGRATION_STARTED" ]]; then
+    echo 'STOP: migration started; use separately reviewed database recovery and image rollback procedure.' >&2
+    exit 1
+  fi
   rollback_apps
   echo 'Rollback passed; no database restore performed.'
   exit 0
@@ -552,7 +617,7 @@ else
   # Irreversible schema marker: this release ID may not resume or migrate again.
   touch "$STATE/MIGRATION_STARTED"
   if ! run_bounded_migration || ! verify_migration_result; then
-    echo 'STOP: bounded migration failed or did not verify; prior pair recovery requested; no DB restore/prune.' >&2
+    echo 'STOP: bounded migration failed or did not verify; services remain stopped; no DB restore/prune.' >&2
     exit 1
   fi
   touch "$STATE/MIGRATION_COMPLETE"

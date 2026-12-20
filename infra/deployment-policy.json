@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-c233db7",
+    "id": "DEMO-UPDATE-5540140",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "c233db78c7dad18061cf012ce63269a0be4b5765",
-    "release_run_id": 50614709602,
+    "source_commit": "5540140a88fd791f18be5e27f1d9f8979bad1d4f",
+    "release_run_id": 50632216810,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-c233db7",
+    "host_backup_directory": "/var/backups/life-mp/demo-5540140",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:68d9060a9a873a8268a8e084c00a7ccdef7367612a27b833d250d9cfe38c5023",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:9b29723e26a75f92beec98ee1806a03dad0d2cd0767c2848747358d1b2269386"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:0a35eb2f969a19040af3fd78f37c4eddc2e62746dea6e6a40a168b1aa4f1f90d",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:5654d8e239eac12258804d40a590714540f342aff09fec42c05efd89701b2218"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "061484d63dc4717b9b1f9ccf3647629df378114ef8de1488d776acff2a0f7aba"
+      "sha256": "376e5131e901defb0ace66c1ebb208a7ebd7e2228732f7204c90077f31c04901"
     }
   },
-  "rationale": "Review-only exact-scope proposal for immutable public-demo source c233db78c7dad18061cf012ce63269a0be4b5765 and release workflow 50614709602. It preserves global deployment/payment/shipping/fiscalization gates, requires the exact one-migration bounded runner with source-file SHA pin, pre-migration backup/restore proof, post-migration schema assertions and exact image digests. This proposal is not an owner grant or deployment record. The runner and every authorization/pin change require normal PR review and all required checks before any later separately authorized execution.",
+  "rationale": "Phase P2 allows immutable CI publication and this exact scoped public-demo update only through the existing hash-bound runner. The proposed grant targets source 5540140a88fd791f18be5e27f1d9f8979bad1d4f and release run 50632216810; it remains subject to the required PR checks and exact owner approval before deployment. This proposal does not authorize generic deployment, change global gates, alter environment topology, or claim that a deployment occurred. No migration files differ from the prior scoped grant source.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

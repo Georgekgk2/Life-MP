@@ -32,6 +32,12 @@ export default function JoinAsArtisanPage() {
         description="Ми об'єднуємо українських ремісників, крафтові майстерні та локальні виробництва натуральних товарів. Запрошуємо до простору, де цінують автентичність, якість та працю людини."
       />
 
+      <p className="artisan-join__jump">
+        <a className="button button--primary" href="#artisan-application">
+          Подати заявку
+        </a>
+      </p>
+
       <div
         style={{
           display: "grid",
@@ -155,16 +161,29 @@ export default function JoinAsArtisanPage() {
         </div>
       </aside>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr",
-          maxWidth: "48rem",
-          margin: "0 auto",
-        }}
+      <section
+        className="artisan-application"
+        aria-labelledby="artisan-application"
       >
-        <ArtisanForm />
-      </div>
+        <h2
+          id="artisan-application"
+          className="artisan-application__title"
+          tabIndex={-1}
+        >
+          Заявка майстра
+        </h2>
+        <p>Заповніть анкету, щоб команда ЛАЙФ розглянула вашу заявку.</p>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr",
+            maxWidth: "48rem",
+            margin: "0 auto",
+          }}
+        >
+          <ArtisanForm />
+        </div>
+      </section>
     </div>
   );
 }

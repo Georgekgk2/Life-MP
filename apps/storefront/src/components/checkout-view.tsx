@@ -40,8 +40,9 @@ export function CheckoutView() {
         <div style={{ fontSize: "3.5rem", marginBottom: "1rem" }}>🧺</div>
         <h1 style={{ marginBottom: "0.5rem" }}>Кошик порожній</h1>
         <p style={{ color: "var(--color-ink-muted)", marginBottom: "2rem" }}>
-          Для переходу до оформлення замовлення оберіть товари у каталозі
-          майстерень.
+          Для демо-перегляду оберіть товар у каталозі. Послуги не додаються до
+          кошика: щоб домовитися про послугу, надішліть запит майстру зі
+          сторінки послуги.
         </p>
         <Link href="/catalog" className="button button--primary">
           Перейти до каталогу

@@ -151,7 +151,7 @@ test.describe("beta buyer catalog", () => {
       page.getByRole("link", { name: "Усі (1)", exact: true }),
     ).toBeVisible();
     const category = page.getByRole("link", {
-      name: "Тілесні практики та відновлення (1)",
+      name: "Тілесні практики та відновлення · Позиції: 1 · Приклади: 2",
     });
     await expect(category).toBeVisible();
     const categoryCount = 1;

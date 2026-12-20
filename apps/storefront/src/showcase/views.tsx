@@ -447,11 +447,7 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
   );
 }
 
-/**
- * Visible (expanded) demo examples. Demo sections are never collapsed:
- * every demo card keeps its «Демо-оголошення» badge, and demo cards have
- * no save/order affordances.
- */
+/** Demo cards keep their «Демо-оголошення» badge and have no order actions. */
 function DemoProductsSection({
   products,
   title = "Демо-оголошення",
@@ -616,8 +612,9 @@ function BetaNotice({ compact = false }: { compact?: boolean }) {
         aria-label="Як це працює"
       >
         <p>
-          Бета: онлайн-оплати немає. Оберіть позицію й напишіть майстру; оплату
-          та доставку узгодьте з ним напряму.
+          Бета: виріб або послугу не можна замовити через кошик. Надішліть запит
+          майстру зі сторінки позиції; це не створює замовлення. Оплату й
+          доставку узгодьте напряму.
         </p>
       </aside>
     );
@@ -627,8 +624,9 @@ function BetaNotice({ compact = false }: { compact?: boolean }) {
     <aside className="notice" aria-label="Як це працює">
       <h2 className="notice__title">Як замовити</h2>
       <p>
-        ЛАЙФ працює в бета-режимі, без онлайн-оплати. Оберіть позицію та
-        напишіть майстру: деталі, оплату й доставку ви узгоджуєте напряму.
+        У бета-режимі кошик і онлайн-оплата недоступні. Надішліть запит майстру
+        зі сторінки виробу або послуги. Запит не створює замовлення; деталі
+        узгодьте напряму.
       </p>
     </aside>
   );
@@ -756,10 +754,7 @@ export async function ShowcaseCatalog({
     if (type && demoListingType(product) !== type) return false;
     return true;
   });
-  const showDemoSection = !normalizedQuery && visibleDemoProducts.length > 0;
-  const showRealEmptyState =
-    visibleListings.length === 0 &&
-    (!showDemoSection || Boolean(normalizedQuery));
+  const showRealEmptyState = visibleListings.length === 0;
 
   return (
     <section className="page-section page-section--spacious showcase-catalog">
@@ -796,11 +791,7 @@ export async function ShowcaseCatalog({
                   href={catalogCategoryHref(value, query, type)}
                   aria-current={category === value ? "page" : undefined}
                 >
-                  {count > 0
-                    ? `${name} (${count})`
-                    : demoCount > 0
-                      ? `${name} · лише приклади`
-                      : `${name} (0)`}
+                  {`${name} · Позиції: ${count} · Приклади: ${demoCount}`}
                 </Link>
               </li>
             ))}
@@ -896,11 +887,16 @@ export async function ShowcaseCatalog({
         ) : (
           <Unavailable />
         )}
-        {!normalizedQuery ? (
-          <DemoProductsSection
-            products={visibleDemoProducts}
-            title={category ? "Приклади у цій категорії" : "Демо-оголошення"}
-          />
+        {!normalizedQuery && visibleDemoProducts.length > 0 ? (
+          <details className="showcase-demo-disclosure" data-demo-disclosure>
+            <summary>
+              Переглянути приклади ({visibleDemoProducts.length})
+            </summary>
+            <DemoProductsSection
+              products={visibleDemoProducts}
+              title={category ? "Приклади у цій категорії" : "Демо-оголошення"}
+            />
+          </details>
         ) : null}
       </div>
     </section>

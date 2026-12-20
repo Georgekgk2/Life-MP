@@ -93,41 +93,61 @@ class BackupStageTests(unittest.TestCase):
 
 
 class BackupAlertTests(unittest.TestCase):
-    def test_sends_only_fixed_generic_message_and_accepts_2xx(self):
-        response = mock.Mock(status=204)
+    CREDENTIALS = {"api_key": "synthetic-key", "from": "backup@example.test", "to": "owner@example.test"}
+
+    def test_sends_fixed_ukrainian_failure_message_directly_to_resend(self):
+        response = mock.Mock(status=202, read=mock.Mock(return_value=b'{"id":"9d9e6d61-2a90-4da1-87e9-1cb4f680442a"}'))
         opener = mock.Mock()
         opener.open.return_value = response
-        ALERT.send("https://alerts.example.test/hook/private", opener=opener)
+        ALERT.send(self.CREDENTIALS, opener=opener)
         request = opener.open.call_args.args[0]
-        self.assertEqual(request.data, ALERT.MESSAGE)
+        body = json.loads(request.data)
+        self.assertEqual(request.full_url, "https://api.resend.com/emails")
+        self.assertEqual(body["to"], [self.CREDENTIALS["to"]])
+        self.assertEqual(body["subject"], ALERT.FAILURE_SUBJECT)
+        self.assertEqual(body["text"], ALERT.FAILURE_MESSAGE)
+        self.assertNotEqual(body["text"], ALERT.TEST_MESSAGE)
+        self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-key")
+        self.assertEqual(request.get_header("User-agent"), "life-mp-backup-check-alert/1")
         self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(opener.open.call_args.kwargs["timeout"], 8)
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], ALERT.TIMEOUT_SECONDS)
         response.close.assert_called_once_with()
 
-    def test_rejects_non_https_or_userinfo_endpoint(self):
-        for url in ("http://alerts.example.test/hook", "https://user:pass@alerts.example.test/hook"):
+    def test_test_message_is_distinct_and_returns_only_sanitized_provider_id(self):
+        response = mock.Mock(status=200, read=mock.Mock(return_value=b'{"id":"9d9e6d61-2a90-4da1-87e9-1cb4f680442a"}'))
+        opener = mock.Mock()
+        opener.open.return_value = response
+        provider_id = ALERT.send(self.CREDENTIALS, test=True, opener=opener)
+        body = json.loads(opener.open.call_args.args[0].data)
+        self.assertEqual(provider_id, "9d9e6d61-2a90-4da1-87e9-1cb4f680442a")
+        self.assertEqual(body["subject"], ALERT.TEST_SUBJECT)
+        self.assertEqual(body["text"], ALERT.TEST_MESSAGE)
+        self.assertNotEqual(body["text"], ALERT.FAILURE_MESSAGE)
+
+    def test_test_acceptance_rejects_unsanitized_provider_id(self):
+        for provider_body in (b'{"id":"id with space"}', b'{"id":"secret\nvalue"}', b"not-json"):
             opener = mock.Mock()
-            with self.subTest(url=url), self.assertRaises(ALERT.NotifyError):
-                ALERT.send(url, opener=opener)
-            opener.open.assert_not_called()
+            opener.open.return_value = mock.Mock(status=200, read=mock.Mock(return_value=provider_body), close=mock.Mock())
+            with self.subTest(provider_body=provider_body), self.assertRaises(ALERT.NotifyError):
+                ALERT.send(self.CREDENTIALS, test=True, opener=opener)
 
     def test_non_2xx_delivery_fails_without_echoing_response(self):
         opener = mock.Mock()
-        opener.open.return_value = SimpleNamespace(status=503, close=mock.Mock())
+        opener.open.return_value = SimpleNamespace(status=503, read=mock.Mock(return_value=b"private response"), close=mock.Mock())
         with self.assertRaises(ALERT.NotifyError):
-            ALERT.send("https://alerts.example.test/hook/private", opener=opener)
+            ALERT.send(self.CREDENTIALS, opener=opener)
 
     def test_credential_file_requires_private_regular_file(self):
         root = new_dir("life-mp-alert-test-")
-        credential = root / "alert-url"
-        credential.write_text("https://alerts.example.test/hook/private\n", encoding="ascii")
+        credential = root / "resend.json"
+        credential.write_text(json.dumps(self.CREDENTIALS), encoding="ascii")
         os.chmod(credential, 0o600)
-        self.assertEqual(ALERT._read_alert_url(credential), "https://alerts.example.test/hook/private")
+        self.assertEqual(ALERT._read_credentials(credential), self.CREDENTIALS)
         os.chmod(credential, 0o644)
         with self.assertRaises(ALERT.NotifyError):
-            ALERT._read_alert_url(credential)
+            ALERT._read_credentials(credential)
 
-    def test_redirect_handler_refuses_cross_endpoint_redirects(self):
+    def test_redirect_handler_refuses_redirects(self):
         self.assertIsNone(ALERT.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.test"))
 
 

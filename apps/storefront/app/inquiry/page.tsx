@@ -260,9 +260,16 @@ export default function BuyerInquiryPage() {
   const [isSending, setIsSending] = useState(false);
   const [replyBody, setReplyBody] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [canRetryLoad, setCanRetryLoad] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
   const [isNotFound, setIsNotFound] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const retryTokenRef = useRef<string | null>(null);
+  const retryLoadInFlightRef = useRef(false);
+  const pendingTokenExchangeRef = useRef<{
+    token: string;
+    promise: Promise<BuyerInquiryThread>;
+  } | null>(null);
 
   const mergeThreadData = useCallback((updated: BuyerInquiryThread) => {
     setThread((prev) => {
@@ -286,35 +293,59 @@ export default function BuyerInquiryPage() {
       setIsLoading(true);
       setErrorMessage(null);
       setIsNotFound(false);
+      let pendingExchange: typeof pendingTokenExchangeRef.current = null;
 
       try {
         const hash = typeof window !== "undefined" ? window.location.hash : "";
         const tokenMatch = hash.match(/^#t=([A-Za-z0-9_-]+)/);
+        const token = tokenMatch?.[1] ?? retryTokenRef.current;
 
-        if (tokenMatch && tokenMatch[1]) {
-          const token = tokenMatch[1];
+        if (token) {
+          retryTokenRef.current = token;
           // IMMEDIATELY scrub fragment so token never lingers in the address bar
           window.history.replaceState(null, "", window.location.pathname);
-          const data = await exchangeBuyerInquiryToken(token);
+          pendingExchange = pendingTokenExchangeRef.current;
+          if (!pendingExchange || pendingExchange.token !== token) {
+            pendingExchange = {
+              token,
+              promise: exchangeBuyerInquiryToken(token),
+            };
+            pendingTokenExchangeRef.current = pendingExchange;
+          }
+          const data = await pendingExchange.promise;
           if (!isCancelled) {
+            if (pendingTokenExchangeRef.current === pendingExchange) {
+              pendingTokenExchangeRef.current = null;
+            }
+            retryTokenRef.current = null;
+            setCanRetryLoad(false);
             setThread(data);
           }
         } else {
           const data = await fetchBuyerInquiryThread();
           if (!isCancelled) {
+            setCanRetryLoad(false);
             setThread(data);
           }
         }
       } catch (err: unknown) {
         if (isCancelled) return;
+        if (pendingTokenExchangeRef.current === pendingExchange) {
+          pendingTokenExchangeRef.current = null;
+        }
         if (err instanceof InquiryApiError && err.status === 404) {
           setIsNotFound(true);
+          retryTokenRef.current = null;
+          setCanRetryLoad(false);
         } else if (err instanceof InquiryApiError) {
           setErrorMessage(err.message);
+          const transient =
+            err.status === 0 || err.status === 429 || err.status >= 500;
+          setCanRetryLoad(transient);
+          if (!transient) retryTokenRef.current = null;
         } else {
-          setErrorMessage(
-            "Не вдалося завантажити діалог. Спробуйте оновити сторінку.",
-          );
+          setErrorMessage("Не вдалося завантажити діалог. Спробуйте ще раз.");
+          setCanRetryLoad(true);
         }
       } finally {
         if (!isCancelled) {
@@ -329,6 +360,41 @@ export default function BuyerInquiryPage() {
       isCancelled = true;
     };
   }, []);
+
+  async function handleRetryLoad() {
+    if (isLoading || retryLoadInFlightRef.current) return;
+    retryLoadInFlightRef.current = true;
+    setIsLoading(true);
+    setErrorMessage(null);
+    setIsNotFound(false);
+    try {
+      const token = retryTokenRef.current;
+      const data = token
+        ? await exchangeBuyerInquiryToken(token)
+        : await fetchBuyerInquiryThread();
+      retryTokenRef.current = null;
+      setCanRetryLoad(false);
+      setThread(data);
+    } catch (err: unknown) {
+      if (err instanceof InquiryApiError && err.status === 404) {
+        retryTokenRef.current = null;
+        setCanRetryLoad(false);
+        setIsNotFound(true);
+      } else if (err instanceof InquiryApiError) {
+        setErrorMessage(err.message);
+        const transient =
+          err.status === 0 || err.status === 429 || err.status >= 500;
+        setCanRetryLoad(transient);
+        if (!transient) retryTokenRef.current = null;
+      } else {
+        setErrorMessage("Не вдалося завантажити діалог. Спробуйте ще раз.");
+        setCanRetryLoad(true);
+      }
+    } finally {
+      retryLoadInFlightRef.current = false;
+      setIsLoading(false);
+    }
+  }
 
   // 15-second polling paused on document.hidden
   useEffect(() => {
@@ -464,16 +530,19 @@ export default function BuyerInquiryPage() {
       <main className="page-section page-section--spacious inquiry-thread">
         <div className="inquiry-thread__container">
           {errorMessage ? (
-            <div className="notice notice--critical">
+            <div className="notice notice--critical" role="alert">
               <p className="notice__title">Помилка завантаження</p>
               <p>{errorMessage}</p>
-              <button
-                type="button"
-                className="button button--secondary button--sm mt-3"
-                onClick={() => window.location.reload()}
-              >
-                Оновити сторінку
-              </button>
+              {canRetryLoad ? (
+                <button
+                  type="button"
+                  className="button button--secondary button--sm mt-3"
+                  onClick={() => void handleRetryLoad()}
+                  disabled={isLoading}
+                >
+                  {isLoading ? "Завантажуємо…" : "Спробувати ще раз"}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>

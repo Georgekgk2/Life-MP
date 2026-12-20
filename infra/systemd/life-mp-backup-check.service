@@ -2,6 +2,9 @@
 Description=Life-MP daily read-only backup integrity check
 After=network-online.target
 Wants=network-online.target
+Requires=life-mp-backup-stage.service
+After=life-mp-backup-stage.service
+OnFailure=life-mp-backup-check-alert.service
 
 [Service]
 Type=oneshot
@@ -22,7 +25,10 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-ReadOnlyPaths=/var/backups/life-mp /etc/life-mp
+ReadOnlyPaths=/etc/life-mp
+BindReadOnlyPaths=/run/life-mp-backup-stage/inputs:/var/backups/life-mp
+LoadCredential=aws-credentials:/etc/life-mp/aws-credentials
+BindReadOnlyPaths=%d/aws-credentials:/etc/life-mp/aws-credentials
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 TimeoutStartSec=130s
 StandardOutput=journal

@@ -1,0 +1,25 @@
+[Unit]
+Description=Send a generic Life-MP backup check failure alert
+
+[Service]
+Type=oneshot
+User=life-mp-backup-check
+Group=life-mp-backup-check
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/life-mp/notify-backup-check-failure.py
+LoadCredential=alert-url:/etc/life-mp/backup-check-alert-url
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=10s
+StandardOutput=journal
+StandardError=journal

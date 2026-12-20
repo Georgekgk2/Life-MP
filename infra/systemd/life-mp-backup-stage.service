@@ -1,0 +1,30 @@
+[Unit]
+Description=Stage private Life-MP backup inputs for the daily checker
+StopWhenUnneeded=yes
+OnFailure=life-mp-backup-check-alert.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+RuntimeDirectory=life-mp-backup-stage
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/life-mp/stage-backups-for-check.py stage
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ReadOnlyPaths=/var/backups/life-mp /etc/life-mp/backup-check-release.json
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=30s
+StandardOutput=journal
+StandardError=journal

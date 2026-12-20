@@ -1066,6 +1066,9 @@ describe("vendor listing route tenant and publish-state guards", () => {
         payload: {
           removed_objects: 0,
           failed_objects: 0,
+          verified_absent_objects: 0,
+          remaining_objects: 0,
+          unverified_objects: 0,
           archived_products: 0,
           failed_products: 0,
           failed_product_lookup: true,

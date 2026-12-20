@@ -188,6 +188,9 @@ medusaIntegrationTestRunner({
       expect(result).toEqual({
         removedObjects: 1,
         failedObjects: 0,
+        verifiedAbsentObjects: 0,
+        remainingObjects: 0,
+        unverifiedObjects: 1,
         archivedProducts: 1,
         failedProducts: 0,
       });
@@ -210,6 +213,9 @@ medusaIntegrationTestRunner({
         payload: {
           removed_objects: 1,
           failed_objects: 0,
+          verified_absent_objects: 0,
+          remaining_objects: 0,
+          unverified_objects: 1,
           archived_products: 1,
           failed_products: 0,
           failed_product_lookup: false,

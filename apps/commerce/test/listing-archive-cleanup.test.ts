@@ -29,9 +29,15 @@ function scopeWith(services: Record<string, unknown>) {
 describe("cleanupArchivedListing", () => {
   it("removes every stored photo and soft-deletes the linked product", async () => {
     const deleteFiles = vi.fn().mockResolvedValue(undefined);
+    const getAsBuffer = vi.fn().mockRejectedValue(
+      Object.assign(new Error("not found"), {
+        name: "NoSuchKey",
+        $metadata: { httpStatusCode: 404 },
+      }),
+    );
     const softDeleteProducts = vi.fn().mockResolvedValue(undefined);
     const { scope, logger } = scopeWith({
-      [Modules.FILE]: { deleteFiles },
+      [Modules.FILE]: { deleteFiles, getAsBuffer },
       [Modules.PRODUCT]: { softDeleteProducts },
     });
 
@@ -49,6 +55,9 @@ describe("cleanupArchivedListing", () => {
     expect(result).toEqual({
       removedObjects: 2,
       failedObjects: 0,
+      verifiedAbsentObjects: 2,
+      remainingObjects: 0,
+      unverifiedObjects: 0,
       archivedProducts: 1,
       failedProducts: 0,
     });
@@ -60,9 +69,10 @@ describe("cleanupArchivedListing", () => {
       .fn()
       .mockRejectedValueOnce(new Error("secret bucket detail"))
       .mockResolvedValueOnce(undefined);
+    const getAsBuffer = vi.fn().mockRejectedValue(new Error("unavailable"));
     const softDeleteProducts = vi.fn().mockRejectedValue(new TypeError("x"));
     const { scope, logger } = scopeWith({
-      [Modules.FILE]: { deleteFiles },
+      [Modules.FILE]: { deleteFiles, getAsBuffer },
       [Modules.PRODUCT]: { softDeleteProducts },
     });
 
@@ -75,12 +85,36 @@ describe("cleanupArchivedListing", () => {
     expect(result).toEqual({
       removedObjects: 1,
       failedObjects: 1,
+      verifiedAbsentObjects: 0,
+      remainingObjects: 0,
+      unverifiedObjects: 2,
       archivedProducts: 0,
       failedProducts: 1,
     });
     const messages = logger.warn.mock.calls.map(([message]) => message);
     expect(messages).toHaveLength(2);
     expect(messages.join(" ")).not.toContain("secret bucket detail");
+  });
+
+  it("reports a readable object as remaining after a successful delete call", async () => {
+    const deleteFiles = vi.fn().mockResolvedValue(undefined);
+    const getAsBuffer = vi.fn().mockResolvedValue(Buffer.from("still present"));
+    const { scope } = scopeWith({
+      [Modules.FILE]: { deleteFiles, getAsBuffer },
+    });
+    await expect(
+      cleanupArchivedListing(scope, {
+        listingId: "lst_1",
+        storageKeys: ["listings/a.webp"],
+        productIds: [],
+      }),
+    ).resolves.toMatchObject({
+      removedObjects: 1,
+      failedObjects: 0,
+      remainingObjects: 1,
+      unverifiedObjects: 0,
+      verifiedAbsentObjects: 0,
+    });
   });
 
   it("does nothing when there is nothing to clean", async () => {
@@ -94,6 +128,9 @@ describe("cleanupArchivedListing", () => {
     ).resolves.toEqual({
       removedObjects: 0,
       failedObjects: 0,
+      verifiedAbsentObjects: 0,
+      remainingObjects: 0,
+      unverifiedObjects: 0,
       archivedProducts: 0,
       failedProducts: 0,
     });
@@ -135,6 +172,9 @@ describe("recordArchiveCleanupOutcome", () => {
   const result = {
     removedObjects: 1,
     failedObjects: 2,
+    verifiedAbsentObjects: 0,
+    remainingObjects: 1,
+    unverifiedObjects: 2,
     archivedProducts: 0,
     failedProducts: 1,
   };
@@ -162,6 +202,9 @@ describe("recordArchiveCleanupOutcome", () => {
       payload: {
         removed_objects: 1,
         failed_objects: 2,
+        verified_absent_objects: 0,
+        remaining_objects: 1,
+        unverified_objects: 2,
         archived_products: 0,
         failed_products: 1,
         failed_product_lookup: true,

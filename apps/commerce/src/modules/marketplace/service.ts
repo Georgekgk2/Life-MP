@@ -1641,6 +1641,294 @@ class MarketplaceModuleService extends MedusaService({
     };
   }
 
+  @InjectManager()
+  async reviewArtisanApplication(
+    input: {
+      applicationId: string;
+      actorId: string;
+      status: "under_review" | "approved" | "rejected";
+      reviewerNotes: string | null;
+      reviewedAt: Date;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ application: Record<string, unknown>; fromStatus: string }> {
+    return await this.reviewArtisanApplication_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async reviewArtisanApplication_(
+    input: {
+      applicationId: string;
+      actorId: string;
+      status: "under_review" | "approved" | "rejected";
+      reviewerNotes: string | null;
+      reviewedAt: Date;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ application: Record<string, unknown>; fromStatus: string }> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Розгляд заявки потребує транзакції.");
+    const [current] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "artisan_application" WHERE "id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.applicationId],
+    );
+    if (!current) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заявку не знайдено.");
+    }
+    if (
+      current["privacy_deletion_requested_at"] ||
+      current["privacy_anonymized_at"]
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Обробку заявки зупинено через запит на видалення.",
+      );
+    }
+    const fromStatus = String(current["status"] ?? "");
+    if (fromStatus !== "pending" && fromStatus !== "under_review") {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Заявку вже розглянуто або її статус не дозволяє оновлення.",
+      );
+    }
+    const [application] = await this.updateArtisanApplications(
+      [
+        {
+          id: input.applicationId,
+          status: input.status,
+          reviewer_notes: input.reviewerNotes,
+          reviewed_by: input.actorId,
+          reviewed_at: input.reviewedAt,
+        },
+      ],
+      sharedContext,
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "staff_user",
+        action: "artisan_application_" + input.status,
+        tenant_id: null,
+        listing_id: null,
+        payload: {
+          application_id: input.applicationId,
+          from_status: fromStatus,
+          to_status: input.status,
+        },
+      },
+      sharedContext,
+    );
+    return { application, fromStatus };
+  }
+
+  @InjectManager()
+  async manageArtisanApplicationPrivacy(
+    input: {
+      applicationId: string;
+      actorId: string;
+      action: "record_request" | "anonymize";
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    application_id: string;
+    requested_at: Date;
+    anonymized_at: Date | null;
+    already_done: boolean;
+  }> {
+    return await this.manageArtisanApplicationPrivacy_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async manageArtisanApplicationPrivacy_(
+    input: {
+      applicationId: string;
+      actorId: string;
+      action: "record_request" | "anonymize";
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{
+    application_id: string;
+    requested_at: Date;
+    anonymized_at: Date | null;
+    already_done: boolean;
+  }> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager)
+      throw new Error("Зміна приватності заявки потребує транзакції.");
+    const [application] = await manager.execute<Record<string, unknown>[]>(
+      'SELECT * FROM "artisan_application" WHERE "id" = ? AND "deleted_at" IS NULL FOR UPDATE',
+      [input.applicationId],
+    );
+    if (!application) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заявку не знайдено.");
+    }
+    const existingRequest = application["privacy_deletion_requested_at"];
+    const existingAnonymized = application["privacy_anonymized_at"];
+    if (input.action === "record_request") {
+      if (existingAnonymized) {
+        throw new MedusaError(
+          MedusaError.Types.CONFLICT,
+          "Дані заявки вже знеособлено.",
+        );
+      }
+      if (existingRequest) {
+        return {
+          application_id: input.applicationId,
+          requested_at: new Date(String(existingRequest)),
+          anonymized_at: null,
+          already_done: true,
+        };
+      }
+      const requestedAt = new Date();
+      await manager.execute(
+        'UPDATE "artisan_application" SET "privacy_deletion_requested_at" = ?, "updated_at" = now() WHERE "id" = ?',
+        [requestedAt, input.applicationId],
+      );
+      await this.createAuditEvents(
+        {
+          actor_id: input.actorId,
+          actor_type: "staff_user",
+          action: "artisan_application.privacy_deletion_requested",
+          tenant_id: null,
+          listing_id: null,
+          payload: { application_id: input.applicationId },
+        },
+        sharedContext,
+      );
+      return {
+        application_id: input.applicationId,
+        requested_at: requestedAt,
+        anonymized_at: null,
+        already_done: false,
+      };
+    }
+    if (!existingRequest) {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        "Спочатку зафіксуйте запит заявника.",
+      );
+    }
+    if (existingAnonymized) {
+      return {
+        application_id: input.applicationId,
+        requested_at: new Date(String(existingRequest)),
+        anonymized_at: new Date(String(existingAnonymized)),
+        already_done: true,
+      };
+    }
+    const anonymizedAt = new Date();
+    await manager.execute(
+      `UPDATE "artisan_application"
+       SET "name" = 'Знеособлено', "workshop_name" = 'Знеособлено',
+           "category" = '', "description" = '', "email" = '', "phone" = '',
+           "portfolio_url" = NULL, "reviewer_notes" = NULL,
+           "privacy_anonymized_at" = ?, "updated_at" = now()
+       WHERE "id" = ? AND "privacy_anonymized_at" IS NULL`,
+      [anonymizedAt, input.applicationId],
+    );
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: "staff_user",
+        action: "artisan_application.privacy_anonymized",
+        tenant_id: null,
+        listing_id: null,
+        payload: { application_id: input.applicationId },
+      },
+      sharedContext,
+    );
+    return {
+      application_id: input.applicationId,
+      requested_at: new Date(String(existingRequest)),
+      anonymized_at: anonymizedAt,
+      already_done: false,
+    };
+  }
+
+  @InjectManager()
+  async anonymizeExpiredArchivedInquiries(
+    input: {
+      actorId: string;
+      actorType?: "staff_user" | "system";
+      execute: boolean;
+      now?: Date;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ eligibleCount: number; anonymizedCount: number; cutoff: Date }> {
+    return await this.anonymizeExpiredArchivedInquiries_(input, sharedContext);
+  }
+
+  @InjectTransactionManager()
+  protected async anonymizeExpiredArchivedInquiries_(
+    input: {
+      actorId: string;
+      actorType?: "staff_user" | "system";
+      execute: boolean;
+      now?: Date;
+    },
+    @MedusaContext() sharedContext?: Context<EntityManager>,
+  ): Promise<{ eligibleCount: number; anonymizedCount: number; cutoff: Date }> {
+    const manager = sharedContext?.transactionManager;
+    if (!manager) throw new Error("Retention звернень потребує транзакції.");
+    const cutoff = new Date(input.now ?? new Date());
+    const originalDay = cutoff.getUTCDate();
+    cutoff.setUTCDate(1);
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - 12);
+    const lastDayOfTargetMonth = new Date(
+      Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    cutoff.setUTCDate(Math.min(originalDay, lastDayOfTargetMonth));
+    const rows = await manager.execute<{ id: string }[]>(
+      `SELECT "id" FROM "listing_inquiry"
+       WHERE "status" = 'archived' AND "archived_at" < ?
+         AND "retention_anonymized_at" IS NULL AND "deleted_at" IS NULL
+       ORDER BY "archived_at" ASC LIMIT 500` +
+        (input.execute ? " FOR UPDATE" : ""),
+      [cutoff],
+    );
+    if (!input.execute || !rows.length) {
+      return { eligibleCount: rows.length, anonymizedCount: 0, cutoff };
+    }
+    const anonymizedAt = input.now ?? new Date();
+    for (const row of rows) {
+      await manager.execute(
+        `UPDATE "inquiry_message"
+         SET "body" = '[Повідомлення знеособлено після строку зберігання]',
+             "updated_at" = now()
+         WHERE "inquiry_id" = ?`,
+        [row.id],
+      );
+      await manager.execute(
+        `UPDATE "listing_inquiry"
+         SET "customer_id" = NULL, "buyer_name" = 'Знеособлено',
+             "buyer_contact_value" = '', "quote_variant_index" = NULL,
+             "quote_label" = NULL, "quote_price_uah" = NULL,
+             "buyer_token_hash" = ?, "buyer_token_expires_at" = ?,
+             "retention_anonymized_at" = ?, "updated_at" = now()
+         WHERE "id" = ? AND "status" = 'archived'
+           AND "retention_anonymized_at" IS NULL`,
+        [
+          "retained-anonymized-" + randomUUID(),
+          new Date(0),
+          anonymizedAt,
+          row.id,
+        ],
+      );
+    }
+    await this.createAuditEvents(
+      {
+        actor_id: input.actorId,
+        actor_type: input.actorType ?? "staff_user",
+        action: "inquiry_retention_anonymized",
+        tenant_id: null,
+        listing_id: null,
+        payload: { count: rows.length, retention_months: 12 },
+      },
+      sharedContext,
+    );
+    return { eligibleCount: rows.length, anonymizedCount: rows.length, cutoff };
+  }
+
   protected inquiryManager(
     sharedContext?: Context<EntityManager>,
   ): EntityManager {
@@ -2151,8 +2439,14 @@ class MarketplaceModuleService extends MedusaService({
       to === "completed"
         ? (existingCompletedAt ?? new Date())
         : existingCompletedAt;
+    const archivedAt = to === "archived" ? new Date() : null;
     await this.updateListingInquiries(
-      { id: String(row["id"]), status: to, completed_at: completedAt },
+      {
+        id: String(row["id"]),
+        status: to,
+        completed_at: completedAt,
+        archived_at: archivedAt,
+      },
       sharedContext,
     );
     await this.createAuditEvents(
@@ -2172,7 +2466,12 @@ class MarketplaceModuleService extends MedusaService({
       to === "completed" && (from === "new" || from === "in_progress");
     return {
       inquiry: this.vendorInquirySummaryFromMessages(
-        { ...row, status: to, completed_at: completedAt },
+        {
+          ...row,
+          status: to,
+          completed_at: completedAt,
+          archived_at: archivedAt,
+        },
         listingInfo,
         messages,
       ),

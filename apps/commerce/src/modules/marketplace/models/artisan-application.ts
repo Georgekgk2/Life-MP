@@ -14,4 +14,6 @@ export const ArtisanApplication = model.define("artisan_application", {
   reviewer_notes: model.text().nullable(),
   reviewed_by: model.text().nullable(),
   reviewed_at: model.dateTime().nullable(),
+  privacy_deletion_requested_at: model.dateTime().nullable(),
+  privacy_anonymized_at: model.dateTime().nullable(),
 });

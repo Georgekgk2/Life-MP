@@ -92,7 +92,7 @@ services:
   # Commerce Engine (Medusa v2 Headless Backend)
   # ---------------------------------------------------------------------------
   commerce:
-    image: ghcr.io/georgekgk2/life-commerce@sha256:747b53a281d67bf815f070d4cb30c714ba0385ad4da2d5050be1a3d0e4015b31
+    image: ghcr.io/georgekgk2/life-commerce@sha256:66636c71c6c1bfe82fcab92eef023359d504daa4d57d3015a089c20d5364c340
     container_name: life-mp-commerce
     environment:
       NODE_ENV: production
@@ -186,7 +186,7 @@ services:
   # Storefront (Next.js 15 PWA Frontend)
   # ---------------------------------------------------------------------------
   storefront:
-    image: ghcr.io/georgekgk2/life-storefront@sha256:353af324ff0e7fea102fefc08308e44970e25456a12423c805574f8cb71bbae2
+    image: ghcr.io/georgekgk2/life-storefront@sha256:0a52074605e3d2720a9c4d3153695c30118eb3d392d8581687cc79aa9578545c
     container_name: life-mp-storefront
     environment:
       NODE_ENV: production

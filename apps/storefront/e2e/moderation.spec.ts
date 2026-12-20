@@ -9,7 +9,13 @@ test.describe("Moderation Route Security & Containment E2E", () => {
     expect(res?.status()).toBe(404);
 
     // 2. Sensitive moderation headings and controls are completely absent
-    await expect(page.locator("h1")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Ця сторінка зараз недоступна",
+      }),
+    ).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator(".moderation-metrics")).toHaveCount(0);
   });
 
@@ -29,7 +35,13 @@ test.describe("Moderation Route Security & Containment E2E", () => {
     const res = await page.goto("/moderation");
     expect(res?.status()).toBe(404);
 
-    await expect(page.locator("h1")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Ця сторінка зараз недоступна",
+      }),
+    ).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator(".moderation-metrics")).toHaveCount(0);
   });
 });

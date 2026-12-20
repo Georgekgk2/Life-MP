@@ -9,7 +9,13 @@ test.describe("Vendor Dashboard Route Security & Containment E2E", () => {
     expect(res?.status()).toBe(404);
 
     // 2. Sensitive vendor UI, order selector, and financial metrics must not be accessible
-    await expect(page.locator("h1")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Ця сторінка зараз недоступна",
+      }),
+    ).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("#vendor-selector")).toHaveCount(0);
     await expect(
       page.getByText(/tax_identifier|iban|комісі|виплат/i),
@@ -32,7 +38,13 @@ test.describe("Vendor Dashboard Route Security & Containment E2E", () => {
     const res = await page.goto("/vendor/dashboard");
     expect(res?.status()).toBe(404);
 
-    await expect(page.locator("h1")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Ця сторінка зараз недоступна",
+      }),
+    ).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("#vendor-selector")).toHaveCount(0);
   });
 });

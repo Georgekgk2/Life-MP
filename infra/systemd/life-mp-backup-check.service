@@ -1,0 +1,29 @@
+[Unit]
+Description=Life-MP daily read-only backup integrity check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=life-mp-backup-check
+Group=life-mp-backup-check
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/life-mp/check-backups-daily.py
+Environment=PATH=/usr/bin:/bin
+Environment=LC_ALL=C
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ReadOnlyPaths=/var/backups/life-mp /etc/life-mp
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=130s
+StandardOutput=journal
+StandardError=journal

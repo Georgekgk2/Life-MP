@@ -48,6 +48,11 @@ jobs:
           python3 -I -B infra/scripts/backup-check-client.py --check-policy
           python3 -I -B infra/scripts/tests/backup-check.test.py
 
+      - name: Test scheduled backup verification and release preparation offline
+        run: |
+          python3 -I -B infra/scripts/tests/check-backups-daily.test.py
+          python3 -I -B infra/scripts/tests/prepare-demo-release.test.py
+
       - name: Check documentation
         run: pnpm docs:check
       - name: Lint

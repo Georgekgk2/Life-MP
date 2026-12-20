@@ -8,9 +8,18 @@ test.describe("Moderation Route Security & Containment E2E", () => {
     const res = await page.goto("/moderation");
     expect(res?.status()).toBe(404);
 
-    // 2. Sensitive moderation headings and controls are completely absent
-    await expect(page.locator("h1")).toHaveCount(0);
+    // The generic custom 404 is present; moderation UI stays absent.
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Ця сторінка зараз недоступна",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.locator(".moderation-dashboard")).toHaveCount(0);
     await expect(page.locator(".moderation-metrics")).toHaveCount(0);
+    await expect(page.locator("form")).toHaveCount(0);
   });
 
   test("fails closed with 404 Not Found on /moderation even when forged staff session cookies are present", async ({
@@ -29,7 +38,16 @@ test.describe("Moderation Route Security & Containment E2E", () => {
     const res = await page.goto("/moderation");
     expect(res?.status()).toBe(404);
 
-    await expect(page.locator("h1")).toHaveCount(0);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Ця сторінка зараз недоступна",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.locator(".moderation-dashboard")).toHaveCount(0);
     await expect(page.locator(".moderation-metrics")).toHaveCount(0);
+    await expect(page.locator("form")).toHaveCount(0);
   });
 });

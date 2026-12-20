@@ -685,6 +685,34 @@ test.describe("Real Artisan Cabinet E2E", () => {
     });
     await secondVariant.getByLabel("Назва варіанта").fill("250 мл");
     await secondVariant.getByLabel("Ціна, ₴").fill("500");
+    await addVariant.click();
+    const freeVariant = page.getByRole("group", {
+      name: "Варіант 3",
+      exact: true,
+    });
+    await freeVariant.getByLabel("Назва варіанта").fill("Дегустаційний зразок");
+    await freeVariant.getByLabel("Варіант 3 безкоштовний").check();
+    const preview = page.getByText("Попередній перегляд картки");
+    await expect(preview).toBeVisible();
+    await expect(
+      page.locator("details.artisan-listing-preview"),
+    ).toHaveJSProperty("open", false);
+    await preview.click();
+    const previewCard = page.getByRole("article", {
+      name: "Попередній перегляд картки позиції",
+    });
+    await expect(previewCard).toContainText("Керамічний глечик «Роса»");
+    await expect(previewCard).toContainText(
+      "Глечик ручної роботи з натуральної глини, випалений у дров’яній печі.",
+    );
+    await expect(previewCard).toContainText("500 мл — 780 ₴");
+    await expect(previewCard).toContainText("250 мл — 500 ₴");
+    await expect(previewCard).toContainText(
+      "Дегустаційний зразок — Безкоштовно",
+    );
+    await expectNoHorizontalOverflow(page);
+    expect(backend.getCreatePayloads()).toHaveLength(0);
+    await page.getByRole("button", { name: "Прибрати варіант 3" }).click();
     await page.reload();
     await page.getByRole("button", { name: "Додати позицію" }).click();
     await expect(page.getByLabel(/Назва виробу/)).toHaveValue(
@@ -771,7 +799,18 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await expect(
       page.getByText("Кількість «До» має бути не меншою за кількість «Від»"),
     ).toBeVisible();
+    await page.getByText("Попередній перегляд картки").click();
+    const servicePreview = page.getByRole("article", {
+      name: "Попередній перегляд картки позиції",
+    });
+    await expect(servicePreview).toContainText("У групі");
+    await expect(servicePreview).not.toContainText("2–1");
     await participants.getByLabel("До", { exact: true }).fill("6");
+    await expect(servicePreview).toContainText("Офлайн у майстерні · Онлайн");
+    await expect(servicePreview).toContainText("У групі (учасників: 2–6)");
+    await expect(servicePreview).toContainText("2 год");
+    await expect(servicePreview).toContainText("1 100 ₴ / за 1 людину");
+    await expectNoHorizontalOverflow(page);
     await page.getByRole("button", { name: "Зберегти як чернетку" }).click();
     await expect(
       page.getByRole("heading", { name: "Майстер-клас із ліплення чашки" }),
@@ -1066,6 +1105,18 @@ test.describe("Real Artisan Cabinet E2E", () => {
       editor.getByRole("list", { name: "Вибрані фото" }).getByRole("img"),
     ).toHaveCount(1);
     await expect(editor.getByText(/Фото: 2 з 5/)).toBeVisible();
+    await editor.getByText("Попередній перегляд картки").click();
+    const preview = editor.getByRole("article", {
+      name: "Попередній перегляд картки позиції",
+    });
+    await expect(
+      preview.getByRole("img", { name: "Фото 1: Свічник із фото" }),
+    ).toBeVisible();
+    await expect(
+      preview.getByRole("img", { name: "new-photo.png" }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    expect(uploadCount).toBe(0);
 
     // Saving the edit uploads the queued photo.
     await page.getByRole("button", { name: "Зберегти як чернетку" }).click();

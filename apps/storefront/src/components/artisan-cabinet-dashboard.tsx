@@ -32,6 +32,10 @@ import {
 } from "@/components/artisan-ai-disclosure";
 import { formatHryvnia } from "@/formatters";
 import {
+  formatGroupParticipantCount,
+  formatListingEditorPrice,
+} from "@/lib/listing-editor-preview";
+import {
   loadArtisanAiHidden,
   saveArtisanAiHidden,
 } from "@/lib/artisan-ai-visibility";
@@ -3098,6 +3102,23 @@ export function ArtisanCabinetDashboard() {
                 ) : null}
               </fieldset>
 
+              <ListingEditorPreview
+                form={listingForm}
+                existingListingId={
+                  editor.kind === "edit"
+                    ? editor.listingId
+                    : (savedDraft?.listingId ?? "")
+                }
+                existingPhotos={
+                  savedDraft
+                    ? (listings.find(
+                        (listing) => listing.id === savedDraft.listingId,
+                      )?.media ?? [])
+                    : editedListingPhotos
+                }
+                newPhotos={draftPhotos}
+              />
+
               {Object.keys(listingErrors).length > 0 ? (
                 <div className="notice notice--warning" role="alert">
                   <p>{VALIDATION_SUMMARY_MESSAGE}</p>
@@ -3169,5 +3190,141 @@ export function ArtisanCabinetDashboard() {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function ListingEditorPreview({
+  form,
+  existingListingId,
+  existingPhotos,
+  newPhotos,
+}: {
+  form: ListingFormState;
+  existingListingId?: string;
+  existingPhotos: ArtisanListingMedia[];
+  newPhotos: DraftPhoto[];
+}) {
+  const category = vendorCategoryOptions.find(
+    (option) => option.value === form.categorySlug,
+  )?.label;
+  const hasVariants = form.priceVariants.length > 0;
+  const hasGroup =
+    form.type === "service" && form.serviceParticipation.includes("group");
+  const groupCountLabel = formatGroupParticipantCount(
+    form.minParticipants,
+    form.maxParticipants,
+  );
+  const participation = form.serviceParticipation
+    .map((value) => {
+      const label = artisanServiceParticipationLabels[value];
+      return value === "group" && groupCountLabel
+        ? `${label} (${groupCountLabel})`
+        : label;
+    })
+    .join(" · ");
+
+  return (
+    <details className="artisan-listing-preview">
+      <summary>Попередній перегляд картки</summary>
+      <article
+        className="artisan-listing-preview__card"
+        aria-label="Попередній перегляд картки позиції"
+      >
+        <div className="artisan-listing-preview__body">
+          {category ? (
+            <p className="artisan-listing-preview__category">{category}</p>
+          ) : null}
+          <h3>{form.title.trim() || "Назва позиції"}</h3>
+          {form.description.trim() ? <p>{form.description.trim()}</p> : null}
+          {form.type === "service" ? (
+            <dl className="artisan-listing-preview__details">
+              {form.serviceFormats.length > 0 ? (
+                <div>
+                  <dt>Формат</dt>
+                  <dd>
+                    {form.serviceFormats
+                      .map((format) => artisanServiceFormatLabels[format])
+                      .join(" · ")}
+                  </dd>
+                </div>
+              ) : null}
+              {participation ? (
+                <div>
+                  <dt>Участь</dt>
+                  <dd>{participation}</dd>
+                </div>
+              ) : null}
+              {form.duration.trim() ? (
+                <div>
+                  <dt>Тривалість</dt>
+                  <dd>{form.duration.trim()}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+          {hasVariants ? (
+            <ul
+              className="artisan-listing-preview__variants"
+              aria-label="Варіанти та ціни"
+            >
+              {form.priceVariants.map((variant, index) => {
+                const priceText = formatListingEditorPrice(
+                  variant.priceUah,
+                  "variant",
+                  variant.free,
+                );
+                return (
+                  <li key={`${index}-${variant.label}`}>
+                    {variant.label.trim() || `Варіант ${index + 1}`} —{" "}
+                    {priceText}
+                    {hasGroup && form.priceUnit
+                      ? ` / ${artisanServicePriceUnitLabels[form.priceUnit].toLocaleLowerCase("uk-UA")}`
+                      : ""}
+                    {variant.description.trim() ? (
+                      <span>{variant.description.trim()}</span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="artisan-listing-preview__price">
+              {formatListingEditorPrice(form.priceUah, "base")}
+              {hasGroup && form.priceUnit
+                ? ` / ${artisanServicePriceUnitLabels[form.priceUnit].toLocaleLowerCase("uk-UA")}`
+                : ""}
+            </p>
+          )}
+        </div>
+        {existingListingId && existingPhotos.length > 0 ? (
+          <ul
+            className="artisan-listing-preview__photos"
+            aria-label="Фото картки"
+          >
+            {existingPhotos.map((photo, index) => (
+              <li key={photo.id}>
+                <ListingPhoto
+                  listingId={existingListingId}
+                  photo={photo}
+                  alt={`Фото ${index + 1}: ${form.title || "позиції"}`}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {newPhotos.length > 0 ? (
+          <ul
+            className="artisan-listing-preview__photos"
+            aria-label="Нові фото картки"
+          >
+            {newPhotos.map(({ file, url }) => (
+              <li key={url}>
+                <img src={url} alt={file.name} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </article>
+    </details>
   );
 }

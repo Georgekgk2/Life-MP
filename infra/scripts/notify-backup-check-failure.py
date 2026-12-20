@@ -22,6 +22,10 @@ FAILURE_MESSAGE = "Щоденна перевірка резервних копі
 TEST_SUBJECT = "Тест сповіщення Life-MP про резервні копії"
 TEST_MESSAGE = "Це тестове повідомлення каналу сповіщень Life-MP. Інцидент не стався, дій не потрібно."
 PROVIDER_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
+SYSTEMD_CREDENTIAL_DIRS = {
+    "/run/credentials/life-mp-backup-check-alert.service",
+    "/run/credentials/life-mp-mailtest.service",
+}
 
 
 class NotifyError(Exception):
@@ -33,16 +37,56 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _is_trusted_systemd_credential(path: Path) -> bool:
+    directory = str(path.parent)
+    if (directory not in SYSTEMD_CREDENTIAL_DIRS or str(path) != f"{directory}/resend.json"
+            or os.environ.get("CREDENTIALS_DIRECTORY") != directory):
+        return False
+    try:
+        directory_info = path.parent.lstat()
+        info = path.lstat()
+        readonly_flag = getattr(os, "ST_RDONLY", 1)
+        directory_readonly = bool(os.statvfs(path.parent).f_flag & readonly_flag)
+        file_readonly = bool(os.statvfs(path).f_flag & readonly_flag)
+        os.getxattr(path.parent, "system.posix_acl_access", follow_symlinks=False)
+        os.getxattr(path, "system.posix_acl_access", follow_symlinks=False)
+        can_read = os.access(path, os.R_OK, effective_ids=True)
+    except (OSError, TypeError, NotImplementedError):
+        return False
+    return (
+        stat.S_ISDIR(directory_info.st_mode)
+        and directory_info.st_uid == 0
+        and directory_info.st_gid == 0
+        and stat.S_IMODE(directory_info.st_mode) == 0o550
+        and directory_readonly
+        and stat.S_ISREG(info.st_mode)
+        and info.st_uid == 0
+        and info.st_gid == 0
+        and stat.S_IMODE(info.st_mode) == 0o440
+        and info.st_size > 0
+        and info.st_size <= MAX_CREDENTIAL_BYTES
+        and file_readonly
+        and can_read
+    )
+
+
 def _read_credentials(path: Path) -> dict[str, str]:
     try:
         info = path.lstat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
+        systemd_credential = _is_trusted_systemd_credential(path)
+        if (not stat.S_ISREG(info.st_mode)
+                or (not systemd_credential and info.st_mode & 0o077)
+                or (systemd_credential and (info.st_uid != 0 or info.st_gid != 0
+                                            or stat.S_IMODE(info.st_mode) != 0o440))
                 or info.st_size <= 0 or info.st_size > MAX_CREDENTIAL_BYTES):
             raise NotifyError("alert configuration unavailable")
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
         with os.fdopen(fd, "rb") as stream:
             opened = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened.st_mode) or opened.st_ino != info.st_ino:
+            if (not stat.S_ISREG(opened.st_mode) or opened.st_ino != info.st_ino
+                    or opened.st_dev != info.st_dev
+                    or (systemd_credential and (opened.st_uid != 0 or opened.st_gid != 0
+                                                or stat.S_IMODE(opened.st_mode) != 0o440))):
                 raise NotifyError("alert configuration unavailable")
             raw = stream.read(MAX_CREDENTIAL_BYTES + 1)
         values = json.loads(raw.decode("utf-8"))

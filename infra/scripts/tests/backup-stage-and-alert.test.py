@@ -147,6 +147,48 @@ class BackupAlertTests(unittest.TestCase):
         with self.assertRaises(ALERT.NotifyError):
             ALERT._read_credentials(credential)
 
+    def test_systemd_acl_credential_is_accepted_only_through_the_trusted_reader(self):
+        root = new_dir("life-mp-systemd-credential-test-")
+        credential = root / "resend.json"
+        credential.write_text(json.dumps(self.CREDENTIALS), encoding="ascii")
+        os.chmod(credential, 0o440)
+        original_lstat = Path.lstat
+        opened_info = credential.lstat()
+        systemd_info = SimpleNamespace(st_mode=opened_info.st_mode, st_uid=0, st_gid=0,
+                                       st_size=opened_info.st_size, st_ino=opened_info.st_ino,
+                                       st_dev=opened_info.st_dev)
+        with mock.patch.object(ALERT, "_is_trusted_systemd_credential", return_value=True), \
+                mock.patch.object(Path, "lstat", autospec=True,
+                                  side_effect=lambda path: systemd_info if path == credential else original_lstat(path)), \
+                mock.patch.object(ALERT.os, "fstat", return_value=systemd_info):
+            self.assertEqual(ALERT._read_credentials(credential), self.CREDENTIALS)
+        with mock.patch.object(ALERT, "_is_trusted_systemd_credential", return_value=False):
+            with self.assertRaises(ALERT.NotifyError):
+                ALERT._read_credentials(credential)
+
+    def test_systemd_credential_trust_requires_approved_mount_and_environment(self):
+        credential = Path("/run/credentials/life-mp-mailtest.service/resend.json")
+        directory_info = SimpleNamespace(st_mode=stat.S_IFDIR | 0o550, st_uid=0, st_gid=0)
+        file_info = SimpleNamespace(st_mode=stat.S_IFREG | 0o440, st_uid=0, st_gid=0, st_size=100)
+        readonly = SimpleNamespace(f_flag=getattr(ALERT.os, "ST_RDONLY", 1))
+        with mock.patch.dict(os.environ, {"CREDENTIALS_DIRECTORY": str(credential.parent)}), \
+                mock.patch.object(Path, "lstat", autospec=True,
+                                  side_effect=lambda path: directory_info if str(path) == str(credential.parent) else file_info), \
+                mock.patch.object(ALERT.os, "statvfs", return_value=readonly), \
+                mock.patch.object(ALERT.os, "getxattr", return_value=b"acl", create=True), \
+                mock.patch.object(ALERT.os, "access", return_value=True):
+            self.assertTrue(ALERT._is_trusted_systemd_credential(credential))
+            self.assertFalse(ALERT._is_trusted_systemd_credential(Path("/tmp/resend.json")))
+        with mock.patch.dict(os.environ, {"CREDENTIALS_DIRECTORY": "/tmp"}):
+            self.assertFalse(ALERT._is_trusted_systemd_credential(credential))
+        with mock.patch.dict(os.environ, {"CREDENTIALS_DIRECTORY": str(credential.parent)}), \
+                mock.patch.object(Path, "lstat", autospec=True,
+                                  side_effect=lambda path: directory_info if str(path) == str(credential.parent) else file_info), \
+                mock.patch.object(ALERT.os, "statvfs", return_value=SimpleNamespace(f_flag=0)), \
+                mock.patch.object(ALERT.os, "getxattr", return_value=b"acl", create=True), \
+                mock.patch.object(ALERT.os, "access", return_value=True):
+            self.assertFalse(ALERT._is_trusted_systemd_credential(credential))
+
     def test_redirect_handler_refuses_redirects(self):
         self.assertIsNone(ALERT.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.test"))
 

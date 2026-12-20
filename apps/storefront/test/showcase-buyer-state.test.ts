@@ -2,10 +2,34 @@ import { describe, expect, it } from "vitest";
 import {
   findUniqueVariantIndex,
   isInquiryQuote,
+  lowestPricedVariantIndex,
 } from "../src/showcase/buyer-state";
 import { resolveGallerySelection } from "../src/showcase/listing-gallery";
 
 describe("showcase buyer state", () => {
+  it("preselects the first lowest-priced variant without reordering source indexes", () => {
+    expect(
+      lowestPricedVariantIndex([
+        { price_uah: 900 },
+        { price_uah: 250 },
+        { price_uah: 500 },
+      ]),
+    ).toBe(1);
+  });
+
+  it("keeps the first variant when prices tie and ignores missing or invalid prices", () => {
+    expect(
+      lowestPricedVariantIndex([
+        { price_uah: 900 },
+        {},
+        { price_uah: 250 },
+        { price_uah: 250 },
+      ]),
+    ).toBe(2);
+    expect(lowestPricedVariantIndex([{}])).toBeNull();
+    expect(lowestPricedVariantIndex([{ price_uah: -1 }])).toBeNull();
+  });
+
   it("matches a preserved variant by trimmed label after reorder", () => {
     expect(
       findUniqueVariantIndex("  30 мл  ", [

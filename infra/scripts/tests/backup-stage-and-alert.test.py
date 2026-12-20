@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Synthetic tests for private staging and failure alert delivery."""
+
+import datetime as dt
+import importlib.util
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("module unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def new_dir(prefix):
+    # Keep synthetic fixtures for review; never clean user paths from this test.
+    return Path(tempfile.mkdtemp(prefix=prefix))
+
+
+STAGE = load_module("backup_stage_test", SCRIPT_DIR / "stage-backups-for-check.py")
+ALERT = load_module("backup_alert_test", SCRIPT_DIR / "notify-backup-check-failure.py")
+
+
+class BackupStageTests(unittest.TestCase):
+    def setUp(self):
+        self.root = new_dir("life-mp-stage-test-")
+        self.source = self.root / "source"
+        self.source.mkdir(mode=0o700)
+        os.chmod(self.source, 0o755)
+        release = self.source / "demo-a1b2c3d"
+        daily = self.source / "daily"
+        release.mkdir(mode=0o700)
+        daily.mkdir(mode=0o700)
+        for name in STAGE.RELEASE_FILES:
+            (release / name).write_bytes((name + " synthetic\n").encode())
+            os.chmod(release / name, 0o600)
+        self.due = "life-mp-2026-12-20.dump.gpg"
+        (daily / self.due).write_bytes(b"synthetic encrypted bytes")
+        os.chmod(daily / self.due, 0o600)
+        self.descriptor = self.root / "release.json"
+        self.descriptor.write_text(json.dumps({"release_path": "/var/backups/life-mp/demo-a1b2c3d"}), encoding="ascii")
+        os.chmod(self.descriptor, 0o644)
+        self.stage_root = self.root / "stage"
+        self.stage_root.mkdir(mode=0o700)
+
+    def run_stage(self):
+        STAGE.stage(source_root=self.source, descriptor_path=self.descriptor,
+                    staging_root=self.stage_root, uid=os.getuid(), gid=os.getgid(),
+                    now=dt.datetime(2026, 12, 20, 3, 30, tzinfo=dt.timezone.utc))
+
+    def test_stages_only_selected_release_and_due_daily_file_at_exact_modes(self):
+        self.run_stage()
+        release = self.stage_root / "inputs" / "demo-a1b2c3d"
+        daily = self.stage_root / "inputs" / "daily"
+        self.assertEqual({path.name for path in release.iterdir()}, set(STAGE.RELEASE_FILES))
+        self.assertEqual({path.name for path in daily.iterdir()}, {self.due})
+        self.assertEqual(stat.S_IMODE(release.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(daily.stat().st_mode), 0o700)
+        self.assertTrue(all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in release.iterdir()))
+        self.assertEqual(stat.S_IMODE((daily / self.due).stat().st_mode), 0o600)
+        self.assertEqual((daily / self.due).read_bytes(), b"synthetic encrypted bytes")
+        self.assertEqual(stat.S_IMODE((self.stage_root / "inputs").stat().st_mode), 0o755)
+
+    def test_rejects_invalid_descriptor_and_unsafe_source_modes(self):
+        self.descriptor.write_text(json.dumps({"release_path": "/var/backups/life-mp/../../etc"}), encoding="ascii")
+        with self.assertRaises(STAGE.StageError):
+            self.run_stage()
+        self.descriptor.write_text(json.dumps({"release_path": "/var/backups/life-mp/demo-a1b2c3d"}), encoding="ascii")
+        os.chmod(self.source / "demo-a1b2c3d" / "database.dump", 0o644)
+        with self.assertRaises(STAGE.StageError):
+            self.run_stage()
+
+    def test_rejects_symlinked_backup_input(self):
+        daily_file = self.source / "daily" / self.due
+        moved = daily_file.with_name(self.due + ".saved")
+        daily_file.rename(moved)
+        daily_file.symlink_to(self.root / "missing")
+        with self.assertRaises(STAGE.StageError):
+            self.run_stage()
+
+
+class BackupAlertTests(unittest.TestCase):
+    def test_sends_only_fixed_generic_message_and_accepts_2xx(self):
+        response = mock.Mock(status=204)
+        opener = mock.Mock()
+        opener.open.return_value = response
+        ALERT.send("https://alerts.example.test/hook/private", opener=opener)
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.data, ALERT.MESSAGE)
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], 8)
+        response.close.assert_called_once_with()
+
+    def test_rejects_non_https_or_userinfo_endpoint(self):
+        for url in ("http://alerts.example.test/hook", "https://user:pass@alerts.example.test/hook"):
+            opener = mock.Mock()
+            with self.subTest(url=url), self.assertRaises(ALERT.NotifyError):
+                ALERT.send(url, opener=opener)
+            opener.open.assert_not_called()
+
+    def test_non_2xx_delivery_fails_without_echoing_response(self):
+        opener = mock.Mock()
+        opener.open.return_value = SimpleNamespace(status=503, close=mock.Mock())
+        with self.assertRaises(ALERT.NotifyError):
+            ALERT.send("https://alerts.example.test/hook/private", opener=opener)
+
+    def test_credential_file_requires_private_regular_file(self):
+        root = new_dir("life-mp-alert-test-")
+        credential = root / "alert-url"
+        credential.write_text("https://alerts.example.test/hook/private\n", encoding="ascii")
+        os.chmod(credential, 0o600)
+        self.assertEqual(ALERT._read_alert_url(credential), "https://alerts.example.test/hook/private")
+        os.chmod(credential, 0o644)
+        with self.assertRaises(ALERT.NotifyError):
+            ALERT._read_alert_url(credential)
+
+    def test_redirect_handler_refuses_cross_endpoint_redirects(self):
+        self.assertIsNone(ALERT.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.test"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

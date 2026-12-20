@@ -50,7 +50,9 @@ jobs:
 
       - name: Test scheduled backup verification and release preparation offline
         run: |
+          umask 077
           python3 -I -B infra/scripts/tests/check-backups-daily.test.py
+          python3 -I -B infra/scripts/tests/backup-stage-and-alert.test.py
           python3 -I -B infra/scripts/tests/prepare-demo-release.test.py
 
       - name: Check documentation

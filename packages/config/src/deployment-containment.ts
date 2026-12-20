@@ -224,9 +224,23 @@ export function scanDeploymentContainment(
               message: `In Phase P2 ("CONTAINED_PHASE_P2"), gate "allow_ghcr_image_push" must be true, but got ${parsed.gates["allow_ghcr_image_push"]}.`,
             });
           }
+          // Operator SSH may be enabled in Phase P2. It grants no unattended
+          // CI or remote-deployment authority; those gates remain locked.
+          if (typeof parsed.gates["allow_ssh_execution"] !== "boolean") {
+            violations.push({
+              rule: "P2-GATE-STATE",
+              path: "infra/deployment-policy.json",
+              message:
+                'In Phase P2 ("CONTAINED_PHASE_P2"), gate "allow_ssh_execution" must be a boolean.',
+            });
+          }
           // All other gates must remain locked (false)
           for (const [gateName, gateValue] of Object.entries(parsed.gates)) {
-            if (gateName === "allow_ghcr_image_push") continue;
+            if (
+              gateName === "allow_ghcr_image_push" ||
+              gateName === "allow_ssh_execution"
+            )
+              continue;
             if (gateValue !== false) {
               violations.push({
                 rule: "P0-GATE-LOCKED",

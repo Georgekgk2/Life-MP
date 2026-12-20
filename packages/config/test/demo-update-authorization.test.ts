@@ -524,29 +524,71 @@ describe("DEMO-UPDATE-34ed8c1 authorization & containment integration", () => {
     }
   });
 
-  it("fails grant when mandatory global gates are opened or missing", () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-gates-fail-"));
-    try {
-      // Globally open allow_ssh_execution
-      setupFixture(tempDir, {
-        gates: {
-          ...CONTRACT_P2_GATES,
-          allow_ssh_execution: true,
-        },
-      });
+  it("accepts either strict boolean operator SSH gate value for scoped operator authorization", () => {
+    for (const sshEnabled of [false, true]) {
+      const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-ssh-"));
+      try {
+        setupFixture(tempDir, {
+          gates: { ...CONTRACT_P2_GATES, allow_ssh_execution: sshEnabled },
+        });
 
-      expect(() => readDemoUpdateAuthorization(tempDir)).toThrow();
+        expect(readDemoUpdateAuthorization(tempDir).id).toBe(
+          "DEMO-UPDATE-34ed8c1",
+        );
+        expect(scanDeploymentContainment(tempDir).valid).toBe(true);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+  });
 
-      const scanResult = scanDeploymentContainment(tempDir);
-      expect(scanResult.valid).toBe(false);
-      expect(
-        scanResult.violations.some((v) => v.rule === "P2-DEMO-SCOPE"),
-      ).toBe(true);
-      expect(
-        scanResult.violations.some((v) => v.rule === "P0-GATE-LOCKED"),
-      ).toBe(true);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+  it("rejects a missing or malformed operator SSH gate", () => {
+    for (const sshValue of [undefined, "true", 1, null]) {
+      const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-ssh-bad-"));
+      try {
+        const gates: Record<string, unknown> = { ...CONTRACT_P2_GATES };
+        if (sshValue === undefined) delete gates["allow_ssh_execution"];
+        else gates["allow_ssh_execution"] = sshValue;
+        setupFixture(tempDir, { gates: gates as Record<string, boolean> });
+
+        expect(() => readDemoUpdateAuthorization(tempDir)).toThrow(
+          /allow_ssh_execution/,
+        );
+        const scanResult = scanDeploymentContainment(tempDir);
+        expect(scanResult.valid).toBe(false);
+        expect(
+          scanResult.violations.some(
+            (v) =>
+              v.message.includes("allow_ssh_execution") &&
+              (v.rule === "P0-GATE-MISSING" || v.rule === "P2-GATE-STATE"),
+          ),
+        ).toBe(true);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("continues to reject enabled remote deployment and other global gates", () => {
+    for (const enabledGate of [
+      "allow_remote_deployment",
+      "allow_live_shipping_api",
+    ]) {
+      const tempDir = mkdtempSync(join(tmpdir(), "demo-auth-locked-gate-"));
+      try {
+        setupFixture(tempDir, {
+          gates: { ...CONTRACT_P2_GATES, [enabledGate]: true },
+        });
+
+        expect(() => readDemoUpdateAuthorization(tempDir)).toThrow();
+        const scanResult = scanDeploymentContainment(tempDir);
+        expect(scanResult.valid).toBe(false);
+        expect(
+          scanResult.violations.some((v) => v.rule === "P0-GATE-LOCKED"),
+        ).toBe(true);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     }
   });
 

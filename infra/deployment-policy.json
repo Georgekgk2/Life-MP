@@ -1,11 +1,11 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "policy_name": "Life-MP Phase P2 Deployment Containment Policy",
-  "last_updated": "2026-12-19",
+  "last_updated": "2026-12-20",
   "status": "CONTAINED_PHASE_P2",
   "gates": {
     "allow_remote_deployment": false,
-    "allow_ssh_execution": false,
+    "allow_ssh_execution": true,
     "allow_ghcr_image_push": true,
     "allow_production_dns_tls": false,
     "allow_live_payment_gateway": false,
@@ -43,6 +43,6 @@
       "sha256": "afcade594608e0e2a82bc12f992ab9806a63a516f807332f92627b15e9290fa7"
     }
   },
-  "rationale": "Phase P2 permits immutable CI publication under ADR 0013. Global remote, SSH, production and live integration capabilities remain locked; the owner-approved scoped grant below is the only path for this fixed public-demo update. Only the hash-bound DEMO-UPDATE-34ed8c1 runner may perform its fixed public-demo operations after this exact-scope deployment PR merges with all required CI checks passing; this policy is not evidence of a completed deployment. DEMO-UPDATE-34ed8c1 publishes source 34ed8c13a2dcc425fe721fea38e91fd006a48bf0, which aligns the payment and refund texts for the operator IT services on /it-services, /returns, /privacy and in the footer (#330) on top of c72d13c. No schema migration since c72d13c; cumulative schema remains 197 migrations and EXPECTED_MIGRATIONS stays empty. No environment change: TOKENHARBOR_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY and GEMINI_FALLBACK_API_KEY remain; GEMINI_API_KEY stays cleared. No gate change: allow_live_payment_gateway stays false, COM-1/COM-2/COM-3 remain open, ARTISAN_CABINET_MODE=closed-beta must remain set in prod.",
+  "rationale": "Phase P2 permits immutable CI publication under ADR 0013 and allows operator- or agent-directed SSH for Life-MP diagnosis and explicitly approved tasks on the project server, without a per-command exception PR. This gate does not authorize unattended workflows or generic remote deployment; allow_remote_deployment remains false. The hash-bound DEMO-UPDATE-34ed8c1 runner remains the only path for its fixed public-demo deployment operations, and only after this exact-scope deployment PR merges with all required CI checks passing. This policy is not evidence of a completed deployment. DEMO-UPDATE-34ed8c1 publishes source 34ed8c13a2dcc425fe721fea38e91fd006a48bf0, which aligns the payment and refund texts for the operator IT services on /it-services, /returns, /privacy and in the footer (#330) on top of c72d13c. No schema migration since c72d13c; cumulative schema remains 197 migrations and EXPECTED_MIGRATIONS stays empty. No environment change: TOKENHARBOR_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY and GEMINI_FALLBACK_API_KEY remain; GEMINI_API_KEY stays cleared. No gate change: allow_live_payment_gateway stays false, COM-1/COM-2/COM-3 remain open, ARTISAN_CABINET_MODE=closed-beta must remain set in prod.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

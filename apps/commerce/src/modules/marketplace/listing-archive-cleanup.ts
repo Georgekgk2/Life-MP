@@ -18,8 +18,12 @@ type ProductSoftDeleteService = {
 };
 
 export type ArchivedListingCleanupResult = {
+  /** Number of delete calls that resolved; this is not proof of physical absence. */
   removedObjects: number;
   failedObjects: number;
+  verifiedAbsentObjects: number;
+  remainingObjects: number;
+  unverifiedObjects: number;
   archivedProducts: number;
   failedProducts: number;
 };
@@ -52,6 +56,18 @@ function warn(scope: Scope, message: string): void {
 
 function errorName(error: unknown): string {
   return error instanceof Error ? error.name : "UnknownError";
+}
+
+function isStorageObjectNotFound(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    name?: unknown;
+    $metadata?: { httpStatusCode?: unknown };
+  };
+  return (
+    candidate.name === "NoSuchKey" &&
+    candidate.$metadata?.httpStatusCode === 404
+  );
 }
 
 /** Product ids linked to the listing. Read before the listing is archived. */
@@ -100,6 +116,9 @@ export async function cleanupArchivedListing(
   const result: ArchivedListingCleanupResult = {
     removedObjects: 0,
     failedObjects: 0,
+    verifiedAbsentObjects: 0,
+    remainingObjects: 0,
+    unverifiedObjects: 0,
     archivedProducts: 0,
     failedProducts: 0,
   };
@@ -110,8 +129,24 @@ export async function cleanupArchivedListing(
       try {
         await files.deleteFiles(key);
         result.removedObjects += 1;
+        try {
+          await files.getAsBuffer(key);
+          result.remainingObjects += 1;
+          warn(
+            scope,
+            `storage object still readable after delete for listing ${input.listingId}`,
+          );
+        } catch (error) {
+          if (isStorageObjectNotFound(error)) {
+            result.verifiedAbsentObjects += 1;
+          } else {
+            // Auth, network, and provider failures do not prove absence.
+            result.unverifiedObjects += 1;
+          }
+        }
       } catch (error) {
         result.failedObjects += 1;
+        result.unverifiedObjects += 1;
         warn(
           scope,
           `storage delete failed for listing ${input.listingId} (${errorName(error)})`,
@@ -165,6 +200,9 @@ export async function recordArchiveCleanupOutcome(
       payload: {
         removed_objects: input.result.removedObjects,
         failed_objects: input.result.failedObjects,
+        verified_absent_objects: input.result.verifiedAbsentObjects,
+        remaining_objects: input.result.remainingObjects,
+        unverified_objects: input.result.unverifiedObjects,
         archived_products: input.result.archivedProducts,
         failed_products: input.result.failedProducts,
         failed_product_lookup: input.productLookupFailed,

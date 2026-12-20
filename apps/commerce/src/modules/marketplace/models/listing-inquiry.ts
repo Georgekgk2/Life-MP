@@ -23,6 +23,8 @@ export const ListingInquiry = model.define("listing_inquiry", {
   status: model
     .enum(["new", "in_progress", "completed", "archived"])
     .default("new"),
+  archived_at: model.dateTime().nullable(),
+  retention_anonymized_at: model.dateTime().nullable(),
   completed_at: model.dateTime().nullable(),
   last_message_at: model.dateTime(),
   vendor_last_read_at: model.dateTime().nullable(),

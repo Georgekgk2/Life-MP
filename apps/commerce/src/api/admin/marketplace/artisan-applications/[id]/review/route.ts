@@ -13,6 +13,16 @@ export const ArtisanApplicationReviewInput = z
   })
   .strict();
 
+type MarketplaceService = {
+  reviewArtisanApplication: (input: {
+    applicationId: string;
+    actorId: string;
+    status: "under_review" | "approved" | "rejected";
+    reviewerNotes: string | null;
+    reviewedAt: Date;
+  }) => Promise<{ application: Record<string, unknown>; fromStatus: string }>;
+};
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const reqWithAuth = req as unknown as AuthenticatedReq;
   await assertStaffRole(
@@ -20,7 +30,6 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     "compliance_reviewer",
     req.scope,
   );
-
   const parseResult = ArtisanApplicationReviewInput.safeParse(req.body);
   if (!parseResult.success) {
     throw new MedusaError(
@@ -29,75 +38,26 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     );
   }
 
-  const { id } = req.params;
+  const applicationId = String(req.params["id"]);
   const reviewerId =
     reqWithAuth.auth_context?.actor_id || "compliance_reviewer";
-
-  const marketplaceService = req.scope.resolve(MARKETPLACE_MODULE) as {
-    listArtisanApplications: (
-      query: Record<string, unknown>,
-    ) => Promise<Record<string, unknown>[]>;
-    updateArtisanApplications: (
-      input: {
-        id: string;
-        status: string;
-        reviewer_notes?: string | null;
-        reviewed_by?: string;
-        reviewed_at?: Date;
-      }[],
-    ) => Promise<Record<string, unknown>[]>;
-    createAuditEvents: (data: Record<string, unknown>) => Promise<unknown>;
-  };
-
-  const [application] = await marketplaceService.listArtisanApplications({
-    id: id as string,
+  const marketplaceService = req.scope.resolve(
+    MARKETPLACE_MODULE,
+  ) as MarketplaceService;
+  const result = await marketplaceService.reviewArtisanApplication({
+    applicationId,
+    actorId: reviewerId,
+    status: parseResult.data.status,
+    reviewerNotes: parseResult.data.reviewer_notes || null,
+    reviewedAt: new Date(),
   });
-  if (!application) {
-    throw new MedusaError(
-      MedusaError.Types.NOT_FOUND,
-      `Artisan application ${id} not found.`,
-    );
-  }
-
-  const currentStatus = String(application["status"] ?? "");
-  if (currentStatus !== "pending" && currentStatus !== "under_review") {
-    throw new MedusaError(
-      MedusaError.Types.CONFLICT,
-      "Заявку вже розглянуто або її статус не дозволяє оновлення.",
-    );
-  }
-
-  const [updated] = await marketplaceService.updateArtisanApplications([
-    {
-      id: id as string,
-      status: parseResult.data.status,
-      reviewer_notes: parseResult.data.reviewer_notes || null,
-      reviewed_by: reviewerId,
-      reviewed_at: new Date(),
-    },
-  ]);
-
-  await marketplaceService.createAuditEvents({
-    actor_id: reviewerId,
-    actor_type: "staff_user",
-    action: `artisan_application_${parseResult.data.status}`,
-    tenant_id: null,
-    listing_id: null,
-    payload: {
-      application_id: id,
-      from_status: currentStatus,
-      to_status: parseResult.data.status,
-    },
-  });
-
   const notification = notifyApplicationDecision(req.scope, {
-    id: String(id),
-    email: application["email"],
+    id: applicationId,
+    email: result.application["email"],
     status: parseResult.data.status,
   });
-
   res.status(200).json({
-    artisan_application: updated,
+    artisan_application: result.application,
     notification,
   });
 }

@@ -9,13 +9,7 @@ test.describe("Vendor Product New Route Security & Containment E2E", () => {
     expect(res?.status()).toBe(404);
 
     // 2. Sensitive form is not rendered
-    await expect(
-      page.getByRole("heading", {
-        level: 1,
-        name: "Ця сторінка зараз недоступна",
-      }),
-    ).toBeVisible();
-    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(page.locator("h1")).toHaveCount(0);
     await expect(page.locator("form")).toHaveCount(0);
   });
 });

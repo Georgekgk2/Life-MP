@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
-test.use({ baseURL: "http://127.0.0.1:3101" });
+test.use({
+  baseURL: process.env.LIFE_E2E_INQUIRY_BASE_URL ?? "http://127.0.0.1:3101",
+});
 
 // Low-entropy mock token to prevent gitleaks alerts
 const MOCK_TOKEN = "a".repeat(43);
@@ -226,6 +228,63 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("buyer can retry a transient token exchange failure after the URL is scrubbed", async ({
+    page,
+  }) => {
+    let attempts = 0;
+    await page.route("**/inquiry/api/exchange", async (route) => {
+      attempts += 1;
+      const json = (await route.request().postDataJSON()) as {
+        token?: string;
+      };
+      expect(json.token).toBe(MOCK_TOKEN);
+      if (attempts === 1) {
+        await route.fulfill({ status: 503, body: "{}" });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          thread: {
+            id: "inq_test_retry",
+            listing_id: "lst_cup",
+            listing_title: "Глиняне горнятко «Світанок»",
+            listing_type: "product",
+            vendor_name: "Майстерня «Глина та Світло»",
+            buyer_name: "Оксана",
+            quote_label: "Стандартне 250мл",
+            quote_price_uah: 350,
+            status: "new",
+            completed_at: null,
+            last_message_at: "2026-12-14T10:00:00Z",
+            messages: [
+              {
+                id: "msg_retry",
+                inquiry_id: "inq_test_retry",
+                sender: "buyer",
+                body: "Доброго дня!",
+                created_at: "2026-12-14T10:00:00Z",
+              },
+            ],
+          },
+        }),
+      });
+    });
+
+    await page.goto(`/inquiry#t=${MOCK_TOKEN}`);
+    await expect(page).toHaveURL(/\/inquiry$/);
+    await expect(page.locator(".notice--critical")).toContainText(
+      "Діалог тимчасово недоступний",
+    );
+    await page.getByRole("button", { name: "Спробувати ще раз" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Діалог із майстром" }),
+    ).toBeVisible();
+    await expect(page.getByText("Доброго дня!", { exact: true })).toBeVisible();
+    expect(attempts).toBe(2);
+  });
+
   test("3. Artisan opens cabinet → «Звернення» tab → opens thread, replies, clicks «Послугу надано» → status updates to completed", async ({
     page,
   }) => {
@@ -411,5 +470,108 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     expect(statusUpdateCalled).toBe(true);
 
     await expectNoHorizontalOverflow(page);
+  });
+
+  test("artisan can retry a transient thread failure and recover an expired session", async ({
+    page,
+  }) => {
+    let threadAttempts = 0;
+    await page.route("**/artisan/api/profile", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockProfile),
+      }),
+    );
+    await page.route("**/artisan/api/listings", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ listings: [mockListing] }),
+      }),
+    );
+    await page.route("**/artisan/api/inquiries", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          inquiries: [
+            {
+              id: "inq_test_101",
+              listing_id: "lst_cup",
+              listing_title: "Глиняне горнятко «Світанок»",
+              buyer_name: "Оксана",
+              buyer_contact_channel: "email",
+              buyer_contact_value: "oksana@example.com",
+              quote_label: "Стандартне 250мл",
+              quote_price_uah: 350,
+              status: "new",
+              completed_at: null,
+              last_message_at: "2026-12-14T10:05:00Z",
+              latest_message_preview: "Підкажіть, будь ласка.",
+              unread_count: 1,
+              created_at: "2026-12-14T10:00:00Z",
+            },
+          ],
+          chat_enabled: true,
+        }),
+      }),
+    );
+    await page.route("**/artisan/api/inquiries/inq_test_101", (route) => {
+      threadAttempts += 1;
+      if (threadAttempts === 1) {
+        return route.fulfill({ status: 503, body: "{}" });
+      }
+      if (threadAttempts === 3) {
+        return route.fulfill({ status: 401, body: "{}" });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "inq_test_101",
+          listing_id: "lst_cup",
+          listing_title: "Глиняне горнятко «Світанок»",
+          buyer_name: "Оксана",
+          buyer_contact_channel: "email",
+          buyer_contact_value: "oksana@example.com",
+          quote_label: "Стандартне 250мл",
+          quote_price_uah: 350,
+          status: "new",
+          completed_at: null,
+          last_message_at: "2026-12-14T10:05:00Z",
+          created_at: "2026-12-14T10:00:00Z",
+          messages: [
+            {
+              id: "msg_1",
+              inquiry_id: "inq_test_101",
+              sender: "buyer",
+              body: "Підкажіть, будь ласка.",
+              created_at: "2026-12-14T10:05:00Z",
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.goto("/artisan/cabinet");
+    await page.getByRole("tab", { name: /Звернення/ }).click();
+    await page.getByText("Оксана").click();
+
+    const error = page.locator(".notice--critical").last();
+    await expect(error).toContainText("Діалог тимчасово недоступний");
+    await page.getByRole("button", { name: "Спробувати ще раз" }).click();
+    await expect(page.getByText("Підкажіть, будь ласка.")).toBeVisible();
+    await page.getByRole("button", { name: "← До списку звернень" }).click();
+    await page.getByText("Оксана").click();
+    const expiredSession = page.locator(".notice--critical").last();
+    await expect(expiredSession).toContainText("Сесія завершилася");
+    await expect(
+      expiredSession.getByRole("link", { name: "Увійти знову" }),
+    ).toBeVisible();
+    await expect(
+      expiredSession.getByRole("button", { name: "Спробувати ще раз" }),
+    ).toHaveCount(0);
+    expect(threadAttempts).toBe(3);
   });
 });

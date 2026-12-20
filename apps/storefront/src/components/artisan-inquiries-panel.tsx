@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 import {
   fetchVendorInquiries,
@@ -73,7 +74,12 @@ export function ArtisanInquiriesPanel({
   const [replyBody, setReplyBody] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [threadError, setThreadError] = useState<string | null>(null);
+  const [threadLoadError, setThreadLoadError] = useState<string | null>(null);
+  const [threadLoadErrorStatus, setThreadLoadErrorStatus] = useState<
+    number | null
+  >(null);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
+  const threadRequestRef = useRef<symbol | null>(null);
 
   // Load inquiries list on mount
   const loadInquiries = useCallback(async () => {
@@ -109,41 +115,52 @@ export function ArtisanInquiriesPanel({
 
   // Open thread detail view
   async function handleOpenThread(inquiryId: string) {
+    const request = Symbol();
+    threadRequestRef.current = request;
     setSelectedInquiryId(inquiryId);
+    setActiveThread(null);
     setIsLoadingThread(true);
     setThreadError(null);
+    setThreadLoadError(null);
+    setThreadLoadErrorStatus(null);
     setConfirmingArchive(false);
     setReplyBody("");
 
-    // Clear unread count locally
-    setInquiries((prev) => {
-      const next = prev.map((item) =>
-        item.id === inquiryId ? { ...item, unread_count: 0 } : item,
-      );
-      const totalUnread = next.reduce((sum, i) => sum + i.unread_count, 0);
-      onUnreadCountChange?.(totalUnread);
-      return next;
-    });
-
     try {
       const thread = await fetchVendorInquiryThread(inquiryId);
+      if (threadRequestRef.current !== request) return;
       setActiveThread(thread);
+      setInquiries((prev) => {
+        const next = prev.map((item) =>
+          item.id === inquiryId ? { ...item, unread_count: 0 } : item,
+        );
+        const totalUnread = next.reduce((sum, i) => sum + i.unread_count, 0);
+        onUnreadCountChange?.(totalUnread);
+        return next;
+      });
     } catch (err: unknown) {
+      if (threadRequestRef.current !== request) return;
       if (err instanceof InquiryApiError) {
-        setThreadError(err.message);
+        setThreadLoadError(err.message);
+        setThreadLoadErrorStatus(err.status);
       } else {
-        setThreadError("Не вдалося завантажити діалог.");
+        setThreadLoadError("Не вдалося завантажити діалог.");
+        setThreadLoadErrorStatus(null);
       }
     } finally {
-      setIsLoadingThread(false);
+      if (threadRequestRef.current === request) setIsLoadingThread(false);
     }
   }
 
   // Back to inquiries list
   function handleBackToList() {
+    threadRequestRef.current = null;
     setSelectedInquiryId(null);
     setActiveThread(null);
     setThreadError(null);
+    setThreadLoadError(null);
+    setThreadLoadErrorStatus(null);
+    setIsLoadingThread(false);
     setConfirmingArchive(false);
   }
 
@@ -300,13 +317,40 @@ export function ArtisanInquiriesPanel({
             </button>
           </div>
 
-          {isLoadingThread || !activeThread ? (
+          {isLoadingThread ? (
             <div className="artisan-inquiries__loading">
               <span
                 className="artisan-photos-generate__spinner"
                 aria-hidden="true"
               />
               <p>Завантаження діалогу...</p>
+            </div>
+          ) : threadLoadError || !activeThread ? (
+            <div className="notice notice--critical my-3" role="alert">
+              <p>
+                {threadLoadError ??
+                  "Не вдалося завантажити діалог. Спробуйте ще раз."}
+              </p>
+              {threadLoadErrorStatus === 401 ? (
+                <Link
+                  href="/artisan/login"
+                  className="button button--secondary button--sm"
+                >
+                  Увійти знову
+                </Link>
+              ) : null}
+              {threadLoadErrorStatus === null ||
+              threadLoadErrorStatus === 0 ||
+              threadLoadErrorStatus === 429 ||
+              threadLoadErrorStatus >= 500 ? (
+                <button
+                  type="button"
+                  className="button button--secondary button--sm"
+                  onClick={() => void handleOpenThread(selectedInquiryId)}
+                >
+                  Спробувати ще раз
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="artisan-inquiries__thread-content">

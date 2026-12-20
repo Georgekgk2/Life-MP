@@ -14,8 +14,10 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -131,6 +133,83 @@ class BackupCheckTests(unittest.TestCase):
         self.assertEqual(argv.count("life-mp-backup-check-v1"), 1)
         self.assertIn("-F", argv)
         self.assertIn("/dev/null", argv)
+
+    def test_darwin_operator_paths_use_private_physical_locations_but_logical_policy(self):
+        client = self._client_for_platform("darwin")
+        self.assertEqual(client.APPROVAL_PATH, Path("/private/etc/life-mp/backup-check-approval.json"))
+        self.assertEqual(client.KNOWN_HOSTS_PATH, Path("/private/etc/life-mp/backup-check-known_hosts"))
+        self.assertEqual(client.IDENTITY_PATH, Path("/private/etc/life-mp/backup-check_id_ed25519"))
+        self.assertEqual(client.RECEIPT_DIRECTORY, Path("/private/var/lib/life-mp/backup-check"))
+        with mock.patch.object(client.sys, "platform", "darwin"):
+            self.assertEqual(client._operator_path(Path("/etc/life-mp/backup-check-approval.json")), client.APPROVAL_PATH)
+            self.assertEqual(client._operator_path(Path("/var/lib/life-mp/backup-check")), client.RECEIPT_DIRECTORY)
+        self.assertEqual(
+            client._expected_policy()["operator_files"],
+            {
+                "approval": "/etc/life-mp/backup-check-approval.json",
+                "known_hosts": "/etc/life-mp/backup-check-known_hosts",
+                "identity": "/etc/life-mp/backup-check_id_ed25519",
+                "receipt_directory": "/var/lib/life-mp/backup-check",
+            },
+        )
+
+    def test_linux_operator_paths_remain_unprefixed(self):
+        client = self._client_for_platform("linux")
+        self.assertEqual(client.APPROVAL_PATH, Path("/etc/life-mp/backup-check-approval.json"))
+        self.assertEqual(client.KNOWN_HOSTS_PATH, Path("/etc/life-mp/backup-check-known_hosts"))
+        self.assertEqual(client.IDENTITY_PATH, Path("/etc/life-mp/backup-check_id_ed25519"))
+        self.assertEqual(client.RECEIPT_DIRECTORY, Path("/var/lib/life-mp/backup-check"))
+        with mock.patch.object(client.sys, "platform", "linux"):
+            self.assertEqual(client._operator_path(Path("/etc/example")), Path("/etc/example"))
+
+    def test_darwin_ssh_arguments_use_physical_identity_and_known_hosts_paths(self):
+        client = self._client_for_platform("darwin")
+        with mock.patch.object(client.subprocess, "Popen", side_effect=OSError("synthetic")) as popen:
+            with self.assertRaises(client.ClientError):
+                client._run_ssh(self.policy, {"activated_at_unix": 1797775200}, 30)
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[argv.index("-i") + 1], "/private/etc/life-mp/backup-check_id_ed25519")
+        self.assertIn("UserKnownHostsFile=/private/etc/life-mp/backup-check-known_hosts", argv)
+
+    def test_darwin_parent_validation_checks_private_directory(self):
+        client = self._client_for_platform("darwin")
+        seen = []
+
+        def safe_lstat(path):
+            seen.append(str(path))
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+
+        with mock.patch.object(Path, "lstat", safe_lstat):
+            client._validate_parent_chain(client.APPROVAL_PATH)
+        self.assertEqual(seen[0], "/private")
+
+    def test_darwin_parent_validation_rejects_unsafe_private_directory(self):
+        client = self._client_for_platform("darwin")
+
+        def unsafe_lstat(path):
+            if str(path) == "/private":
+                return SimpleNamespace(st_mode=stat.S_IFDIR | 0o777, st_uid=0)
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+
+        with mock.patch.object(Path, "lstat", unsafe_lstat):
+            with self.assertRaises(client.ClientError):
+                client._validate_parent_chain(client.APPROVAL_PATH)
+
+    def test_darwin_parent_validation_rejects_symlinked_parent(self):
+        client = self._client_for_platform("darwin")
+
+        def symlink_lstat(path):
+            mode = stat.S_IFLNK | 0o777 if str(path) == "/private/etc" else stat.S_IFDIR | 0o755
+            return SimpleNamespace(st_mode=mode, st_uid=0)
+
+        with mock.patch.object(Path, "lstat", symlink_lstat):
+            with self.assertRaises(client.ClientError):
+                client._validate_parent_chain(client.APPROVAL_PATH)
+
+    @staticmethod
+    def _client_for_platform(platform):
+        with mock.patch.object(sys, "platform", platform):
+            return load_module("backup_check_client_" + platform + "_test", CLIENT_PATH)
 
     def test_approval_accepts_valid_current_grant(self):
         now = 1797775201

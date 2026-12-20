@@ -18,15 +18,29 @@ import sys
 import time
 
 
+def _operator_path(path: Path) -> Path:
+    """Map logical operator paths to physical macOS locations without resolving aliases."""
+    if sys.platform != "darwin":
+        return path
+    parts = path.parts
+    if len(parts) >= 2 and parts[0] == "/" and parts[1] in {"etc", "var"}:
+        return Path("/private", *parts[1:])
+    return path
+
+
 GRANT_ID = "LIFE-MP-BACKUP-RO-20261220-01"
 HOST = "34.139.21.224"
 SSH_USER = "life-mp-backup-check"
 REMOTE_COMMAND = "life-mp-backup-check-v1"
 POLICY_PATH = Path(__file__).resolve().parents[1] / "backup-check-policy.json"
-APPROVAL_PATH = Path("/etc/life-mp/backup-check-approval.json")
-KNOWN_HOSTS_PATH = Path("/etc/life-mp/backup-check-known_hosts")
-IDENTITY_PATH = Path("/etc/life-mp/backup-check_id_ed25519")
-RECEIPT_DIRECTORY = Path("/var/lib/life-mp/backup-check")
+LOGICAL_APPROVAL_PATH = Path("/etc/life-mp/backup-check-approval.json")
+LOGICAL_KNOWN_HOSTS_PATH = Path("/etc/life-mp/backup-check-known_hosts")
+LOGICAL_IDENTITY_PATH = Path("/etc/life-mp/backup-check_id_ed25519")
+LOGICAL_RECEIPT_DIRECTORY = Path("/var/lib/life-mp/backup-check")
+APPROVAL_PATH = _operator_path(LOGICAL_APPROVAL_PATH)
+KNOWN_HOSTS_PATH = _operator_path(LOGICAL_KNOWN_HOSTS_PATH)
+IDENTITY_PATH = _operator_path(LOGICAL_IDENTITY_PATH)
+RECEIPT_DIRECTORY = _operator_path(LOGICAL_RECEIPT_DIRECTORY)
 RECEIPT_NAME = "attempt." + GRANT_ID
 REMOTE_SCRIPT_PATH = Path(__file__).resolve().with_name("backup-check-remote.py")
 VERIFIER_PATH = Path(__file__).resolve().with_name("verify-backups.py")
@@ -82,10 +96,10 @@ def _expected_policy() -> dict:
         "deployment_policy_sha256": PINNED_DEPLOYMENT_POLICY_SHA256,
         "attempt": {"count": 1, "expires_after_seconds": MAX_ATTEMPT_AGE, "deadline_seconds": MAX_DEADLINE},
         "operator_files": {
-            "approval": str(APPROVAL_PATH),
-            "known_hosts": str(KNOWN_HOSTS_PATH),
-            "identity": str(IDENTITY_PATH),
-            "receipt_directory": str(RECEIPT_DIRECTORY),
+            "approval": str(LOGICAL_APPROVAL_PATH),
+            "known_hosts": str(LOGICAL_KNOWN_HOSTS_PATH),
+            "identity": str(LOGICAL_IDENTITY_PATH),
+            "receipt_directory": str(LOGICAL_RECEIPT_DIRECTORY),
         },
         "client_sha256": _client_sha256(),
     }

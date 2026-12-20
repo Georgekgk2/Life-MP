@@ -14,6 +14,7 @@ import { formatHryvnia } from "@/formatters";
 import {
   findUniqueVariantIndex,
   isInquiryQuote,
+  lowestPricedVariantIndex,
   type InquiryQuote as Quote,
 } from "./buyer-state";
 type Variant = Readonly<{
@@ -123,13 +124,16 @@ export function InquiryForm({
   const [message, setMessage] = useState("");
   const [website, setWebsite] = useState("");
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
-  const [selectedVariant, setSelectedVariant] = useState(
-    variants.length ? "0" : "none",
-  );
+  const [selectedVariant, setSelectedVariant] = useState(() => {
+    const index = lowestPricedVariantIndex(variants);
+    return index === null ? (variants.length ? "" : "none") : String(index);
+  });
   const [currentQuote, setCurrentQuote] = useState<Quote | null>(null);
   const [quoteOverride, setQuoteOverride] = useState<Quote | null>(null);
   const [mustRefresh, setMustRefresh] = useState(false);
-  const [mustChooseVariant, setMustChooseVariant] = useState(false);
+  const [mustChooseVariant, setMustChooseVariant] = useState(
+    () => variants.length > 0 && lowestPricedVariantIndex(variants) === null,
+  );
   const [mustConfirmRefreshedQuote, setMustConfirmRefreshedQuote] =
     useState(false);
   const [refreshDidNotChange, setRefreshDidNotChange] = useState(false);
@@ -210,7 +214,7 @@ export function InquiryForm({
       if (variants.length) {
         const index = Number(selectedVariant);
         const variant = variants[index];
-        return variant && Number.isInteger(index)
+        return selectedVariant !== "" && variant && Number.isInteger(index)
           ? {
               variant_index: index,
               label: variant.label.trim(),

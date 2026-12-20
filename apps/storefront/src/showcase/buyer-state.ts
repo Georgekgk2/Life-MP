@@ -6,6 +6,31 @@ export type InquiryQuote = Readonly<{
 
 export type InquiryVariant = Readonly<{ label: string }>;
 
+/** Select the first lowest-priced variant without changing its source index. */
+export function lowestPricedVariantIndex(
+  variants: readonly { price_uah?: number | null }[],
+): number | null {
+  let lowestIndex: number | null = null;
+  let lowestPrice = Number.POSITIVE_INFINITY;
+
+  variants.forEach((variant, index) => {
+    const price = variant.price_uah;
+    if (
+      typeof price !== "number" ||
+      !Number.isInteger(price) ||
+      price < 0 ||
+      price > 100_000 ||
+      price >= lowestPrice
+    ) {
+      return;
+    }
+    lowestIndex = index;
+    lowestPrice = price;
+  });
+
+  return lowestIndex;
+}
+
 export function isInquiryQuote(value: unknown): value is InquiryQuote {
   if (!value || typeof value !== "object") return false;
   const quote = value as Partial<InquiryQuote>;

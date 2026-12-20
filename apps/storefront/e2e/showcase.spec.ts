@@ -28,7 +28,11 @@ test.describe("public showcase", () => {
       /\/catalog\?q=%D1%87%D0%B0%D1%88%D0%BA%D0%B0$/,
     );
 
-    await page.getByRole("link", { name: "Кераміка та посуд (1)" }).click();
+    await page
+      .getByRole("link", {
+        name: "Кераміка та посуд · Позиції: 1 · Приклади: 4",
+      })
+      .click();
     await expect(page).toHaveURL(/\/catalog\/keramika-i-posud\?q=/);
     await page.getByRole("link", { name: "Глиняна чашка" }).click();
     await page.getByRole("link", { name: "До результатів пошуку" }).click();
@@ -75,12 +79,17 @@ test.describe("public showcase", () => {
       page.locator("main article:not([data-demo-product])"),
     ).toHaveCount(2);
     await expect(page.getByText("від 350")).toBeVisible();
+    await expect(
+      page.getByText(/не можна замовити через кошик.*це не створює замовлення/),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
 
+    const disclosure = page.locator("[data-demo-disclosure]");
+    await expect(disclosure).toBeVisible();
+    await expect(disclosure).not.toHaveAttribute("open", "");
+    await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
+    await disclosure.locator("summary").click();
     const demo = page.locator("[data-demo-products]");
-    await expect(demo).toBeVisible();
-    // Demo examples are expanded by default — no <details> to open.
-    await expect(demo.locator("details")).toHaveCount(0);
     await expect(
       demo.getByRole("heading", { name: "Демо-оголошення" }),
     ).toBeVisible();
@@ -93,12 +102,19 @@ test.describe("public showcase", () => {
     await expect(demo.locator("[data-demo-product] button")).toHaveCount(0);
     await expect(demo.getByText("Демо-оголошення").first()).toBeVisible();
 
-    await page.getByRole("link", { name: "Кераміка та посуд (1)" }).click();
+    await page
+      .getByRole("link", {
+        name: "Кераміка та посуд · Позиції: 1 · Приклади: 4",
+      })
+      .click();
     await expect(page).toHaveURL(/keramika-i-posud$/);
     await expect(
       page.locator("main article:not([data-demo-product])"),
     ).toHaveCount(1);
-    // Category page shows this category's demo examples, expanded.
+    // Category examples are available only after the separate disclosure opens.
+    const categoryDisclosure = page.locator("[data-demo-disclosure]");
+    await expect(categoryDisclosure).not.toHaveAttribute("open", "");
+    await categoryDisclosure.locator("summary").click();
     const categoryDemo = page.locator("[data-demo-products]");
     await expect(
       categoryDemo.getByRole("heading", {
@@ -147,8 +163,10 @@ test.describe("public showcase", () => {
       page.locator("main article:not([data-demo-product])"),
     ).toHaveCount(1);
 
-    // Demo examples respect the active type filter (?type=service):
-    // only service demos render, badged as «Послуга», with no save buttons.
+    // Demo examples respect the active type filter (?type=service) and stay
+    // behind the separate disclosure.
+    const disclosure = page.locator("[data-demo-disclosure]");
+    await disclosure.locator("summary").click();
     const demo = page.locator("[data-demo-products]");
     await expect(demo).toBeVisible();
     await expect(demo.locator("[data-demo-product]")).toHaveCount(24);
@@ -288,6 +306,24 @@ test.describe("public showcase", () => {
     }
   });
 
+  test("artisan application has a first-screen jump that focuses its heading", async ({
+    page,
+  }) => {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/join-as-artisan");
+      const jump = page.getByRole("link", { name: "Подати заявку" });
+      await expect(jump).toBeVisible();
+      expect((await jump.boundingBox())?.y).toBeLessThan(844);
+      await jump.click();
+      await expect(page).toHaveURL(/#artisan-application$/);
+      await expect(page.locator("#artisan-application")).toBeFocused();
+      await expect(
+        page.getByRole("heading", { name: "Заявка майстра" }),
+      ).toBeVisible();
+    }
+  });
+
   test("desktop listing keeps the original two-column title and inquiry jump", async ({
     page,
   }) => {
@@ -311,6 +347,23 @@ test.describe("public showcase", () => {
     expect(box?.height).toBeGreaterThanOrEqual(44);
     await back.click();
     await expect(page).toHaveURL("/catalog/odiah");
+  });
+
+  test("checkout explains that requests do not create orders in beta", async ({
+    page,
+  }) => {
+    await page.goto("/checkout");
+    await expect(
+      page.getByRole("heading", {
+        name: "Оформлення недоступне в бета-режимі",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/виробу чи послуги.*не створює замовлення/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "До каталогу" }),
+    ).toHaveAttribute("href", "/catalog");
   });
 
   test("saved and not-found pages have specific Ukrainian titles", async ({

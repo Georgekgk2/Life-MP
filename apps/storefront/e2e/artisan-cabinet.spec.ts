@@ -106,6 +106,9 @@ function setupMockArtisanBackend(
       const multiSuggestionScenario =
         body.scope === "listing" &&
         requestFields?.title === "Multi suggestion test";
+      const currentFieldsRetryScenario =
+        body.scope === "profile" &&
+        requestFields?.description === "Актуальні поля перед повтором.";
       const latestMessage = Array.isArray(body.messages)
         ? body.messages[body.messages.length - 1]
         : undefined;
@@ -131,7 +134,9 @@ function setupMockArtisanBackend(
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          reply: "Я поставив кілька запитань і підготував варіант опису.",
+          reply: currentFieldsRetryScenario
+            ? "Я поставив кілька запитань для актуальної редакції."
+            : "Я поставив кілька запитань і підготував варіант опису.",
           suggestions: multiSuggestionScenario
             ? [
                 {
@@ -1581,8 +1586,12 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await description.fill("Оновлений текст після помилки.");
     await assistant.getByRole("button", { name: "Спробувати ще раз" }).click();
     await expect(
-      assistant.getByText("Я поставив кілька запитань"),
-    ).toBeVisible();
+      assistant.locator(
+        ".artisan-assistant__conversation .artisan-assistant__message--assistant",
+      ),
+    ).toHaveText([
+      "Асистент Я поставив кілька запитань і підготував варіант опису.",
+    ]);
     expect(backend.getAssistantRequests()[1]).toMatchObject({
       scope: "profile",
       fields: { description: "Оновлений текст після помилки." },
@@ -1596,8 +1605,12 @@ test.describe("Real Artisan Cabinet E2E", () => {
 
     await description.fill("Ще одна ручна редакція.");
     await expect(
-      assistant.getByText("Я поставив кілька запитань"),
-    ).toBeVisible();
+      assistant.locator(
+        ".artisan-assistant__conversation .artisan-assistant__message--assistant",
+      ),
+    ).toHaveText([
+      "Асистент Я поставив кілька запитань і підготував варіант опису.",
+    ]);
     await expect(
       assistant.getByRole("button", { name: "Застосувати" }),
     ).toHaveCount(0);
@@ -1613,14 +1626,23 @@ test.describe("Real Artisan Cabinet E2E", () => {
       "AI-асистент тимчасово недоступний.",
     );
     await expect(
-      assistant.getByText("Я поставив кілька запитань"),
-    ).toBeVisible();
+      assistant.locator(
+        ".artisan-assistant__conversation .artisan-assistant__message--assistant",
+      ),
+    ).toHaveText([
+      "Асистент Я поставив кілька запитань і підготував варіант опису.",
+    ]);
 
     await description.fill("Актуальні поля перед повтором.");
     await assistant.getByRole("button", { name: "Спробувати ще раз" }).click();
     await expect(
-      assistant.getByText("Я поставив кілька запитань"),
-    ).toBeVisible();
+      assistant.locator(
+        ".artisan-assistant__conversation .artisan-assistant__message--assistant",
+      ),
+    ).toHaveText([
+      "Асистент Я поставив кілька запитань і підготував варіант опису.",
+      "Асистент Я поставив кілька запитань для актуальної редакції.",
+    ]);
     const failedQuestionRequest = backend.getAssistantRequests()[2];
     const retriedQuestionRequest = backend.getAssistantRequests()[3];
     expect(retriedQuestionRequest?.messages).toEqual(

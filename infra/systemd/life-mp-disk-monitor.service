@@ -1,0 +1,29 @@
+[Unit]
+Description=Monitor Life-MP root filesystem usage and send transition alerts
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=life-mp-backup-check
+Group=life-mp-backup-check
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/life-mp/monitor-disk-usage.py
+LoadCredential=resend.json:/etc/life-mp/backup-check-resend.json
+StateDirectory=life-mp-disk-monitor
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=60s
+StandardOutput=journal
+StandardError=journal

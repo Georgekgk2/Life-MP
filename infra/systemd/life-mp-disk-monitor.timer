@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Life-MP root filesystem usage every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/5:00
+Persistent=true
+AccuracySec=1s
+RandomizedDelaySec=30s
+Unit=life-mp-disk-monitor.service
+
+[Install]
+WantedBy=timers.target

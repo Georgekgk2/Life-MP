@@ -93,6 +93,19 @@ test.describe("public showcase", () => {
           range.selectNodeContents(text);
           const lines = [...range.getClientRects()];
           const box = target.getBoundingClientRect();
+          // The text may be clipped by the link around it, not by the span.
+          let clipBottom = Number.POSITIVE_INFINITY;
+          for (
+            let clip: HTMLElement | null = target;
+            clip && clip !== element;
+            clip = clip.parentElement
+          ) {
+            if (getComputedStyle(clip).overflowY !== "visible")
+              clipBottom = Math.min(
+                clipBottom,
+                clip.getBoundingClientRect().bottom,
+              );
+          }
           const lineHeight = Number.parseFloat(
             getComputedStyle(target).lineHeight,
           );
@@ -105,7 +118,7 @@ test.describe("public showcase", () => {
             const middle = line.top + line.height / 2;
             const top = middle - lineHeight / 2;
             const bottom = middle + lineHeight / 2;
-            if (top < box.bottom - 2 && bottom > box.bottom + 2)
+            if (top < clipBottom - 2 && bottom > clipBottom + 2)
               problems.push(`${node.className}: half of a line is visible`);
           }
         }

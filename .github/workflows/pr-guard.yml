@@ -31,4 +31,14 @@ jobs:
         run: python3 -I -B .github/tests/test_pr_guard.py
 
       - name: Check size and review note
-        run: python3 -I -B .github/scripts/pr_guard.py "$GITHUB_EVENT_PATH"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Use the rules already in main, so a pull request cannot relax its own check.
+          guard="$RUNNER_TEMP/pr_guard.py"
+          if git cat-file -e "$BASE_SHA:.github/scripts/pr_guard.py" 2>/dev/null; then
+            git show "$BASE_SHA:.github/scripts/pr_guard.py" > "$guard"
+          else
+            cp .github/scripts/pr_guard.py "$guard"
+          fi
+          python3 -I -B "$guard" "$GITHUB_EVENT_PATH"

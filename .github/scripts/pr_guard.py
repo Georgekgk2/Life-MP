@@ -20,17 +20,19 @@ SENSITIVE = {
     "міграції": (
         r"/migrations/[^/]+\.(ts|js|sql)$",
         r"^infra/compose/postgres/",
+        # Runs the release migration against production.
+        r"^infra/scripts/promote-public-demo\.sh$",
     ),
     "платежі": (
         r"payment",
-        r"liqpay|monobank|fondy|wayforpay",
+        r"liqpay|monobank|fondy|wayforpay|webhook",
         r"^apps/storefront/app/checkout/",
         r"/checkout-[^/]*\.tsx?$",
     ),
     "авторизація": (
-        r"/middlewares?\.ts$",
+        r"[/-]middlewares?\.ts$",
         r"auth-hardening|/authorization\.ts$|/auth/|-session\.ts$",
-        r"/(login|register|logout|password-reset|forgot-password|reset-password)/",
+        r"/(login|register|logout)/|password|staff-role",
         r"production-path-policy",
         r"/customer-bff\.ts$",
     ),
@@ -40,7 +42,8 @@ SENSITIVE = {
     ),
 }
 
-TEST = re.compile(r"(^|/)(tests?|e2e|integration-tests|__tests__)/|\.(test|spec)\.[a-z]+$")
+# A test folder inside src/ can hold shipped code, so only the file suffix counts there.
+TEST = re.compile(r"^(?!(.*/)?src/)(.*/)?(tests?|e2e|integration-tests)/|/__tests__/|\.(test|spec)\.[a-z]+$")
 NOT_CODE = {".md", ".lock", ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".svg", ".ico", ".woff2"}
 LOCKFILES = {"pnpm-lock.yaml", "package-lock.json"}
 
@@ -64,7 +67,7 @@ def sensitive_areas(paths: list[str]) -> dict[str, list[str]]:
         if is_test(path) or PurePosixPath(path).suffix.lower() in NOT_CODE:
             continue
         for area, patterns in SENSITIVE.items():
-            if any(re.search(pattern, path) for pattern in patterns):
+            if any(re.search(pattern, path, re.I) for pattern in patterns):
                 found.setdefault(area, []).append(path)
     return found
 
@@ -72,8 +75,9 @@ def sensitive_areas(paths: list[str]) -> dict[str, list[str]]:
 def field(body: str, name: str) -> str:
     """Value of a `Name: value` line. HTML comments do not count."""
     visible = re.sub(r"<!--.*?(-->|\Z)", "", body, flags=re.S)
-    match = re.search(rf"^[ \t]*(?:[-*][ \t]+)?{re.escape(name)}:[ \t]*(\S.*?)[ \t\r]*$", visible, re.M)
-    return match.group(1).strip("`* ") if match else ""
+    visible = visible.replace("*", "").replace("`", "")
+    match = re.search(rf"^[ \t]*(?:(?:-|\d+\.)[ \t]+)?{re.escape(name)}:[ \t]*(\S.*?)[ \t\r]*$", visible, re.M)
+    return match.group(1) if match else ""
 
 
 def changes(base: str, head: str) -> list[tuple[str, int]]:
@@ -88,14 +92,14 @@ def changes(base: str, head: str) -> list[tuple[str, int]]:
 
 def patch_id(base: str, commit: str) -> str:
     diff = git("diff", "--no-renames", "--full-index", "--binary", f"{base}...{commit}")
-    return git("patch-id", "--stable", stdin=diff).decode().split(" ")[0]
+    return git("patch-id", "--verbatim", stdin=diff).decode().split(" ")[0]
 
 
 def review_problem(body: str, base: str, head: str) -> str:
     reviewer, sha, verdict = (field(body, n) for n in ("Рецензент", "Перевірений commit", "Висновок"))
     if not (reviewer and sha and verdict):
         return "немає повної нотатки рецензії (Рецензент, Перевірений commit, Висновок)"
-    if verdict.lower() != "схвалено":
+    if verdict.lower().rstrip(".") != "схвалено":
         return f"висновок рецензії не «схвалено», а «{verdict[:40]}»"
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         return "«Перевірений commit» має бути повним SHA з 40 символів"

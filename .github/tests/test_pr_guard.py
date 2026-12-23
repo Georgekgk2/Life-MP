@@ -67,6 +67,21 @@ class GuardTest(unittest.TestCase):
         head = self.commit({"apps/x/test/a.ts": big, "docs/a.md": big, "pnpm-lock.yaml": big, "apps/a.spec.ts": big})
         self.assertEqual(self.problems("", head), [])
 
+    def test_test_folder_inside_src_counts_as_code(self):
+        self.assertTrue(guard.is_code("apps/commerce/src/test/helpers/production-code.ts"))
+        self.assertFalse(guard.is_code("apps/commerce/src/a/__tests__/b.ts"))
+        self.assertFalse(guard.is_code("tests/a.ts"))
+
+    def test_markdown_note_is_accepted(self):
+        head = self.commit({MIGRATION: "up\n"})
+        body = f"1. **Рецензент:** модель\n- **Перевірений commit:** `{head}`\n**Висновок:** Схвалено.\n"
+        self.assertEqual(self.problems(body, head), [])
+
+    def test_whitespace_change_in_code_needs_new_review(self):
+        head = self.commit({MIGRATION: "'staff admin'\n"})
+        changed = self.commit({MIGRATION: "'staffadmin'\n"})
+        self.assertIn("код змінився", self.problems(self.note(head), changed)[0])
+
     def test_sensitive_paths(self):
         for path in (
             MIGRATION,
@@ -76,6 +91,12 @@ class GuardTest(unittest.TestCase):
             "apps/storefront/app/checkout/page.tsx",
             "apps/storefront/app/team/api/login/route.ts",
             "apps/commerce/src/modules/marketplace/authorization.ts",
+            "apps/commerce/src/services/postgres-webhook-ledger.ts",
+            "apps/commerce/src/modules/marketplace/models/staff-role-assignment.ts",
+            "apps/commerce/src/subscribers/vendor-password-reset.ts",
+            "apps/commerce/src/modules/marketplace/public-intake-middleware.ts",
+            "apps/commerce/src/services/PaymentAdapter.ts",
+            "infra/scripts/promote-public-demo.sh",
             ".github/scripts/pr_guard.py",
         ):
             self.assertTrue(guard.sensitive_areas([path]), path)

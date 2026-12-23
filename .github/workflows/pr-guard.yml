@@ -1,0 +1,44 @@
+name: PR Guard
+
+on:
+  pull_request:
+    branches:
+      - main
+    # "edited" reruns the check when the review note in the description changes.
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: PR Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out source with history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the guard
+        run: python3 -I -B .github/tests/test_pr_guard.py
+
+      - name: Check size and review note
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Use the rules already in main, so a pull request cannot relax its own check.
+          guard="$RUNNER_TEMP/pr_guard.py"
+          if git cat-file -e "$BASE_SHA:.github/scripts/pr_guard.py" 2>/dev/null; then
+            git show "$BASE_SHA:.github/scripts/pr_guard.py" > "$guard"
+          else
+            cp .github/scripts/pr_guard.py "$guard"
+          fi
+          python3 -I -B "$guard" "$GITHUB_EVENT_PATH"

@@ -185,6 +185,11 @@
   min-height: 44px;
   padding: 0.55rem 0.85rem;
   border-radius: 999px;
+}
+
+/* The pressed and hover colours come from globals.css: a background on every
+   filter would win over them and hide the white label of the active one. */
+.cabinet :global(.artisan-cabinet__filter[aria-pressed="false"]):not(:hover) {
   background: #f7f8f4;
 }
 
@@ -397,6 +402,11 @@
     background: rgb(255 254 250 / 95%);
     box-shadow: 0 8px 26px rgb(30 45 33 / 14%);
     backdrop-filter: blur(14px);
+  }
+
+  /* Leave the bottom-right corner to the AI launcher. */
+  .cabinet:has(:global(.artisan-ai-widget)) .mobileNav {
+    right: 4.5rem;
   }
 
   .mobileNav a {

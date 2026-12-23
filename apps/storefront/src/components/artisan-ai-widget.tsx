@@ -644,7 +644,7 @@ export function ArtisanAiWidget({
         <span className="artisan-ai-widget__launcher-icon" aria-hidden="true">
           ✨
         </span>
-        <span>ШІ-радник</span>
+        <span className="artisan-ai-widget__launcher-label">ШІ-радник</span>
         {isStale ? (
           <span className="artisan-ai-widget__badge">Є нові поради</span>
         ) : null}

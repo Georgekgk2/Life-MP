@@ -204,6 +204,32 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 test.describe("Artisan AI coach widget", () => {
+  test("the launcher does not cover the mobile cabinet navigation", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockCabinet(page, { insightsPost: 0, assistantPost: 0 }, []);
+    await openCabinet(page);
+
+    const launcher = page.getByRole("button", { name: /ШІ-радник/ });
+    await expect(launcher).toBeVisible();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const launcherBox = await launcher.boundingBox();
+      expect(launcherBox?.height).toBeGreaterThanOrEqual(44);
+      expect(launcherBox?.width).toBeGreaterThanOrEqual(44);
+      const links = page
+        .getByRole("navigation", { name: "Розділи кабінету" })
+        .getByRole("link");
+      await expect(links).toHaveCount(3);
+      for (const link of await links.all()) {
+        const box = await link.boundingBox();
+        if (!box || !launcherBox) throw new Error("Missing bounding box");
+        expect(box.x + box.width).toBeLessThanOrEqual(launcherBox.x);
+      }
+    }
+  });
+
   test("shows the stale badge, gates generation behind consent, and decrements the daily counter", async ({
     page,
   }) => {

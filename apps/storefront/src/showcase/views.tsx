@@ -208,6 +208,22 @@ function MakerAvatar({
   );
 }
 
+/** Amount first; the unit moves to its own line when the card is narrow. */
+function CardPrice({ price }: { price: string }) {
+  const [amount, ...unit] = price.split(" / ");
+  return (
+    <p className="card__price">
+      <span>{amount}</span>
+      {unit.length > 0 ? (
+        <>
+          {" "}
+          <span className="card__price-unit">/ {unit.join(" / ")}</span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 function ListingCard({
   listing,
   returnTo,
@@ -217,7 +233,6 @@ function ListingCard({
 }) {
   const href = listingHref(listing);
   const cover = listing.media[0];
-  const formats = formatListingServiceFormats(listing);
   const savedPrice = getSavedListingPrice(listing);
 
   return (
@@ -267,7 +282,7 @@ function ListingCard({
       <div className="card__content">
         <p className="card__eyebrow">
           {artisanListingTypeLabels[listing.listing_type]}
-          {formats ? ` · ${formats}` : ""}
+          {listing.artisan.location ? ` · ${listing.artisan.location}` : ""}
         </p>
         <h3 className="card__title">
           <Link
@@ -276,9 +291,10 @@ function ListingCard({
               returnTo ? `${href}?from=${encodeURIComponent(returnTo)}` : href
             }
           >
-            {listing.title}
+            <span className="card__clamp">{listing.title}</span>
           </Link>
         </h3>
+        <CardPrice price={formatListingPrice(listing) ?? "Ціна за запитом"} />
         <p className="card-maker-row">
           <MakerAvatar
             name={listing.artisan.name}
@@ -289,11 +305,8 @@ function ListingCard({
             className="text-link"
             href={`/people/${listing.artisan.handle}`}
           >
-            {listing.artisan.name}
+            <span className="card__clamp">{listing.artisan.name}</span>
           </Link>
-        </p>
-        <p className="card__price">
-          {formatListingPrice(listing) ?? "Ціна за запитом"}
         </p>
         <p className="card__description showcase-clamp">
           {listing.description}
@@ -398,7 +411,6 @@ function demoProductHref({ categorySlug, slug }: DemoCatalogProduct) {
 function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
   const href = demoProductHref(product);
   const meta = demoListingMeta(product);
-  const formats = formatListingServiceFormats(meta);
   const participation = formatListingParticipation(meta);
 
   return (
@@ -419,19 +431,18 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
       <div className="card__content">
         <p className="card__eyebrow">
           {artisanListingTypeLabels[meta.listing_type]}
-          {formats ? ` · ${formats}` : ""}
         </p>
         <h3 className="card__title">
           <Link className="card__title-link" href={href}>
-            {product.name}
+            <span className="card__clamp">{product.name}</span>
           </Link>
         </h3>
+        <CardPrice
+          price={formatListingPrice(meta) ?? formatHryvnia(product.priceUah)}
+        />
         <p className="card-maker-row">
           <MakerAvatar name={product.provider.name} />
-          <span>{product.provider.name}</span>
-        </p>
-        <p className="card__price">
-          {formatListingPrice(meta) ?? formatHryvnia(product.priceUah)}
+          <span className="card__clamp">{product.provider.name}</span>
         </p>
         <p className="card__description showcase-clamp">
           {product.description}
@@ -589,7 +600,7 @@ function ArtisanCard({
         ) : null}
         <h3 className="card__title">
           <Link className="card__title-link" href={`/people/${artisan.handle}`}>
-            {artisan.name}
+            <span className="card__clamp">{artisan.name}</span>
           </Link>
         </h3>
         {artisan.summary ? (

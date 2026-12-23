@@ -42,7 +42,7 @@ overrides:
   body-parser: 1.20.9
   zod: 4.6.7
   protobufjs: 7.6.6
-  postcss-selector-parser: 6.1.5
+  postcss-selector-parser: 6.1.6
   # Dependabot #93/#99/#101 (glob) and #98/#100 (minimatch). Scoped by range:
   # every glob>=9 / minimatch>=7 consumer only calls glob.sync/glob()/globSync,
   # minimatch() or new Minimatch().match(), which glob 14 / minimatch 11 keep.

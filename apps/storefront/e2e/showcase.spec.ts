@@ -68,6 +68,82 @@ test.describe("public showcase", () => {
     }
   });
 
+  test("card texts are never cut through a line or at the start", async ({
+    page,
+  }) => {
+    for (const path of ["/", "/catalog", "/people"]) {
+      await page.goto(path);
+      const card = page
+        .locator(".showcase-grid .card:not([data-demo-product])")
+        .first();
+      await expect(card).toBeVisible();
+      const cut = await card.evaluate((element) => {
+        const long = "Майстерня тілесних і енергетичних практик для всіх";
+        const problems: string[] = [];
+        const nodes = element.querySelectorAll<HTMLElement>(
+          ".card__eyebrow, .card__title-link, .card-maker-row .text-link",
+        );
+        for (const node of nodes) {
+          // Keep the real markup: replace only the text inside it.
+          const target = node.querySelector<HTMLElement>("span") ?? node;
+          target.textContent = long;
+          const text = target.firstChild;
+          if (!text) continue;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const lines = [...range.getClientRects()];
+          const box = target.getBoundingClientRect();
+          // The text may be clipped by the link around it, not by the span.
+          let clipBottom = Number.POSITIVE_INFINITY;
+          for (
+            let clip: HTMLElement | null = target;
+            clip && clip !== element;
+            clip = clip.parentElement
+          ) {
+            if (getComputedStyle(clip).overflowY !== "visible")
+              clipBottom = Math.min(
+                clipBottom,
+                clip.getBoundingClientRect().bottom,
+              );
+          }
+          const lineHeight = Number.parseFloat(
+            getComputedStyle(target).lineHeight,
+          );
+          const first = lines[0];
+          if (first && first.left < box.left - 1)
+            problems.push(`${node.className}: start is cut`);
+          if (target.scrollWidth > target.clientWidth + 1)
+            problems.push(`${node.className}: line is cut`);
+          for (const line of lines) {
+            const middle = line.top + line.height / 2;
+            const top = middle - lineHeight / 2;
+            const bottom = middle + lineHeight / 2;
+            if (top < clipBottom - 2 && bottom > clipBottom + 2)
+              problems.push(`${node.className}: half of a line is visible`);
+          }
+        }
+        return problems;
+      });
+      expect(cut, path).toEqual([]);
+    }
+  });
+
+  test("a card shows the whole price with its unit", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto("/catalog");
+    const prices = page.locator(".showcase-grid .card__price");
+    await expect(prices.first()).toBeVisible();
+    await page.locator("[data-demo-disclosure] summary").click();
+    // Demo services carry the longest prices, for example «за 1 людину».
+    await expect(prices.filter({ hasText: "/ за" }).first()).toBeVisible();
+    const cut = await prices.evaluateAll((nodes) =>
+      nodes
+        .filter((node) => node.scrollWidth > node.clientWidth + 1)
+        .map((node) => node.textContent),
+    );
+    expect(cut).toEqual([]);
+  });
+
   test("shows real listings first and keeps labeled demo examples", async ({
     page,
   }) => {

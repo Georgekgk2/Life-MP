@@ -7,12 +7,12 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-c233db7
+STATE=/var/backups/life-mp/demo-ae174cc
 # Credential checksum anchors live outside backup rotation and must never be
 # deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
 CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:68d9060a9a873a8268a8e084c00a7ccdef7367612a27b833d250d9cfe38c5023
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:9b29723e26a75f92beec98ee1806a03dad0d2cd0767c2848747358d1b2269386
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:0c317b7ff6e9c8e621600e553deb52eeb13485c21e787bfa29b35be288d281ff
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:a0c30b53565da04eaa11ccc9966a7b131f5af55374111cdcc8e990a2204296a0
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset TOKENHARBOR_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
@@ -246,8 +246,10 @@ migration_preflight() {
 }
 run_bounded_migration() {
   # One-shot candidate container: no published ports, no dependent services, no links or scripts.
+  # Never let Medusa revert on failure: its rollback option reverts the latest migration of every
+  # module, even modules with nothing pending. Each migration is already transactional.
   compose "$CANDIDATE" run --rm --no-deps -T --name "$MIGRATION_RUNNER" commerce \
-    node --import tsx node_modules/@medusajs/cli/cli.js db:migrate --skip-scripts --skip-links --all-or-nothing
+    node --import tsx node_modules/@medusajs/cli/cli.js db:migrate --skip-scripts --skip-links
 }
 apps_stopped() {
   local service

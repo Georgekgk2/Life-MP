@@ -147,3 +147,13 @@ finish`,
     expect(result.output).toContain("captured prior images restored");
   });
 });
+
+describe("release migration command", () => {
+  it("never asks Medusa to revert other modules when a migration fails", () => {
+    const commands = readFileSync(SCRIPT, "utf8")
+      .split("\n")
+      .filter((line) => line.includes("db:migrate"));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).not.toContain("--all-or-nothing");
+  });
+});

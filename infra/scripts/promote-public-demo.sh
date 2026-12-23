@@ -246,8 +246,10 @@ migration_preflight() {
 }
 run_bounded_migration() {
   # One-shot candidate container: no published ports, no dependent services, no links or scripts.
+  # Never let Medusa revert on failure: its rollback option reverts the latest migration of every
+  # module, even modules with nothing pending. Each migration is already transactional.
   compose "$CANDIDATE" run --rm --no-deps -T --name "$MIGRATION_RUNNER" commerce \
-    node --import tsx node_modules/@medusajs/cli/cli.js db:migrate --skip-scripts --skip-links --all-or-nothing
+    node --import tsx node_modules/@medusajs/cli/cli.js db:migrate --skip-scripts --skip-links
 }
 apps_stopped() {
   local service

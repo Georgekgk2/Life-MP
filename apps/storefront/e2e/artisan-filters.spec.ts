@@ -87,6 +87,32 @@ test("artisan can combine type, category, title, and status filters", async ({
   await expect(list.getByText("Курс гончарства")).toBeVisible();
   await expect(list.getByText("Масаж спини")).toBeVisible();
 
+  // The label of the active status filter must contrast with its background.
+  const contrast = await page
+    .getByRole("group", { name: "Фільтр позицій за статусом" })
+    .locator('[aria-pressed="true"]')
+    .evaluate((element) => {
+      const luminance = (color: string) => {
+        const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? [])
+          .slice(0, 3)
+          .map((part) => {
+            const channel = Number(part) / 255;
+            return channel <= 0.04045
+              ? channel / 12.92
+              : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const style = getComputedStyle(element);
+      const text = luminance(style.color);
+      const background = luminance(style.backgroundColor);
+      return (
+        (Math.max(text, background) + 0.05) /
+        (Math.min(text, background) + 0.05)
+      );
+    });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+
   await page.getByRole("button", { name: /^Послуги/ }).click();
   await expect(list.getByText("Керамічна чашка")).toHaveCount(0);
   await expect(list.getByText("Курс гончарства")).toBeVisible();

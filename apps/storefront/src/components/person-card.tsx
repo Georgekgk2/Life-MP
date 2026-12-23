@@ -25,7 +25,7 @@ export function PersonCard({ person }: PersonCardProps) {
         <p className="card__eyebrow">{person.role}</p>
         <h3 className="card__title">
           <Link className="card__title-link" href={`/people/${person.slug}`}>
-            {person.name}
+            <span className="card__clamp">{person.name}</span>
           </Link>
         </h3>
         <p className="card__description">{person.description}</p>

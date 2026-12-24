@@ -135,6 +135,19 @@ describe("warmPublicPhotos", () => {
       "key-c",
       "key-avatar",
     ]);
+
+    // The public routes ask for the same copies and find them ready.
+    const { getResizedImage } =
+      await import("../src/modules/marketplace/listing-media-image.js");
+    read.mockClear();
+    for (const [key, width] of [
+      ["key-a", 640],
+      ["key-c", 480],
+      ["key-avatar", 160],
+    ] as const) {
+      await getResizedImage(key, width, () => read(key));
+    }
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("goes on after a photo that cannot be read", async () => {
@@ -190,6 +203,29 @@ describe("photo warm-up job", () => {
     expect(logger.info).toHaveBeenCalledTimes(1);
   });
 
+  it("does not start a second pass while a slow one is running", async () => {
+    const { default: job } = await import("../src/jobs/warm-public-photos.js");
+    const service = fakeService();
+    let finish = () => {};
+    service.listPublicShowcaseCatalogListings.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve([]))),
+    );
+    const { scope } = container(service);
+
+    const slow = job(scope);
+    vi.setSystemTime(Date.now() + 30 * 60 * 1000);
+    await job(scope);
+    expect(service.listPublicShowcaseCatalogListings).toHaveBeenCalledTimes(1);
+
+    finish();
+    await slow;
+    await job(scope);
+    expect(service.listPublicShowcaseCatalogListings).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+    await job(scope);
+    expect(service.listPublicShowcaseCatalogListings).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing without photo storage", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const { default: job } = await import("../src/jobs/warm-public-photos.js");
@@ -206,6 +242,8 @@ describe("photo warm-up job", () => {
       },
     });
     await expect(job(scope)).resolves.toBeUndefined();
+    // A failed pass keeps the pause too.
+    await job(scope);
     expect(logger.warn.mock.calls).toEqual([
       ["[public-photo-warmup] pass failed"],
     ]);

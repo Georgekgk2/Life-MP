@@ -27,9 +27,9 @@ export default async function warmPublicPhotosJob(
   container: MedusaContainer,
 ): Promise<void> {
   if (Date.now() < nextPassAt || !getMediaStorageStatus().enabled) return;
-  nextPassAt = Date.now() + PAUSE_BETWEEN_PASSES_MS;
-
   const logger = container.resolve("logger") as Logger;
+  // A slow pass must end before another one may begin.
+  nextPassAt = Infinity;
   try {
     const files = container.resolve(Modules.FILE) as IFileModuleService;
     const { made, failed } = await warmPublicPhotos(
@@ -41,6 +41,8 @@ export default async function warmPublicPhotosJob(
   } catch {
     // Visitors still get their copies on request, so a pass may be skipped.
     logger.warn(`[${JOB_NAME}] pass failed`);
+  } finally {
+    nextPassAt = Date.now() + PAUSE_BETWEEN_PASSES_MS;
   }
 }
 

@@ -215,6 +215,29 @@ test -n "$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}
     run(SSH + ['bash', '-se', '--', ref], input_bytes=script.encode())
 
 
+# Runs on the server right before removal. It repeats the usage and rollback
+# checks there, so a stale inventory cannot remove a protected image.
+REMOTE_ROTATE = r'''set -euo pipefail
+ref=$1
+[[ "$ref" =~ ^ghcr\.io/georgekgk2/life-(commerce|storefront)@sha256:[a-f0-9]{64}$ ]]
+repo=${ref%@*}; id=sha256:${ref##*@sha256:}
+lock=/var/backups/life-mp/demo-3d12005.lock
+test -f "$lock"; exec 9<"$lock"; flock -n 9
+used=$(docker ps -aq --no-trunc | xargs -r docker inspect -f '{{.Image}}' | sort -u)
+test -n "$used"
+if grep -Fxq "$id" <<<"$used"; then exit 2; fi
+ids=$(docker images --no-trunc --format '{{.CreatedAt}}|{{.ID}}' "$repo" | sort -r | cut -d'|' -f2 | awk '!seen[$0]++')
+unused=$(grep -Fxv -f <(printf '%s\n' "$used") <<<"$ids")
+grep -Fxq "$id" < <(tail -n +3 <<<"$unused")
+id="sha256:${ref##*@sha256:}"
+test "$(docker image inspect --format '{{.Id}} {{json .RepoDigests}} {{json .RepoTags}}' "$ref")" = "$id [\"$ref\"] [\"$ref\"]"
+rc=0; sudo -n lsof "$HOME/life-mp-backup/housekeeping.lock" >/dev/null || rc=$?; test "$rc" = 1
+docker image rm --no-prune "$ref"
+remaining=$(docker image ls --no-trunc --digests --format '{{.Repository}}@{{.Digest}}' "$repo")
+if grep -Fxq "$ref" <<< "$remaining"; then exit 3; fi
+'''
+
+
 def rotate(repo: str, digest: str, volume_uuid: str) -> None:
     ref = f'{repo}@{digest}'
     stem = f'{repo.rsplit("/", 1)[-1]}-{digest[7:]}'
@@ -231,27 +254,8 @@ def rotate(repo: str, digest: str, volume_uuid: str) -> None:
     run(['python3', '-IB', str(Path.home() / '.config/agent-harness/tools/verify_control_plane.py')])
     if run(['lsof', str(archive_path), str(sidecar)], allow_empty_lsof=True):
         raise ValueError('Archive is open')
-    remote = r'''set -euo pipefail
-ref=$1
-[[ "$ref" =~ ^ghcr\.io/georgekgk2/life-(commerce|storefront)@sha256:[a-f0-9]{64}$ ]]
-repo=${ref%@*}; id=sha256:${ref##*@sha256:}
-lock=/var/backups/life-mp/demo-3d12005.lock
-test -f "$lock"; exec 9<"$lock"; flock -n 9
-used=$(docker ps -aq --no-trunc | xargs -r docker inspect -f '{{.Image}}' | sort -u)
-test -n "$used"
-if grep -Fxq "$id" <<<"$used"; then exit 2; fi
-ids=$(docker images --no-trunc --format '{{.CreatedAt}}|{{.ID}}' "$repo" | sort -r | cut -d'|' -f2 | awk '!seen[$0]++')
-unused=$(grep -Fxv -f <(printf '%s\\n' "$used") <<<"$ids")
-grep -Fxq "$id" < <(tail -n +3 <<<"$unused")
-id="sha256:${ref##*@sha256:}"
-test "$(docker image inspect --format '{{.Id}} {{json .RepoDigests}} {{json .RepoTags}}' "$ref")" = "$id [\"$ref\"] [\"$ref\"]"
-rc=0; sudo -n lsof "$HOME/life-mp-backup/housekeeping.lock" >/dev/null || rc=$?; test "$rc" = 1
-docker image rm --no-prune "$ref"
-remaining=$(docker image ls --no-trunc --digests --format '{{.Repository}}@{{.Digest}}' "$repo")
-if grep -Fxq "$ref" <<< "$remaining"; then exit 3; fi
-'''
     print(f'Verified {ref} archive={meta["archive_sha256"]} rollback=docker image load -i {archive_path.name}', flush=True)
-    run(SSH + ['bash', '-se', '--', ref], input_bytes=remote.encode())
+    run(SSH + ['bash', '-se', '--', ref], input_bytes=REMOTE_ROTATE.encode())
     print(f'Removed {ref}', flush=True)
     run(['python3', '-IB', str(Path.home() / '.config/agent-harness/tools/verify_control_plane.py')])
     if Path.home().joinpath('.local/state/update-all/lock').exists():

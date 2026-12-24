@@ -17,17 +17,20 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Classify changes
+  verify:
+    name: Verify
+    # Keep this required job free of `needs`: GitHub counts a skipped required
+    # check as passed, so a failed upstream job would let a PR merge untested.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
+
     steps:
       - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ github.sha }}
           persist-credentials: false
       - id: classify
         name: Identify documentation-only changes
@@ -41,63 +44,56 @@ jobs:
             echo 'docs_only=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! docs_only=$(git diff --no-renames --name-only -z "$BASE_SHA...$HEAD_SHA" | python3 -I -B .github/scripts/classify-docs-only.py); then
+          # Take the classifier from the base branch, so a PR cannot relax it.
+          classifier="$RUNNER_TEMP/classify-docs-only.py"
+          if ! git show "$BASE_SHA:.github/scripts/classify-docs-only.py" > "$classifier" ||
+            ! docs_only=$(git diff --no-renames --name-only -z "$BASE_SHA...$HEAD_SHA" | python3 -I -B "$classifier"); then
             echo '::warning::Could not classify PR paths. Running all heavy CI jobs.'
             echo 'docs_only=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
-
-  verify:
-    name: Verify
-    needs: [changes]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v5
       - name: Verify documentation-only classifier
         run: python3 -I -B .github/tests/test_docs_only_classifier.py
       - name: Report docs-only fast path
-        if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only == 'true'
+        if: steps.classify.outputs.docs_only == 'true'
         run: echo 'Documentation-only PR. Heavy verification jobs are skipped.'
 
       - name: Enable Corepack
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: corepack enable
 
       - name: Set up Node.js
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         uses: actions/setup-node@v5
         with:
           node-version: 22
           check-latest: true
 
       - name: Install dependencies
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Verify backup-check broker offline behavior
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: python3 -I -B infra/scripts/tests/backup-check-broker.test.py
 
       - name: Build config package for containment preflight
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: pnpm --filter @life/config build
 
       - name: Verify deployment containment (Fail-Closed Preflight)
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: node scripts/verify-deployment-containment.mjs
 
       - name: Verify backup-check policy and offline behavior
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: |
           python3 -I -B infra/scripts/backup-check-client.py --check-policy
           python3 -I -B infra/scripts/tests/backup-check.test.py
 
       - name: Test scheduled backup verification and release preparation offline
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: |
           umask 077
           python3 -I -B infra/scripts/tests/check-backups-daily.test.py
@@ -106,28 +102,35 @@ jobs:
           python3 -I -B infra/scripts/tests/prepare-demo-release.test.py
           systemd-analyze verify infra/systemd/life-mp-disk-monitor.service infra/systemd/life-mp-disk-monitor.timer
 
+      - name: Test server cleanup and image archive scripts offline
+        if: steps.classify.outputs.docs_only != 'true'
+        run: |
+          shellcheck infra/scripts/housekeeping.sh infra/scripts/tests/housekeeping.test.sh
+          bash infra/scripts/tests/housekeeping.test.sh
+          python3 -I -B infra/scripts/tests/archive-life-images.test.py
+
       - name: Check documentation
         run: node scripts/check-docs.mjs
       - name: Lint
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: pnpm lint
 
       - name: Build
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: pnpm build
 
       - name: Typecheck
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: pnpm typecheck
 
       - name: Test
-        if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+        if: steps.classify.outputs.docs_only != 'true'
         run: pnpm test
 
   catalog-provider-integration:
     name: Catalog Provider Integration
-    needs: [verify, changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    needs: [verify]
+    if: needs.verify.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -195,8 +198,8 @@ jobs:
 
   catalog-provider-migrations:
     name: Catalog Provider Migrations
-    needs: [verify, changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    needs: [verify]
+    if: needs.verify.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -264,8 +267,8 @@ jobs:
 
   storefront-e2e:
     name: Storefront E2E
-    needs: [verify, changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
+    needs: [verify]
+    if: needs.verify.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

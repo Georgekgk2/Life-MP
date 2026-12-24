@@ -201,3 +201,31 @@ export async function getResizedImage(
     if (pendingResizes.get(key) === task) pendingResizes.delete(key);
   }
 }
+
+/** Leaves room in the cache for the widths visitors ask for themselves. */
+const WARM_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Makes the missing copies of a public photo before a visitor asks for them and
+ * returns how many were made. The original is read at most once, and nothing is
+ * made when the cache is already well filled, so copies in use stay cached.
+ */
+export async function warmResizedImages(
+  storageKey: string,
+  widths: readonly number[],
+  readOriginal: () => Promise<Buffer>,
+): Promise<number> {
+  let original: Promise<Buffer> | undefined;
+  let made = 0;
+  for (const width of widths) {
+    if (resizedImages.has(`${width}:${storageKey}`)) continue;
+    if (resizedBytes >= WARM_CACHE_MAX_BYTES) break;
+    await getResizedImage(
+      storageKey,
+      width,
+      () => (original ??= readOriginal()),
+    );
+    made += 1;
+  }
+  return made;
+}

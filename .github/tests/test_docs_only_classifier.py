@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline behavior tests for the documentation-only classifier."""
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -48,5 +49,25 @@ with tempfile.TemporaryDirectory() as temporary:
         [sys.executable, "-I", "-B", str(SCRIPT)], input=changed, check=True, capture_output=True
     )
     assert result.stdout.strip() == b"false"
+
+# A required check that GitHub skips counts as passed. "Verify" must therefore
+# never wait for another job, and the heavy jobs may wait only for "Verify".
+workflow = (SCRIPT.parents[1] / "workflows" / "ci.yml").read_text()
+jobs = re.split(r"(?m)^  (?=[\w-]+:$)", workflow.split("\njobs:\n", 1)[1])
+jobs = {job.split(":", 1)[0].strip(): job for job in jobs if job.strip()}
+assert set(jobs) == {
+    "verify",
+    "catalog-provider-integration",
+    "catalog-provider-migrations",
+    "storefront-e2e",
+}, sorted(jobs)
+for name, job in jobs.items():
+    needs = re.findall(r"(?m)^    needs: (.*)$", job)
+    conditions = re.findall(r"(?m)^    if: (.*)$", job)
+    if name == "verify":
+        assert (needs, conditions) == ([], [])
+    else:
+        assert needs == ["[verify]"], (name, needs)
+        assert conditions == ["needs.verify.outputs.docs_only != 'true'"], (name, conditions)
 
 print("documentation-only classifier tests passed")

@@ -1,18 +1,12 @@
-"use client";
-
-import Link from "next/link";
+import type { CatalogSort } from "./catalog-navigation";
 
 type CatalogSearchProps = Readonly<{
   query?: string;
-  clearHref: string;
   type?: "product" | "service" | undefined;
+  sort: CatalogSort;
 }>;
 
-export function CatalogSearch({
-  query = "",
-  clearHref,
-  type,
-}: CatalogSearchProps) {
+export function CatalogSearch({ query = "", type, sort }: CatalogSearchProps) {
   return (
     <form
       action=""
@@ -21,10 +15,8 @@ export function CatalogSearch({
       className="catalog-search-wrapper"
     >
       {type ? <input type="hidden" name="type" value={type} /> : null}
-      <label
-        htmlFor="showcase-catalog-search"
-        className="catalog-control-label"
-      >
+      {sort === "new" ? null : <input type="hidden" name="sort" value={sort} />}
+      <label htmlFor="showcase-catalog-search" className="visually-hidden">
         Пошук у каталозі
       </label>
       <div className="catalog-search-input-box">
@@ -33,26 +25,15 @@ export function CatalogSearch({
           name="q"
           type="search"
           className="catalog-search-input"
-          placeholder="Назва позиції або майстерня"
+          placeholder="Виріб, послуга або майстерня"
           defaultValue={query}
         />
         <div className="catalog-search-actions">
           <button className="button button--primary button--sm" type="submit">
             Знайти
           </button>
-          {query ? (
-            <Link
-              className="button button--secondary button--sm"
-              href={clearHref}
-            >
-              Очистити
-            </Link>
-          ) : null}
         </div>
       </div>
-      <p className="catalog-search-hint">
-        Пошук: лише реальні оголошення (без демо-прикладів).
-      </p>
     </form>
   );
 }

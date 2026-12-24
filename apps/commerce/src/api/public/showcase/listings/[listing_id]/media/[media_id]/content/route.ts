@@ -4,6 +4,7 @@ import {
   listingMediaErrors,
   withListingMediaErrors,
 } from "../../../../../../../../modules/marketplace/listing-media.js";
+import { parsePublicImageWidth } from "../../../../../../../../modules/marketplace/listing-media-image.js";
 import { sendListingMediaContent } from "../../../../../../../../modules/marketplace/listing-media-transfer.js";
 import { findShowcaseListing } from "../../../../../../../../modules/marketplace/showcase.js";
 import type { MarketplaceServiceType } from "../../../../../../../../types/service-types.js";
@@ -24,6 +25,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       mediaId: req.params["media_id"] as string,
     });
     if (!media) throw listingMediaErrors.mediaNotFound();
-    await sendListingMediaContent(req, res, { media });
+    await sendListingMediaContent(req, res, {
+      media,
+      width: parsePublicImageWidth(req.query["w"]),
+    });
   });
 }

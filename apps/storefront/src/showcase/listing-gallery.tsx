@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { photoSrcSet, photoUrlWithWidth } from "@/lib/photo-sizes";
 import type { ShowcaseListing } from "./server";
 
 type GalleryListing = Pick<ShowcaseListing, "id" | "title" | "media">;
@@ -46,7 +47,11 @@ export function ListingGallery({ listing }: { listing: GalleryListing }) {
       {active ? (
         <img
           className="showcase-gallery__active"
-          src={photoSrc(listing, active.id)}
+          src={photoUrlWithWidth(photoSrc(listing, active.id), 1200)}
+          srcSet={photoSrcSet(photoSrc(listing, active.id), active.width)}
+          // The desktop frame is upright and crops landscape photos, which
+          // then need about 1.6 times the column width.
+          sizes="(max-width: 47.99rem) 100vw, 60rem"
           alt={`${listing.title}, фото ${activeIndex + 1} з ${listing.media.length}`}
           fetchPriority="high"
         />
@@ -69,7 +74,7 @@ export function ListingGallery({ listing }: { listing: GalleryListing }) {
               aria-pressed={index === activeIndex}
             >
               <img
-                src={photoSrc(listing, photo.id)}
+                src={photoUrlWithWidth(photoSrc(listing, photo.id), 160)}
                 alt=""
                 width={photo.width ?? undefined}
                 height={photo.height ?? undefined}

@@ -29,14 +29,20 @@ import { CatalogSearch } from "./catalog-search";
 import {
   catalogCategoryHref,
   catalogReturnHref,
+  catalogSortOptions,
   matchesCatalogSearch,
   normalizeCatalogSearchTerm,
+  sortCatalogListings,
+  type CatalogSort,
 } from "./catalog-navigation";
+import { CatalogSortSelect } from "./catalog-sort";
 
 import {
   getArtisanInitials,
   getPublicArtisanPhotoUrl,
 } from "@/lib/profile-photo";
+import { photoSrcSet, photoUrlWithWidth } from "@/lib/photo-sizes";
+import { InquiryBar } from "./inquiry-bar";
 import { InquiryForm } from "./inquiry-form";
 import { ListingGallery } from "./listing-gallery";
 import {
@@ -55,6 +61,23 @@ function listingHref({ category_slug, id }: ShowcaseListing) {
 function photoSrc(listing: ShowcaseListing, photoId: string) {
   return `/showcase/api/listings/${listing.id}/media/${photoId}`;
 }
+
+/**
+ * Two columns on phones, about 17–20rem each otherwise. The frame is upright,
+ * so a landscape photo is cropped and needs more pixels than the card width.
+ */
+const CARD_PHOTO_SIZES = "(max-width: 48rem) 50vw, 24rem";
+/** Cards that are usually on the first screen of the catalog. */
+const FIRST_SCREEN_CARDS = 4;
+
+/** Chip names; the page heading keeps the full category name. */
+const shortCategoryLabels: Record<string, string> = {
+  "krasa-i-dohliad": "Краса й догляд",
+  "tilesni-praktyky": "Тілесні практики",
+  "yizha-i-smakolyky": "Їжа та смаколики",
+  "svichky-i-aromaty": "Свічки та аромати",
+  prykrasy: "Прикраси",
+};
 
 function plural(count: number, one: string, few: string, many: string) {
   const rule = new Intl.PluralRules("uk-UA").select(count);
@@ -197,7 +220,10 @@ function MakerAvatar({
     <span className="card-maker-avatar" aria-hidden="true">
       {photo && handle ? (
         <img
-          src={getPublicArtisanPhotoUrl(handle, photo.id)}
+          src={photoUrlWithWidth(
+            getPublicArtisanPhotoUrl(handle, photo.id),
+            160,
+          )}
           alt=""
           loading="lazy"
         />
@@ -227,9 +253,11 @@ function CardPrice({ price }: { price: string }) {
 function ListingCard({
   listing,
   returnTo,
+  photoPriority = "lazy",
 }: {
   listing: ShowcaseListing;
   returnTo?: string | undefined;
+  photoPriority?: "lazy" | "eager" | "high";
 }) {
   const href = listingHref(listing);
   const cover = listing.media[0];
@@ -249,9 +277,12 @@ function ListingCard({
           {cover ? (
             <img
               className="card__image"
-              src={photoSrc(listing, cover.id)}
+              src={photoUrlWithWidth(photoSrc(listing, cover.id), 640)}
+              srcSet={photoSrcSet(photoSrc(listing, cover.id), cover.width)}
+              sizes={CARD_PHOTO_SIZES}
               alt={listing.title}
-              loading="lazy"
+              loading={photoPriority === "lazy" ? "lazy" : "eager"}
+              fetchPriority={photoPriority === "high" ? "high" : "auto"}
             />
           ) : (
             <span className="card__image-fallback">Фото ще немає</span>
@@ -308,9 +339,6 @@ function ListingCard({
             <span className="card__clamp">{listing.artisan.name}</span>
           </Link>
         </p>
-        <p className="card__description showcase-clamp">
-          {listing.description}
-        </p>
         {listing.rating_summary && listing.rating_summary.review_count >= 1 ? (
           <p className="showcase-rating">
             <RatingPill summary={listing.rating_summary} />
@@ -324,28 +352,33 @@ function ListingCard({
 function ListingGrid({
   listings,
   returnTo,
-  query,
+  firstScreen = false,
 }: {
   listings: ShowcaseListing[];
   returnTo?: string | undefined;
-  query?: string;
+  firstScreen?: boolean;
 }) {
   return listings.length > 0 ? (
     <div className="content-grid showcase-grid">
-      {listings.map((listing) => (
-        <ListingCard key={listing.id} listing={listing} returnTo={returnTo} />
+      {listings.map((listing, index) => (
+        <ListingCard
+          key={listing.id}
+          listing={listing}
+          returnTo={returnTo}
+          photoPriority={
+            !firstScreen || index >= FIRST_SCREEN_CARDS
+              ? "lazy"
+              : index === 0
+                ? "high"
+                : "eager"
+          }
+        />
       ))}
     </div>
   ) : (
     <EmptyState
-      title={
-        query ? "За цим запитом позицій не знайдено" : "Тут поки немає позицій"
-      }
-      description={
-        query
-          ? "Змініть назву або ім’я майстерні, або очистьте пошук."
-          : "Майстри вже готують нові вироби та послуги. Зазирніть трохи згодом."
-      }
+      title="Тут поки немає позицій"
+      description="Майстри вже готують нові вироби та послуги. Зазирніть трохи згодом."
     />
   );
 }
@@ -411,7 +444,6 @@ function demoProductHref({ categorySlug, slug }: DemoCatalogProduct) {
 function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
   const href = demoProductHref(product);
   const meta = demoListingMeta(product);
-  const participation = formatListingParticipation(meta);
 
   return (
     <article className="card product-card" data-demo-product>
@@ -444,15 +476,6 @@ function DemoProductCard({ product }: { product: DemoCatalogProduct }) {
           <MakerAvatar name={product.provider.name} />
           <span className="card__clamp">{product.provider.name}</span>
         </p>
-        <p className="card__description showcase-clamp">
-          {product.description}
-        </p>
-        {meta.listing_type === "service" &&
-        (product.duration || participation) ? (
-          <p className="card__description">
-            {[product.duration, participation].filter(Boolean).join(" · ")}
-          </p>
-        ) : null}
       </div>
     </article>
   );
@@ -569,7 +592,15 @@ function ArtisanAvatar({ artisan }: { artisan: ShowcaseArtisan }) {
       {artisan.photo ? (
         <img
           className="card__image"
-          src={getPublicArtisanPhotoUrl(artisan.handle, artisan.photo.id)}
+          src={photoUrlWithWidth(
+            getPublicArtisanPhotoUrl(artisan.handle, artisan.photo.id),
+            640,
+          )}
+          srcSet={photoSrcSet(
+            getPublicArtisanPhotoUrl(artisan.handle, artisan.photo.id),
+            artisan.photo.width,
+          )}
+          sizes={CARD_PHOTO_SIZES}
           alt={artisan.name}
           width={artisan.photo.width ?? undefined}
           height={artisan.photo.height ?? undefined}
@@ -716,10 +747,12 @@ export async function ShowcaseCatalog({
   category,
   query = "",
   type,
+  sort = "new",
 }: {
   category?: string;
   query?: string;
   type?: "product" | "service" | undefined;
+  sort?: CatalogSort;
 }) {
   const label = category ? getCategoryLabel(category) : null;
   if (category && !label) notFound();
@@ -729,34 +762,55 @@ export async function ShowcaseCatalog({
     getDemoProducts(),
   ]);
   const normalizedQuery = normalizeCatalogSearchTerm(query);
-  const typeListings = (listings ?? []).filter((listing) => {
-    if (type && listing.listing_type !== type) return false;
-    return matchesCatalogSearch(
-      normalizedQuery,
-      `${listing.title} ${listing.description} ${listing.artisan.name}`,
-    );
-  });
-  const visibleListings = typeListings.filter(
-    (listing) => !category || listing.category_slug === category,
+  const ratingOf = (listing: ShowcaseListing) =>
+    listing.rating_summary?.review_count
+      ? listing.rating_summary.average_rating
+      : null;
+  const visibleListings = sortCatalogListings(
+    (listings ?? []).filter(
+      (listing) =>
+        (!type || listing.listing_type === type) &&
+        (!category || listing.category_slug === category) &&
+        matchesCatalogSearch(
+          normalizedQuery,
+          `${listing.title} ${listing.description} ${listing.artisan.name}`,
+        ),
+    ),
+    sort,
+    {
+      price: (listing) => {
+        const { priceUah, priceOnRequest } = getSavedListingPrice(listing);
+        return priceOnRequest ? null : priceUah;
+      },
+      rating: ratingOf,
+    },
   );
-  // Category chips always list every canonical category. Counts reflect
-  // real listings within the selected offer type (not the search text, so
-  // the navigation context survives a no-result search). Categories with
-  // no real listings but demo examples are labelled as example-only.
+  const sortOptions = catalogSortOptions
+    .filter(
+      ({ value }) =>
+        value !== "rating" ||
+        sort === "rating" ||
+        visibleListings.some((listing) => ratingOf(listing) !== null),
+    )
+    .map((option) => ({
+      ...option,
+      href: catalogCategoryHref(category, query, type, option.value),
+    }));
+  // Chips show only categories with real listings of the selected offer type,
+  // plus the open one. The search text does not change them, so the way out of
+  // a no-result search stays visible.
   const typeScopedListings = (listings ?? []).filter(
     (listing) => !type || listing.listing_type === type,
   );
-  const categories = vendorCategoryOptions.map((option) => ({
-    ...option,
-    count: typeScopedListings.filter(
-      ({ category_slug }) => category_slug === option.value,
-    ).length,
-    demoCount: demoProducts.filter(
-      (product) =>
-        product.categorySlug === option.value &&
-        (!type || demoListingType(product) === type),
-    ).length,
-  }));
+  const categories = vendorCategoryOptions
+    .map(({ value, label: name }) => ({
+      value,
+      name: shortCategoryLabels[value] ?? name,
+      count: typeScopedListings.filter(
+        ({ category_slug }) => category_slug === value,
+      ).length,
+    }))
+    .filter(({ value, count }) => count > 0 || value === category);
   // Demo examples follow the same category/type scope as real listings.
   // They stay hidden while a search query is present, so search results
   // remain real-only (previous behaviour, kept deliberately).
@@ -765,44 +819,33 @@ export async function ShowcaseCatalog({
     if (type && demoListingType(product) !== type) return false;
     return true;
   });
-  const showRealEmptyState = visibleListings.length === 0;
 
   return (
     <section className="page-section page-section--spacious showcase-catalog">
       <div className="page-shell showcase-stack">
         <div className="page-intro showcase-catalog__intro">
-          <p className="page-intro__eyebrow">Каталог</p>
           <h1>{label ?? "Вироби та послуги майстрів"}</h1>
         </div>
-        <BetaNotice compact />
-        <CatalogSearch
-          query={query}
-          type={type}
-          clearHref={catalogCategoryHref(category, "", type)}
-        />
+        <CatalogSearch query={query} type={type} sort={sort} />
         <nav className="showcase-catalog__category-nav" aria-label="Категорії">
           <ul className="chip-list">
             <li>
               <Link
                 className="chip"
-                href={catalogCategoryHref(undefined, query, type)}
+                href={catalogCategoryHref(undefined, query, type, sort)}
                 aria-current={category ? undefined : "page"}
               >
-                Усі ({typeScopedListings.length})
+                {`Усі (${typeScopedListings.length})`}
               </Link>
             </li>
-            {categories.map(({ value, label: name, count, demoCount }) => (
+            {categories.map(({ value, name, count }) => (
               <li key={value}>
                 <Link
-                  className={
-                    count === 0 && demoCount > 0
-                      ? "chip chip--examples-only"
-                      : "chip"
-                  }
-                  href={catalogCategoryHref(value, query, type)}
+                  className="chip"
+                  href={catalogCategoryHref(value, query, type, sort)}
                   aria-current={category === value ? "page" : undefined}
                 >
-                  {`${name} · Позиції: ${count} · Приклади: ${demoCount}`}
+                  {`${name} (${count})`}
                 </Link>
               </li>
             ))}
@@ -810,67 +853,57 @@ export async function ShowcaseCatalog({
         </nav>
         <nav aria-label="Тип пропозиції">
           <ul className="chip-list">
-            <li>
-              <Link
-                className="chip"
-                href={catalogCategoryHref(category, query)}
-                aria-current={!type ? "page" : undefined}
-              >
-                Усі типи
-              </Link>
-            </li>
-            <li>
-              <Link
-                className="chip"
-                href={catalogCategoryHref(category, query, "product")}
-                aria-current={type === "product" ? "page" : undefined}
-              >
-                Вироби
-              </Link>
-            </li>
-            <li>
-              <Link
-                className="chip"
-                href={catalogCategoryHref(category, query, "service")}
-                aria-current={type === "service" ? "page" : undefined}
-              >
-                Послуги
-              </Link>
-            </li>
+            {(
+              [
+                [undefined, "Усі типи"],
+                ["product", "Вироби"],
+                ["service", "Послуги"],
+              ] as const
+            ).map(([value, name]) => (
+              <li key={name}>
+                <Link
+                  className="chip"
+                  href={catalogCategoryHref(category, query, value, sort)}
+                  aria-current={type === value ? "page" : undefined}
+                >
+                  {name}
+                </Link>
+              </li>
+            ))}
           </ul>
         </nav>
         {listings ? (
           <>
-            <p
-              className="showcase-result-count"
-              role="status"
-              aria-live="polite"
-            >
-              {normalizedQuery
-                ? `Знайдено реальних позицій: ${visibleListings.length}`
-                : `Реальних позицій: ${visibleListings.length}${
-                    visibleDemoProducts.length > 0
-                      ? ` · прикладів: ${visibleDemoProducts.length}`
-                      : ""
-                  }`}
-            </p>
-            {visibleListings.length > 0 || showRealEmptyState ? (
-              <div className="showcase-catalog__results-heading">
-                <p className="section-heading__eyebrow">Реальні оголошення</p>
-                <h2>
-                  {category
-                    ? "Схвалені позиції в цій категорії"
-                    : "Схвалені позиції майстрів"}
-                </h2>
-              </div>
-            ) : null}
-            {visibleListings.length ? (
+            <h2 className="visually-hidden">Позиції майстрів</h2>
+            <div className="showcase-catalog__toolbar">
+              <p
+                className="showcase-result-count"
+                role="status"
+                aria-live="polite"
+              >
+                {normalizedQuery
+                  ? `Знайдено: ${visibleListings.length}`
+                  : positions(visibleListings.length)}
+              </p>
+              {normalizedQuery && visibleListings.length > 0 ? (
+                <Link
+                  className="text-link"
+                  href={catalogCategoryHref(category, "", type, sort)}
+                >
+                  Очистити пошук
+                </Link>
+              ) : null}
+              {visibleListings.length > 1 ? (
+                <CatalogSortSelect current={sort} options={sortOptions} />
+              ) : null}
+            </div>
+            {visibleListings.length > 0 ? (
               <ListingGrid
                 listings={visibleListings}
-                query={query}
-                returnTo={catalogCategoryHref(category, query, type)}
+                returnTo={catalogCategoryHref(category, query, type, sort)}
+                firstScreen
               />
-            ) : showRealEmptyState ? (
+            ) : (
               <EmptyState
                 title={
                   normalizedQuery
@@ -879,7 +912,7 @@ export async function ShowcaseCatalog({
                 }
                 description={
                   normalizedQuery
-                    ? "Пошук працює лише серед реальних оголошень — демонстраційні приклади під час пошуку приховані. Змініть слова, очистіть пошук або оберіть категорію вище."
+                    ? "Змініть слова, очистіть пошук або оберіть категорію вище."
                     : "Оберіть інший тип пропозиції або категорію."
                 }
                 {...(normalizedQuery
@@ -888,16 +921,18 @@ export async function ShowcaseCatalog({
                         category,
                         "",
                         type,
+                        sort,
                       ) as `/${string}`,
                       linkLabel: "Очистити пошук",
                     }
                   : {})}
               />
-            ) : null}
+            )}
           </>
         ) : (
           <Unavailable />
         )}
+        <BetaNotice compact />
         {!normalizedQuery && visibleDemoProducts.length > 0 ? (
           <details className="showcase-demo-disclosure" data-demo-disclosure>
             <summary>
@@ -942,11 +977,12 @@ export async function ShowcaseListingView({
 
   const { artisan } = listing;
   const savedPrice = getSavedListingPrice(listing);
+  const ratingSummary =
+    serviceReviews?.rating_summary ?? listing.rating_summary;
   const details = [
     ["Формат", formatListingServiceFormats(listing)],
     ["Тривалість", listing.listing_type === "service" ? listing.duration : ""],
     ["Участь", formatListingParticipation(listing)],
-    ["Де", artisan.location],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
 
   return (
@@ -967,27 +1003,6 @@ export async function ShowcaseListingView({
           className={`${styles["listingLayout"]} product-detail-layout`}
           data-listing-detail
         >
-          <header className={styles["listingIntro"]}>
-            <p className="card__eyebrow">
-              {artisanListingTypeLabels[listing.listing_type]}
-            </p>
-            <h1>{listing.title}</h1>
-            <p>
-              <Link className="text-link" href={`/people/${artisan.handle}`}>
-                {artisan.name}
-              </Link>
-            </p>
-            <p className="showcase-rating">
-              <RatingPill
-                summary={
-                  serviceReviews?.rating_summary ?? listing.rating_summary
-                }
-              />
-            </p>
-            <a className={styles["inquiryJump"]} href="#showcase-inquiry">
-              Написати майстру
-            </a>
-          </header>
           <div className={styles["gallery"]}>
             <ListingGallery
               listing={{
@@ -997,33 +1012,61 @@ export async function ShowcaseListingView({
               }}
             />
           </div>
+          <header className={styles["listingIntro"]}>
+            <p className="card__eyebrow">
+              {artisanListingTypeLabels[listing.listing_type]}
+            </p>
+            <h1>{listing.title}</h1>
+            <p className="showcase-price">{savedPrice.priceLabel}</p>
+            {ratingSummary && ratingSummary.review_count >= 1 ? (
+              <p className="showcase-rating">
+                <RatingPill summary={ratingSummary} />
+              </p>
+            ) : null}
+            <div className={`card-maker-row ${styles["maker"]}`}>
+              <MakerAvatar
+                name={artisan.name}
+                photo={artisan.photo}
+                handle={artisan.handle}
+              />
+              <div>
+                <Link className="text-link" href={`/people/${artisan.handle}`}>
+                  {artisan.name}
+                </Link>
+                {artisan.location ? <p>{artisan.location}</p> : null}
+              </div>
+            </div>
+            <div className={styles["introActions"]}>
+              <InquiryBar
+                price={savedPrice.priceLabel}
+                targetId="showcase-inquiry"
+              />
+              <SaveButton
+                showLabel
+                priceOnRequest={savedPrice.priceOnRequest}
+                priceLabel={savedPrice.priceLabel}
+                isShowcase
+                product={{
+                  id: listing.id,
+                  slug: listing.id,
+                  categorySlug: listing.category_slug,
+                  name: listing.title,
+                  description: listing.description,
+                  priceUah: savedPrice.priceUah,
+                  provider: {
+                    handle: artisan.handle,
+                    name: artisan.name,
+                    region: artisan.location ?? undefined,
+                  },
+                  isSynthetic: false,
+                }}
+              />
+            </div>
+          </header>
 
           <div
             className={`${styles["detailInfo"]} product-detail-info showcase-stack`}
           >
-            <p className="showcase-price">
-              {formatListingPrice(listing) ?? "Ціна за запитом"}
-            </p>
-            <SaveButton
-              showLabel
-              priceOnRequest={savedPrice.priceOnRequest}
-              priceLabel={savedPrice.priceLabel}
-              isShowcase
-              product={{
-                id: listing.id,
-                slug: listing.id,
-                categorySlug: listing.category_slug,
-                name: listing.title,
-                description: listing.description,
-                priceUah: savedPrice.priceUah,
-                provider: {
-                  handle: listing.artisan.handle,
-                  name: listing.artisan.name,
-                  region: listing.artisan.location ?? undefined,
-                },
-                isSynthetic: false,
-              }}
-            />
             {details.length > 0 ? (
               <dl className="data-list">
                 {details.map(([term, value]) => (
@@ -1106,9 +1149,12 @@ export async function ShowcaseArtisanView({ handle }: { handle: string }) {
                 {entry.artisan.photo ? (
                   <img
                     className="artisan-profile-photo__image"
-                    src={getPublicArtisanPhotoUrl(
-                      entry.artisan.handle,
-                      entry.artisan.photo.id,
+                    src={photoUrlWithWidth(
+                      getPublicArtisanPhotoUrl(
+                        entry.artisan.handle,
+                        entry.artisan.photo.id,
+                      ),
+                      480,
                     )}
                     alt={`Фото майстра: ${entry.artisan.name}`}
                     width={entry.artisan.photo.width ?? undefined}

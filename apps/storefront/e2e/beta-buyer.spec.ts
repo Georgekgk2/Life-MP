@@ -151,7 +151,7 @@ test.describe("beta buyer catalog", () => {
       page.getByRole("link", { name: "Усі (1)", exact: true }),
     ).toBeVisible();
     const category = page.getByRole("link", {
-      name: "Тілесні практики та відновлення · Позиції: 1 · Приклади: 2",
+      name: "Тілесні практики (1)",
     });
     await expect(category).toBeVisible();
     const categoryCount = 1;
@@ -159,7 +159,7 @@ test.describe("beta buyer catalog", () => {
     await category.click();
     await expect(page).toHaveURL(/\/catalog\/tilesni-praktyky\?type=service/);
     await expect(page.locator(".showcase-result-count")).toContainText(
-      `Реальних позицій: ${categoryCount}`,
+      `${categoryCount} позиція`,
     );
     await expect(
       page.locator("main article:not([data-demo-product])"),
@@ -167,7 +167,7 @@ test.describe("beta buyer catalog", () => {
 
     await page.goto("/catalog?type=service&q=чашка");
     await expect(page.locator(".showcase-result-count")).toContainText(
-      "Знайдено реальних позицій: 0",
+      "Знайдено: 0",
     );
     // Category navigation stays visible in the no-result state (UX audit F2).
     await expect(page.locator('nav[aria-label="Категорії"]')).toBeVisible();
@@ -184,7 +184,7 @@ test.describe("beta buyer catalog", () => {
     await expect(firstListing).toBeVisible();
     const box = await firstListing.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.y).toBeLessThan(700);
+    expect(box!.y).toBeLessThan(400);
   });
 
   test("shows demo people expanded in heading navigation", async ({ page }) => {

@@ -147,7 +147,7 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **P2.0**                                      | Архітектурний дизайн та специфікація (цей ADR)                                   | **Accepted**                                       |
 | **P2.1**                                      | Реалізація CI-публікації в GHCR (`release-images.yml`, оновлення сканера)        | **Completed & Runtime-Verified** (Run 34562907779) |
-| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-ae174cc)** |
+| **P2.2**                                      | Перехід `docker-compose.prod.yml` на незмінні дайджести                          | **Current candidate pins (DEMO-UPDATE-3e459ee)** |
 | **Scoped Demo Update (DEMO-UPDATE-ed8b2e68)** | Попередня промоція public-demo через hash-bound скрипт                           | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-7226ce7)**  | Попередній exact-scope checkout update public-demo                               | **Closed / Runtime-Verified (2026-10-02)**         |
 | **Scoped Demo Update (DEMO-UPDATE-3b2c22e)**  | Backport braces із межею глибини для client-demo                                 | **Closed / Runtime-Verified (2026-10-03)**         |
@@ -224,3 +224,4 @@
 | **Scoped Demo Update (DEMO-UPDATE-c72d13c)** | Сторінка IT-послуг оператора `/it-services` з цінами в ₴ і посилання у футері (PR #327), `.gitleaksignore` для тестових фікстур (PR #326); run 50462956300; без міграцій | **Promoted and verified 19.12.2026** (живий запит до AI-моделі не виконувався) |
 | **Scoped Demo Update (DEMO-UPDATE-34ed8c1)** | Умови повернення коштів за IT-послуги ФОП і узгоджені тексти про оплату (PR #330); run 50503080336; без міграцій | **Promoted and verified 19.12.2026** (живий запит до AI-моделі не виконувався) |
 | **Scoped Demo Update (DEMO-UPDATE-ae174cc)** | 26 комітів після `34ed8c1`, зокрема запити до майстрів і міграція для строків зберігання запитів (PR #353); run 51321284650; `Migration20261220100000` | **Promoted and verified 23.12.2026** (живий запит до AI-моделі не виконувався) |
+| **Scoped Demo Update (DEMO-UPDATE-3e459ee)** | Обрізані тексти карток, фільтр кабінету й перекрите мобільне меню (PR #368, образи PR #370); run 51440359344; без міграцій | **Promoted and verified 24.12.2026** (живий запит до AI-моделі не виконувався) |

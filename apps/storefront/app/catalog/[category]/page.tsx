@@ -10,6 +10,7 @@ import {
 } from "@/components";
 import { getCatalogSnapshot, resolveCatalogView } from "@/catalog/server";
 import { getCategoryLabel, isShowcaseEnabled } from "@/showcase/server";
+import { firstParam, parseCatalogSort } from "@/showcase/catalog-navigation";
 import { ShowcaseCatalog } from "@/showcase/views";
 import { categories as fixtureCategories } from "@/fixtures";
 
@@ -62,15 +63,24 @@ export default async function CategoryPage({
   params,
   searchParams,
 }: CategoryPageProps & {
-  searchParams?: Promise<{ q?: string; type?: string }>;
+  searchParams?: Promise<{
+    q?: string | string[];
+    type?: string;
+    sort?: string;
+  }>;
 }) {
   const { category: categorySlug } = await params;
-  const { q = "", type } = (await searchParams) ?? {};
+  const { q, type, sort } = (await searchParams) ?? {};
   const listingType =
     type === "product" || type === "service" ? type : undefined;
   if (isShowcaseEnabled()) {
     return (
-      <ShowcaseCatalog category={categorySlug} query={q} type={listingType} />
+      <ShowcaseCatalog
+        category={categorySlug}
+        query={firstParam(q)}
+        type={listingType}
+        sort={parseCatalogSort(sort)}
+      />
     );
   }
 

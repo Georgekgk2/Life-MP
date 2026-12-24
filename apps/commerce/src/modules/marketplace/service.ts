@@ -2012,9 +2012,15 @@ class MarketplaceModuleService extends MedusaService({
     }
   }
 
+  /**
+   * A dialogue outlives its listing: once the artisan deletes the listing, both
+   * sides still need its title and the artisan's name (the inquiry lists already
+   * show them). Service reviews must keep the default, which hides deleted rows.
+   */
   protected async fetchInquiryListingInfo(
     manager: EntityManager,
     listingId: unknown,
+    options: { includeDeleted?: boolean } = {},
   ): Promise<Record<string, unknown> | null> {
     if (typeof listingId !== "string" || listingId === "") return null;
     const [row] = await manager.execute<Record<string, unknown>[]>(
@@ -2023,7 +2029,9 @@ class MarketplaceModuleService extends MedusaService({
               vendor."name" AS "vendor_name"
        FROM "catalog_listing" AS listing
        LEFT JOIN "vendor" AS vendor ON vendor."id" = listing."vendor_id"
-       WHERE listing."id" = ? AND listing."deleted_at" IS NULL
+       WHERE listing."id" = ?${
+         options.includeDeleted ? "" : ' AND listing."deleted_at" IS NULL'
+       }
        LIMIT 1`,
       [listingId],
     );
@@ -2304,6 +2312,7 @@ class MarketplaceModuleService extends MedusaService({
     const listingInfo = await this.fetchInquiryListingInfo(
       manager,
       row["listing_id"],
+      { includeDeleted: true },
     );
     return toVendorInquiryThread(
       { ...row, vendor_last_read_at: now },
@@ -2419,6 +2428,7 @@ class MarketplaceModuleService extends MedusaService({
     const listingInfo = await this.fetchInquiryListingInfo(
       manager,
       row["listing_id"],
+      { includeDeleted: true },
     );
     if (from === to) {
       const messages = await this.fetchInquiryMessages(manager, row["id"]);
@@ -2553,6 +2563,7 @@ class MarketplaceModuleService extends MedusaService({
     const listingInfo = await this.fetchInquiryListingInfo(
       manager,
       row["listing_id"],
+      { includeDeleted: true },
     );
     const thread = toBuyerInquiryThread(
       { ...row, buyer_last_read_at: now },
@@ -2794,6 +2805,7 @@ class MarketplaceModuleService extends MedusaService({
     const listingInfo = await this.fetchInquiryListingInfo(
       manager,
       row["listing_id"],
+      { includeDeleted: true },
     );
     const thread = toBuyerInquiryThread(
       { ...row, buyer_last_read_at: now },

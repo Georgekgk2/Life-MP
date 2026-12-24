@@ -71,6 +71,7 @@ function reviewRow(overrides: Record<string, unknown> = {}) {
 type HandlerOptions = {
   row?: Record<string, unknown> | null;
   listingType?: string;
+  listingDeleted?: boolean;
   existingReview?: Record<string, unknown> | null;
   publicReviews?: Record<string, unknown>[];
   listingRatings?: Record<string, unknown>[];
@@ -117,6 +118,12 @@ function buildService(options: HandlerOptions = {}) {
       return row["buyer_token_hash"] === params[0] ? [row] : [];
     }
     if (query.includes('FROM "catalog_listing"')) {
+      if (
+        options.listingDeleted &&
+        query.includes('listing."deleted_at" IS NULL')
+      ) {
+        return [];
+      }
       return [
         {
           listing_title: "Послуга масажу",
@@ -535,6 +542,14 @@ describe("MarketplaceModuleService service reviews", () => {
       await internals(product.service).getBuyerInquiryReviewState(
         "inq_1",
         product.tx,
+      ),
+    ).toMatchObject({ eligible: false, reason: "not_service" });
+
+    const deleted = buildService({ row: inquiryRow(), listingDeleted: true });
+    expect(
+      await internals(deleted.service).getBuyerInquiryReviewState(
+        "inq_1",
+        deleted.tx,
       ),
     ).toMatchObject({ eligible: false, reason: "not_service" });
 

@@ -6811,6 +6811,11 @@
       padding: var(--space-4);
     }
 
+    /* In a column the 20rem flex-basis becomes height and leaves a blank gap. */
+    .inquiry-thread__meta {
+      flex: none;
+    }
+
     .inquiry-thread__header-actions,
     .artisan-inquiries__actions-bar {
       width: 100%;

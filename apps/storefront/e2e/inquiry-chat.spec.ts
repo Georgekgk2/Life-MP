@@ -229,6 +229,66 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("dialogue keeps page gutters on a phone and hides unknown names", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/inquiry/api/exchange", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          thread: {
+            id: "inq_test_deleted",
+            listing_id: "lst_deleted",
+            listing_title: null,
+            listing_type: "product",
+            vendor_name: null,
+            buyer_name: "Оксана",
+            quote_label: null,
+            quote_price_uah: 100,
+            status: "new",
+            completed_at: null,
+            last_message_at: "2026-12-14T10:05:00Z",
+            messages: [
+              {
+                id: "msg_vendor",
+                inquiry_id: "inq_test_deleted",
+                sender: "vendor",
+                body: "Доброго дня!",
+                created_at: "2026-12-14T10:05:00Z",
+              },
+            ],
+          },
+        }),
+      }),
+    );
+
+    await page.goto(`/inquiry#t=${MOCK_TOKEN}`);
+    const header = page.locator(".inquiry-thread__header");
+    await expect(header).toContainText("Варіант: Основний · 100 ₴");
+    await expect(header).not.toContainText("Майстер:");
+    await expect(header).not.toContainText("Позиція:");
+    await expect(page.locator(".inquiry-message__sender")).toHaveText(
+      "Майстер",
+    );
+
+    const box = await header.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(12);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390 - 12);
+    // The details column must be as tall as its text, with no blank gap.
+    const gap = await header.evaluate((element) => {
+      const details = element.querySelector(".inquiry-thread__details")!;
+      const actions = element.querySelector(".inquiry-thread__header-actions")!;
+      return (
+        actions.getBoundingClientRect().top -
+        details.getBoundingClientRect().bottom
+      );
+    });
+    expect(gap).toBeLessThanOrEqual(32);
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("buyer can retry a transient token exchange failure after the URL is scrubbed", async ({
     page,
   }) => {

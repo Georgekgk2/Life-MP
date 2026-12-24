@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   createSemaphore,
   detectListingImageFormat,
+  forgetResizedImages,
+  getResizedImage,
+  parsePublicImageWidth,
   processListingImage,
 } from "../src/modules/marketplace/listing-media-image.js";
 
@@ -183,5 +186,78 @@ describe("createSemaphore", () => {
       "fulfilled",
     ]);
     await expect(run(async () => "done")).resolves.toBe("done");
+  });
+});
+
+describe("resized public photos", () => {
+  it("accepts only the listed widths", () => {
+    expect(parsePublicImageWidth("480")).toBe(480);
+    for (const value of [undefined, "", "481", "0480", "-1", ["480", "640"]]) {
+      expect(parsePublicImageWidth(value)).toBeNull();
+    }
+  });
+
+  it("shrinks a wide photo and never enlarges a small one", async () => {
+    const wide = await solidImage(1600, 800).webp().toBuffer();
+    const small = await solidImage(100, 50).png().toBuffer();
+    const resized = await getResizedImage("wide", 480, async () => wide);
+    const kept = await getResizedImage("small", 480, async () => small);
+
+    expect(await sharp(resized).metadata()).toMatchObject({
+      format: "webp",
+      width: 480,
+      height: 240,
+    });
+    expect(await sharp(kept).metadata()).toMatchObject({ width: 100 });
+  });
+
+  it("reads the original once per width until the photo is deleted", async () => {
+    const original = await solidImage(800, 800).webp().toBuffer();
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      return original;
+    };
+
+    await Promise.all([
+      getResizedImage("cached", 160, read),
+      getResizedImage("cached", 160, read),
+    ]);
+    await getResizedImage("cached", 160, read);
+    expect(reads).toBe(1);
+
+    await getResizedImage("cached", 480, read);
+    expect(reads).toBe(2);
+
+    forgetResizedImages("cached");
+    await getResizedImage("cached", 160, read);
+    expect(reads).toBe(3);
+  });
+
+  it("does not cache a photo deleted while it is being resized", async () => {
+    const original = await solidImage(800, 800).webp().toBuffer();
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      return original;
+    };
+
+    const running = getResizedImage("deleted", 160, read);
+    forgetResizedImages("deleted");
+    await expect(running).resolves.toBeInstanceOf(Buffer);
+    await getResizedImage("deleted", 160, read);
+    expect(reads).toBe(2);
+  });
+
+  it("does not cache a failed read", async () => {
+    await expect(
+      getResizedImage("flaky", 480, async () => {
+        throw new Error("storage is down");
+      }),
+    ).rejects.toThrow("storage is down");
+    const original = await solidImage(600, 600).webp().toBuffer();
+    await expect(
+      getResizedImage("flaky", 480, async () => original),
+    ).resolves.toBeInstanceOf(Buffer);
   });
 });

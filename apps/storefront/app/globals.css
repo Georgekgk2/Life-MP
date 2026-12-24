@@ -5481,10 +5481,11 @@
   }
 
   .showcase-catalog .showcase-stack {
-    gap: var(--space-1);
+    gap: var(--space-2);
   }
 
   .showcase-catalog__beta-notice {
+    margin-top: var(--space-4);
     padding: var(--space-2) var(--space-3);
   }
 
@@ -5496,14 +5497,34 @@
     margin: 0;
   }
 
-  .showcase-catalog__results-heading {
-    display: grid;
-    gap: var(--space-1);
+  .showcase-catalog .catalog-search-input {
+    padding-inline: 0.875rem;
   }
 
-  .showcase-catalog__results-heading h2,
-  .showcase-catalog__results-heading p {
-    margin: 0;
+  .showcase-catalog__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-height: 2.75rem;
+  }
+
+  .showcase-catalog__sort {
+    min-height: 2.75rem;
+    max-width: 100%;
+    margin-left: auto;
+    padding: 0.375rem 0.5rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .showcase-catalog__sort:focus-visible {
+    outline: 3px solid var(--color-focus, #306b54);
+    outline-offset: 2px;
   }
 
   .showcase-catalog__category-nav .chip-list {
@@ -8185,30 +8206,6 @@
      UX audit fixes (2026-12-15, findings F1–F12)
      ============================================================ */
 
-  /* Catalog: search scope hint + denser results heading */
-  .catalog-search-hint {
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    line-height: var(--leading-snug);
-  }
-
-  .showcase-catalog__results-heading {
-    margin-top: var(--space-1);
-  }
-
-  .showcase-catalog__results-heading h2 {
-    font-size: clamp(1.35rem, 3vw, 1.75rem);
-    line-height: var(--leading-snug);
-  }
-
-  /* Category chips: example-only categories read as muted placeholders */
-  .chip--examples-only {
-    border-style: dashed;
-    background: transparent;
-    color: var(--color-ink-subtle);
-  }
-
   /* An implicit grid column grows to its longest nowrap line and pushes card
      text past the edge; a bounded track keeps wrapping and ellipsis working. */
   .card__content {
@@ -8250,16 +8247,17 @@
     line-height: var(--leading-snug);
   }
 
+  /* The narrowest phones: the maker's name needs the avatar's room. */
+  @media (max-width: 22rem) {
+    .showcase-grid .card-maker-avatar {
+      display: none;
+    }
+  }
+
   @media (max-width: 48rem) {
     .showcase-grid .card__eyebrow {
       font-size: var(--text-xs);
       letter-spacing: 0.06em;
-    }
-
-    /* Two columns leave room for a few words only; the listing page has
-       the full description. */
-    .showcase-grid .product-card .card__description {
-      display: none;
     }
   }
 
@@ -8338,6 +8336,16 @@
       height: 2.75rem;
       padding: 0;
       border-radius: 9999px;
+    }
+
+    /* The offer page pins «Написати майстру» to the bottom of the screen. */
+    :root:has([data-inquiry-bar="visible"]) {
+      scroll-padding-bottom: 5rem;
+    }
+
+    :root:has([data-inquiry-bar="visible"])
+      .chatbot-fab:not(.chatbot-fab--open) {
+      bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
     }
 
     .chatbot-fab__label {

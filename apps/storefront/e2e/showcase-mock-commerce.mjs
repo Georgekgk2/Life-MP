@@ -1,11 +1,30 @@
 // Minimal stand-in for the commerce showcase API used by showcase.spec.ts.
 import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
+import { crc32, deflateSync } from "node:zlib";
 
-const PIXEL = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
+/** Black 4:3 PNG of the requested width, like a resized photo. */
+function photo(width) {
+  const height = Math.round((width * 3) / 4);
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const frame = Buffer.alloc(body.length + 8);
+    frame.writeUInt32BE(data.length, 0);
+    body.copy(frame, 4);
+    frame.writeUInt32BE(crc32(body), body.length + 4);
+    return frame;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 const artisan = {
   handle: "hlyna",
@@ -26,7 +45,7 @@ const listings = [
       { label: "250 мл", price_uah: 350 },
       { label: "400 мл", price_uah: 450 },
     ],
-    media: [{ id: "med_1", width: 1, height: 1 }],
+    media: [{ id: "med_1", width: 1600, height: 1200 }],
     artisan: {
       ...artisan,
       public_contacts: {
@@ -58,9 +77,9 @@ createServer((req, res) => {
         listings,
       }),
     );
-  } else if (req.url?.endsWith("/media/med_1/content")) {
+  } else if (/\/media\/med_1\/content(\?w=\d+)?$/u.test(req.url ?? "")) {
     res.writeHead(200, { "Content-Type": "image/png" });
-    res.end(PIXEL);
+    res.end(photo(Number(req.url.split("?w=")[1] ?? 1600)));
   } else if (req.method === "POST" && req.url?.endsWith("/inquiries")) {
     let body = "";
     req.on("data", (chunk) => (body += chunk));

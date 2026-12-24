@@ -6,13 +6,14 @@ import {
   isValidResourceId,
   notFoundResponse,
 } from "@/lib/artisan-bff";
+import { forwardedPhotoWidth } from "@/lib/photo-sizes";
 import { isShowcaseEnabled } from "@/showcase/server";
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MEDIA_TIMEOUT_MS = 30_000;
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string; mediaId: string }> },
 ): Promise<NextResponse> {
   const { id, mediaId } = await params;
@@ -27,7 +28,7 @@ export async function GET(
   }
 
   const response = await fetchCommerce(
-    `${backend}/public/showcase/listings/${id}/media/${mediaId}/content`,
+    `${backend}/public/showcase/listings/${id}/media/${mediaId}/content${forwardedPhotoWidth(request.url)}`,
     { method: "GET" },
     MEDIA_TIMEOUT_MS,
   );

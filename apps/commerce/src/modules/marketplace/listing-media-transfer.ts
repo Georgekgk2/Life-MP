@@ -15,13 +15,18 @@ import {
   assertMediaStorageAvailable,
   LISTING_MEDIA_MAX_BYTES,
   LISTING_MEDIA_MAX_FILES,
+  ListingMediaError,
   listingMediaErrors,
   toVendorListingMedia,
   toVendorProfilePhoto,
   type VendorListingMedia,
   type VendorProfilePhoto,
 } from "./listing-media.js";
-import { processListingImage } from "./listing-media-image.js";
+import {
+  forgetResizedImages,
+  getResizedImage,
+  processListingImage,
+} from "./listing-media-image.js";
 
 type Scope = MedusaRequest["scope"];
 type VendorMembership = Parameters<typeof assertVendorListingAccess>[0];
@@ -85,7 +90,7 @@ function resolveFileService(scope: Scope): IFileModuleService {
 /** Logs the error class only: provider messages may contain storage details. */
 function logStorageFailure(
   scope: Scope,
-  operation: "upload" | "delete" | "read",
+  operation: "upload" | "delete" | "read" | "resize",
   listingId: string,
   error: unknown,
 ): void {
@@ -101,6 +106,7 @@ async function removeStoredObject(
   listingId: string,
   storageKey: string,
 ): Promise<void> {
+  forgetResizedImages(storageKey);
   try {
     await resolveFileService(scope).deleteFiles(storageKey);
   } catch (error) {
@@ -345,24 +351,47 @@ export async function deleteListingMedia(
 export async function sendStoredImageContent(
   req: MedusaRequest,
   res: MedusaResponse,
-  params: { storageKey: string; mimeType: string; logSubject: string },
+  params: {
+    storageKey: string;
+    mimeType: string;
+    logSubject: string;
+    /** Already validated with `parsePublicImageWidth`. */
+    width?: number | null;
+  },
 ): Promise<void> {
   assertMediaStorageAvailable();
 
-  let content: Buffer;
-  try {
-    content = await resolveFileService(req.scope).getAsBuffer(
-      params.storageKey,
-    );
-  } catch (error) {
-    logStorageFailure(req.scope, "read", params.logSubject, error);
-    throw listingMediaErrors.storageFailed();
+  const readOriginal = async (): Promise<Buffer> => {
+    try {
+      return await resolveFileService(req.scope).getAsBuffer(params.storageKey);
+    } catch (error) {
+      logStorageFailure(req.scope, "read", params.logSubject, error);
+      throw listingMediaErrors.storageFailed();
+    }
+  };
+
+  let content: Buffer | null = null;
+  let mimeType = params.mimeType;
+  if (params.width) {
+    try {
+      content = await getResizedImage(
+        params.storageKey,
+        params.width,
+        readOriginal,
+      );
+      mimeType = "image/webp";
+    } catch (error) {
+      if (error instanceof ListingMediaError) throw error;
+      // A photo that cannot be resized is still served in full size.
+      logStorageFailure(req.scope, "resize", params.logSubject, error);
+    }
   }
+  content ??= await readOriginal();
 
   res
     .status(200)
     .set({
-      "Content-Type": params.mimeType,
+      "Content-Type": mimeType,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, max-age=3600",
       "Content-Disposition": "inline",
@@ -380,6 +409,7 @@ export async function sendListingMediaContent(
   scope: {
     vendorId?: string;
     media?: { storage_key: string; mime_type: string };
+    width?: number | null;
   } = {},
 ): Promise<void> {
   const listingId = req.params["listing_id"] as string;
@@ -396,5 +426,6 @@ export async function sendListingMediaContent(
     storageKey: media["storage_key"] as string,
     mimeType: media["mime_type"] as string,
     logSubject: listingId,
+    width: scope.width ?? null,
   });
 }

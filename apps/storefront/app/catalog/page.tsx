@@ -9,6 +9,7 @@ import {
 } from "@/components";
 import { getCatalogSnapshot, resolveCatalogView } from "@/catalog/server";
 import { isShowcaseEnabled } from "@/showcase/server";
+import { firstParam, parseCatalogSort } from "@/showcase/catalog-navigation";
 import { ShowcaseCatalog } from "@/showcase/views";
 
 export const dynamic = "force-dynamic";
@@ -30,13 +31,23 @@ export function generateMetadata(): Metadata {
 export default async function CatalogPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ q?: string; type?: string }>;
+  searchParams?: Promise<{
+    q?: string | string[];
+    type?: string;
+    sort?: string;
+  }>;
 }) {
-  const { q = "", type } = (await searchParams) ?? {};
+  const { q, type, sort } = (await searchParams) ?? {};
   const listingType =
     type === "product" || type === "service" ? type : undefined;
   if (isShowcaseEnabled())
-    return <ShowcaseCatalog query={q} type={listingType} />;
+    return (
+      <ShowcaseCatalog
+        query={firstParam(q)}
+        type={listingType}
+        sort={parseCatalogSort(sort)}
+      />
+    );
 
   const catalogView = resolveCatalogView(await getCatalogSnapshot());
 

@@ -1,8 +1,8 @@
 .listingLayout:global(.product-detail-layout) {
   display: grid;
   grid-template-areas:
-    "intro"
     "gallery"
+    "intro"
     "details";
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
@@ -15,6 +15,34 @@
 
 .listingIntro h1 {
   margin-block: 0.25rem 0.5rem;
+}
+
+.maker {
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+.maker > div {
+  min-width: 0;
+}
+
+/* The link above is 44px tall for touch; pull the city closer. */
+.maker p {
+  margin: -0.625rem 0 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.introActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.inquiryBarPrice {
+  display: none;
 }
 
 .gallery {
@@ -44,7 +72,6 @@
   min-height: 44px;
   align-items: center;
   justify-content: center;
-  margin-top: 0.5rem;
   padding: 0.65rem 1rem;
   border-radius: var(--radius-md);
   color: var(--color-on-primary, #fff);
@@ -116,6 +143,40 @@
 }
 
 @media (max-width: 47.99rem) {
+  /* Under the assistant (z-index 850), above the page. */
+  .inquiryBar {
+    position: fixed;
+    z-index: 840;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 0.625rem 1rem calc(0.625rem + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .inquiryBar[data-inquiry-bar="hidden"] {
+    visibility: hidden;
+  }
+
+  .inquiryBarPrice {
+    display: block;
+    min-width: 0;
+    color: var(--color-primary-strong);
+    font-size: 0.875rem;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .inquiryBar .inquiryJump {
+    flex: 0 0 auto;
+  }
+
   .listingLayout:global(.product-detail-layout) {
     gap: var(--space-4);
   }
@@ -136,6 +197,7 @@
     grid-template-areas:
       "gallery intro"
       "gallery details";
+    grid-template-rows: auto 1fr;
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
     gap: var(--space-8) var(--space-10);
   }

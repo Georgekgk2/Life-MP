@@ -30,7 +30,7 @@ test.describe("public showcase", () => {
 
     await page
       .getByRole("link", {
-        name: "Кераміка та посуд · Позиції: 1 · Приклади: 4",
+        name: "Кераміка та посуд (1)",
       })
       .click();
     await expect(page).toHaveURL(/\/catalog\/keramika-i-posud\?q=/);
@@ -159,6 +159,10 @@ test.describe("public showcase", () => {
       page.getByText(/не можна замовити через кошик.*це не створює замовлення/),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Кошик/ })).toHaveCount(0);
+    // Only categories with real listings get a chip.
+    await expect(
+      page.getByRole("navigation", { name: "Категорії" }).getByRole("link"),
+    ).toHaveText(["Усі (2)", "Тілесні практики (1)", "Кераміка та посуд (1)"]);
 
     const disclosure = page.locator("[data-demo-disclosure]");
     await expect(disclosure).toBeVisible();
@@ -180,7 +184,7 @@ test.describe("public showcase", () => {
 
     await page
       .getByRole("link", {
-        name: "Кераміка та посуд · Позиції: 1 · Приклади: 4",
+        name: "Кераміка та посуд (1)",
       })
       .click();
     await expect(page).toHaveURL(/keramika-i-posud$/);
@@ -352,34 +356,120 @@ test.describe("public showcase", () => {
     ).toHaveCount(0);
   });
 
-  test("mobile listing shows its title and inquiry link before a compact gallery", async ({
+  test("mobile offer starts with the photo and price and pins one inquiry link", async ({
     page,
   }) => {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/catalog/keramika-i-posud/lst_cup");
 
-      const intro = page
-        .locator("[data-listing-detail]")
-        .locator("header")
-        .filter({
-          has: page.getByRole("link", { name: "Написати майстру" }),
-        });
-      const title = intro.getByRole("heading", { level: 1 });
-      const jump = page.getByRole("link", { name: "Написати майстру" });
-      await expect(title).toBeVisible();
-      await expect(jump).toBeVisible();
-      expect((await title.boundingBox())?.y).toBeLessThan(400);
-      expect((await jump.boundingBox())?.y).toBeLessThan(600);
+      const top = async (selector: string) =>
+        (await page.locator(`[data-listing-detail] ${selector}`).boundingBox())!
+          .y;
+      const order = [
+        await top(".showcase-gallery__active"),
+        await top("h1"),
+        await top("header .showcase-price"),
+        await top("header .card-maker-row"),
+      ];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(order[2]).toBeLessThan(700);
 
-      const image = page.locator(".showcase-gallery__active");
-      expect((await image.boundingBox())?.height).toBeLessThanOrEqual(380);
+      const jump = page.getByRole("link", { name: "Написати майстру" });
+      await expect(jump).toHaveCount(1);
+      await expect(jump).toBeInViewport({ ratio: 1 });
+      const link = (await jump.boundingBox())!;
+      expect(link.y + link.height).toBeGreaterThan(780);
+      // The assistant is off in this environment; a stand-in with the same
+      // class shows where its button would be.
+      const help = await page.evaluate(() => {
+        const button = document.createElement("button");
+        button.className = "chatbot-fab";
+        document.body.append(button);
+        const { y, height } = button.getBoundingClientRect();
+        button.remove();
+        return { y, height };
+      });
+      expect(help.y + help.height).toBeLessThanOrEqual(link.y);
+
+      // The longest real price form must fit the space reserved for the bar.
+      const barHeight = await page
+        .locator("[data-inquiry-bar]")
+        .evaluate((bar) => {
+          const price = bar.querySelector("span")!;
+          const before = price.textContent;
+          price.textContent = "від 12 500 ₴ / за 1 людину";
+          const { height } = bar.getBoundingClientRect();
+          price.textContent = before;
+          return height;
+        });
+      expect(barHeight).toBeLessThanOrEqual(80);
+
       await jump.click();
       await expect(page.locator("#showcase-inquiry")).toBeFocused();
       await expect(
         page.getByRole("heading", { name: "Запит майстру" }),
-      ).toBeVisible();
+      ).toBeInViewport();
+      await expect(jump).toBeHidden();
+
+      // A jump over the form to the page end must not bring the bar back.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(jump).toBeVisible();
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight),
+      );
+      await expect(jump).toBeHidden();
     }
+  });
+
+  test("sorts listings and keeps the order when returning from one", async ({
+    page,
+  }) => {
+    await page.goto("/catalog");
+    const titles = page.locator(
+      "main article:not([data-demo-product]) .card__title",
+    );
+    const sort = page.getByLabel("Сортування");
+    await expect(titles).toHaveText(["Глиняна чашка", "Масаж спини"]);
+    // No rating option while nothing is rated.
+    await expect(sort.locator("option")).toHaveCount(3);
+
+    await sort.selectOption("expensive");
+    await expect(page).toHaveURL(/\/catalog\?sort=expensive$/);
+    await expect(titles).toHaveText(["Масаж спини", "Глиняна чашка"]);
+    await page.getByRole("link", { name: "Масаж спини" }).click();
+    await page.getByRole("link", { name: /^← / }).click();
+    await expect(page).toHaveURL(/\/catalog\?sort=expensive$/);
+    await expect(sort).toHaveValue("expensive");
+    await page.goBack();
+    await page.goBack();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/catalog$/);
+    await expect(sort).toHaveValue("new");
+  });
+
+  test("a repeated search parameter does not break the catalog", async ({
+    page,
+  }) => {
+    const response = await page.goto("/catalog?q=чашка&q=масаж");
+    expect(response?.status()).toBe(200);
+    await expect(page.locator(".showcase-result-count")).toHaveText(
+      "Знайдено: 1",
+    );
+  });
+
+  test("cards load a reduced photo copy, not the original", async ({
+    page,
+  }) => {
+    await page.goto("/catalog");
+    const photo = page.locator(".product-card .card__image").first();
+    await expect
+      .poll(() =>
+        photo.evaluate((image: HTMLImageElement) =>
+          image.complete && image.naturalWidth > 0 ? image.currentSrc : "",
+        ),
+      )
+      .toMatch(/med_1\?w=(480|640)$/);
   });
 
   test("artisan application has a first-screen jump that focuses its heading", async ({

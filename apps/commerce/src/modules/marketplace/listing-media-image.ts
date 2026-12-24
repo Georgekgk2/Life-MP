@@ -4,6 +4,15 @@ import { ListingMediaError, listingMediaErrors } from "./listing-media.js";
 const MAX_INPUT_PIXELS = 40_000_000;
 const MAX_OUTPUT_EDGE_PX = 1600;
 const WEBP_QUALITY = 82;
+const RESIZED_WEBP_QUALITY = 78;
+const RESIZED_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+
+/**
+ * Widths a public photo URL may ask for with `?w=`. A short fixed list keeps
+ * the number of resizes per photo bounded. Keep in sync with
+ * `apps/storefront/src/lib/photo-sizes.ts`.
+ */
+export const PUBLIC_IMAGE_WIDTHS = [160, 480, 640, 1200] as const;
 const PROCESSING_TIMEOUT_SECONDS = 30;
 
 // The commerce container has 768 MB of RAM: one decode at a time, one libvips
@@ -115,4 +124,80 @@ export async function processListingImage(
   const format = detectListingImageFormat(input);
   if (!format) throw listingMediaErrors.unsupportedType();
   return await runImageProcessing(() => reencode(input, format));
+}
+
+/** The requested width when it is on the list, otherwise `null` (full photo). */
+export function parsePublicImageWidth(value: unknown): number | null {
+  return (
+    PUBLIC_IMAGE_WIDTHS.find((width) => String(width) === String(value)) ?? null
+  );
+}
+
+/** Least recently used first. Keys contain the immutable storage key. */
+const resizedImages = new Map<string, Buffer>();
+const pendingResizes = new Map<string, Promise<Buffer>>();
+let resizedBytes = 0;
+
+function dropResizedImage(key: string): void {
+  resizedBytes -= resizedImages.get(key)?.length ?? 0;
+  resizedImages.delete(key);
+}
+
+function cacheResizedImage(key: string, data: Buffer): void {
+  resizedImages.set(key, data);
+  resizedBytes += data.length;
+  for (const oldest of resizedImages.keys()) {
+    if (resizedBytes <= RESIZED_CACHE_MAX_BYTES) break;
+    dropResizedImage(oldest);
+  }
+}
+
+/** Forgets the resized copies of a deleted photo. */
+export function forgetResizedImages(storageKey: string): void {
+  for (const width of PUBLIC_IMAGE_WIDTHS) {
+    dropResizedImage(`${width}:${storageKey}`);
+    // A resize still running for this photo must not be cached.
+    pendingResizes.delete(`${width}:${storageKey}`);
+  }
+}
+
+/**
+ * WebP copy of a stored photo, at most `width` px wide. A small in-memory cache
+ * saves both the storage read and the resize; the caller must authorize the
+ * request before calling this.
+ */
+export async function getResizedImage(
+  storageKey: string,
+  width: number,
+  readOriginal: () => Promise<Buffer>,
+): Promise<Buffer> {
+  const key = `${width}:${storageKey}`;
+  const cached = resizedImages.get(key);
+  if (cached) {
+    resizedImages.delete(key);
+    resizedImages.set(key, cached);
+    return cached;
+  }
+
+  const pending = pendingResizes.get(key);
+  if (pending) return await pending;
+
+  const task = (async () => {
+    const original = await readOriginal();
+    return await runImageProcessing(() =>
+      sharp(original, { limitInputPixels: MAX_INPUT_PIXELS, animated: false })
+        .resize({ width, withoutEnlargement: true })
+        .webp({ quality: RESIZED_WEBP_QUALITY })
+        .timeout({ seconds: PROCESSING_TIMEOUT_SECONDS })
+        .toBuffer(),
+    );
+  })();
+  pendingResizes.set(key, task);
+  try {
+    const data = await task;
+    if (pendingResizes.get(key) === task) cacheResizedImage(key, data);
+    return data;
+  } finally {
+    if (pendingResizes.get(key) === task) pendingResizes.delete(key);
+  }
 }

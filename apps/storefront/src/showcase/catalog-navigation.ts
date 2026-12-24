@@ -7,6 +7,11 @@ export function normalizeCatalogSearchTerm(value: string) {
     .trim();
 }
 
+/** A repeated URL parameter arrives as an array; the first value counts. */
+export function firstParam(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
+
 /** Every word must match the combined listing, description, or artisan text. */
 export function matchesCatalogSearch(query: string, searchableText: string) {
   const normalizedQuery = normalizeCatalogSearchTerm(query);
@@ -77,15 +82,57 @@ export function matchesCatalogSearch(query: string, searchableText: string) {
   return queryWords.every((word) => stems.includes(stem(word)));
 }
 
+export const catalogSortOptions = [
+  { value: "new", label: "Спочатку нові" },
+  { value: "cheap", label: "Спочатку дешевші" },
+  { value: "expensive", label: "Спочатку дорожчі" },
+  { value: "rating", label: "За оцінкою" },
+] as const;
+export type CatalogSort = (typeof catalogSortOptions)[number]["value"];
+
+export function parseCatalogSort(
+  value: string | string[] | null | undefined,
+): CatalogSort {
+  return (
+    catalogSortOptions.find((option) => option.value === value)?.value ?? "new"
+  );
+}
+
+/**
+ * Listings arrive newest first, so "new" keeps the order and ties stay newest
+ * first. Listings without a price or a rating always go last.
+ */
+export function sortCatalogListings<T>(
+  listings: readonly T[],
+  sort: CatalogSort,
+  read: {
+    price: (item: T) => number | null;
+    rating: (item: T) => number | null;
+  },
+): T[] {
+  if (sort === "new") return [...listings];
+  const value = sort === "rating" ? read.rating : read.price;
+  const direction = sort === "cheap" ? 1 : -1;
+  return [...listings].sort((left, right) => {
+    const a = value(left);
+    const b = value(right);
+    if (a === null || b === null)
+      return Number(a === null) - Number(b === null);
+    return (a - b) * direction;
+  });
+}
+
 export function catalogCategoryHref(
   category: string | undefined,
   query: string,
   type?: "product" | "service" | undefined,
+  sort: CatalogSort = "new",
 ) {
   const path = category ? `/catalog/${category}` : "/catalog";
   const params = new URLSearchParams();
   if (query.trim()) params.set("q", query.trim());
   if (type) params.set("type", type);
+  if (sort !== "new") params.set("sort", sort);
   const suffix = params.toString().replace(/\+/gu, "%20");
   return suffix ? `${path}?${suffix}` : path;
 }
@@ -100,11 +147,12 @@ export function catalogReturnHref(value: string | undefined, category: string) {
     return `/catalog/${category}`;
   }
 
-  const query = new URLSearchParams(queryString).get("q")?.trim();
-  const type = new URLSearchParams(queryString).get("type");
-  const params = new URLSearchParams();
-  if (query) params.set("q", query);
-  if (type === "product" || type === "service") params.set("type", type);
-  const suffix = params.toString().replace(/\+/gu, "%20");
-  return suffix ? `${path}?${suffix}` : path;
+  const params = new URLSearchParams(queryString);
+  const type = params.get("type");
+  return catalogCategoryHref(
+    path === "/catalog" ? undefined : category,
+    params.get("q") ?? "",
+    type === "product" || type === "service" ? type : undefined,
+    parseCatalogSort(params.get("sort")),
+  );
 }

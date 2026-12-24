@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openCabinetSection } from "./helpers/cabinet";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -92,6 +93,7 @@ async function openCabinet(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Майстерня «Глина та Світло»" }),
   ).toBeVisible();
+  await openCabinetSection(page, "Позиції");
   await expect(
     page.getByRole("heading", { name: LISTING_TITLE }),
   ).toBeVisible();

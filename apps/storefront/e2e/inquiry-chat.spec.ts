@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openCabinetSection } from "./helpers/cabinet";
 
 test.use({
   baseURL: process.env.LIFE_E2E_INQUIRY_BASE_URL ?? "http://127.0.0.1:3101",
@@ -424,7 +425,9 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     await page.goto("/artisan/cabinet");
 
     // Click «Звернення» tab
-    const inquiriesTab = page.getByRole("tab", { name: /Звернення/ });
+    const inquiriesTab = page
+      .getByRole("navigation", { name: "Розділи кабінету" })
+      .getByRole("link", { name: /Звернення/ });
     await expect(inquiriesTab).toBeVisible();
     await inquiriesTab.click();
 
@@ -561,10 +564,13 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     );
 
     await page.goto("/artisan/cabinet");
-    const inquiriesTab = page.getByRole("tab", { name: /Звернення/ });
+    const inquiriesTab = page
+      .getByRole("navigation", { name: "Розділи кабінету" })
+      .getByRole("link", { name: /Звернення/ });
     await expect(inquiriesTab).toHaveText(/\+1/);
     expect(inquiryLoads).toBe(1);
 
+    await openCabinetSection(page, "Позиції");
     await page
       .getByRole("button", {
         name: "Редагувати: Глиняне горнятко «Світанок»",
@@ -683,7 +689,7 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     });
 
     await page.goto("/artisan/cabinet");
-    await page.getByRole("tab", { name: /Звернення/ }).click();
+    await openCabinetSection(page, "Звернення");
     await page.getByText("Оксана").click();
 
     const error = page.locator(".notice--critical").last();

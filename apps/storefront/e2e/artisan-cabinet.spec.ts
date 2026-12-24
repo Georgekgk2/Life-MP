@@ -1513,6 +1513,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Електронна пошта/).fill("olena@craft.ua");
     await page.getByLabel(/Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await expect(page).toHaveURL("/artisan/cabinet");
     await openCabinetSection(page, "Позиції");
 
     // 1. Approved listing has «Редагувати» and «Видалити» buttons

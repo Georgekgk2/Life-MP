@@ -32,7 +32,11 @@ const LISTINGS = [
 
 async function mockCabinet(
   page: Page,
-  options: { listings?: unknown[]; inquiriesStatus?: number } = {},
+  options: {
+    listings?: unknown[];
+    inquiriesStatus?: number;
+    chatDisabled?: boolean;
+  } = {},
 ) {
   await page.route("**/artisan/api/profile", (route) =>
     route.fulfill({
@@ -74,7 +78,7 @@ async function mockCabinet(
       ? route.fulfill({ status: options.inquiriesStatus, json: {} })
       : route.fulfill({
           json: {
-            chat_enabled: true,
+            chat_enabled: !options.chatDisabled,
             inquiries: [
               {
                 id: "inq_1",
@@ -198,6 +202,51 @@ test("does not say that all is done while inquiries are not checked", async ({
   });
   await page.reload();
   await expect(done).toBeVisible();
+
+  // A later refresh of the list may fail too.
+  await page.unroute("**/artisan/api/inquiries");
+  await page.route("**/artisan/api/inquiries", (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  );
+  await openCabinetSection(page, "Звернення");
+  await expect(page.locator("#artisan-inquiries-heading")).toBeFocused();
+  await openCabinetSection(page, "Сьогодні");
+  await expect(
+    page.getByText("Не вдалося перевірити звернення."),
+  ).toBeVisible();
+  await expect(done).toHaveCount(0);
+});
+
+test("switched-off inquiries lead to «Сьогодні», not to an empty page", async ({
+  page,
+}) => {
+  await mockCabinet(page, { chatDisabled: true });
+  await page.goto("/artisan/cabinet#inquiries");
+  const today = page.getByRole("heading", { name: "Сьогодні" });
+  await expect(today).toBeVisible();
+  await expect(nav(page).getByRole("link")).toHaveText([
+    "Сьогодні",
+    "Позиції",
+    "Профіль",
+  ]);
+
+  await openCabinetSection(page, "Профіль");
+  await page.goBack();
+  await expect(today).toBeFocused();
+});
+
+test("unsaved profile changes stay after a visit to another section", async ({
+  page,
+}) => {
+  await mockCabinet(page);
+  await page.goto("/artisan/cabinet#profile");
+  await page.getByRole("button", { name: "Редагувати профіль" }).click();
+  const name = page.getByRole("textbox", { name: /публічна назва/ });
+  await name.fill("Нова назва майстра");
+  await openCabinetSection(page, "Позиції");
+  await expect(name).toBeHidden();
+  await openCabinetSection(page, "Профіль");
+  await expect(name).toHaveValue("Нова назва майстра");
 });
 
 for (const width of [320, 390, 1280]) {

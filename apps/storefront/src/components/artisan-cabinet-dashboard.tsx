@@ -350,7 +350,7 @@ export function ArtisanCabinetDashboard() {
     setChatState(enabled ? "enabled" : "disabled");
   }, []);
   const handleInquiriesLoadFailed = useCallback(() => {
-    setChatState((current) => current ?? "failed");
+    setChatState("failed");
   }, []);
 
   useEffect(() => {
@@ -362,11 +362,14 @@ export function ArtisanCabinetDashboard() {
       if (!next) return;
       setRequestedSection(next);
       // The section is shown after this render; then it can take the focus.
+      // Switched-off inquiries show «Сьогодні»; an open editor hides them all.
       window.requestAnimationFrame(() => {
+        const heading = [SECTION_HEADING_IDS[next], SECTION_HEADING_IDS.today]
+          .map((id) => document.getElementById(id))
+          .find((element) => element?.offsetParent);
+        if (!heading) return;
         window.scrollTo({ top: 0 });
-        document
-          .getElementById(SECTION_HEADING_IDS[next])
-          ?.focus({ preventScroll: true });
+        heading.focus({ preventScroll: true });
       });
     }
     window.addEventListener("hashchange", handleHashChange);

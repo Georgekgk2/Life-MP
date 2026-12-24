@@ -124,6 +124,7 @@ function handlerFor(options: {
   counts?: number[];
   listRows?: Record<string, unknown>[];
   createdMessage?: Record<string, unknown> | null;
+  listingDeleted?: boolean;
 }): ManagerHandler {
   const counts = [...(options.counts ?? [])];
   return (query, params) => {
@@ -148,7 +149,8 @@ function handlerFor(options: {
       return row["buyer_token_hash"] === params[0] ? [row] : [];
     }
     if (query.includes('FROM "catalog_listing"')) {
-      return [{ ...listingInfo }];
+      const hidesDeleted = query.includes('listing."deleted_at" IS NULL');
+      return options.listingDeleted && hidesDeleted ? [] : [{ ...listingInfo }];
     }
     // Reload-by-id after create (serializeCreatedInquiryMessage): only the
     // persisted created row matches; absence exercises the fallback path.
@@ -185,6 +187,10 @@ type InquiryServiceInternals = {
     inquiries: Record<string, unknown>[];
     next_cursor: string | null;
   }>;
+  getBuyerInquiryThread_: (
+    input: object,
+    context: object,
+  ) => Promise<Record<string, unknown>>;
   getCustomerInquiryThread_: (
     input: object,
     context: object,
@@ -342,6 +348,25 @@ describe("customer inquiry service: list/detail/post scoping", () => {
         tx,
       ),
     ).rejects.toMatchObject({ statusCode: 404, code: "inquiry_not_found" });
+  });
+
+  it("keeps the listing title and artisan name after the listing is deleted", async () => {
+    const { service, tx } = buildService(
+      handlerFor({ row: inquiryRow(), listingDeleted: true }),
+    );
+    const names = { listing_title: "Чашка", vendor_name: "Глина" };
+    expect(
+      await internals(service).getCustomerInquiryThread_(
+        { customerId: "cus_1", inquiryId: "inq_1" },
+        tx,
+      ),
+    ).toMatchObject(names);
+    expect(
+      await internals(service).getBuyerInquiryThread_(
+        { rawToken: fakeToken },
+        tx,
+      ),
+    ).toMatchObject(names);
   });
 
   it("own detail stamps buyer_last_read_at and leaks no secrets", async () => {

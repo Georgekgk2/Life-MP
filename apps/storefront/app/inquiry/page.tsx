@@ -486,7 +486,7 @@ export default function BuyerInquiryPage() {
   // Calm 404 / expired state
   if (isNotFound) {
     return (
-      <main className="page-section page-section--spacious inquiry-thread">
+      <main className="page-shell page-section page-section--spacious inquiry-thread">
         <div className="inquiry-thread__container">
           <div className="notice notice--subtle inquiry-thread__empty-state">
             <h1 className="notice__title">Діалог не знайдено</h1>
@@ -511,7 +511,7 @@ export default function BuyerInquiryPage() {
 
   if (isLoading) {
     return (
-      <main className="page-section page-section--spacious inquiry-thread">
+      <main className="page-shell page-section page-section--spacious inquiry-thread">
         <div className="inquiry-thread__container">
           <div className="inquiry-thread__loading">
             <span
@@ -527,7 +527,7 @@ export default function BuyerInquiryPage() {
 
   if (!thread) {
     return (
-      <main className="page-section page-section--spacious inquiry-thread">
+      <main className="page-shell page-section page-section--spacious inquiry-thread">
         <div className="inquiry-thread__container">
           {errorMessage ? (
             <div className="notice notice--critical" role="alert">
@@ -551,7 +551,7 @@ export default function BuyerInquiryPage() {
   }
 
   return (
-    <main className="page-section page-section--spacious inquiry-thread">
+    <main className="page-shell page-section page-section--spacious inquiry-thread">
       <div className="inquiry-thread__container">
         {/* Navigation Breadcrumb */}
         <div className="inquiry-thread__breadcrumb">
@@ -587,12 +587,16 @@ export default function BuyerInquiryPage() {
             </div>
 
             <div className="inquiry-thread__details">
-              <p className="inquiry-thread__vendor">
-                Майстер: <strong>{thread.vendor_name}</strong>
-              </p>
-              <p className="inquiry-thread__listing">
-                Позиція: <span>{thread.listing_title}</span>
-              </p>
+              {thread.vendor_name ? (
+                <p className="inquiry-thread__vendor">
+                  Майстер: <strong>{thread.vendor_name}</strong>
+                </p>
+              ) : null}
+              {thread.listing_title ? (
+                <p className="inquiry-thread__listing">
+                  Позиція: <span>{thread.listing_title}</span>
+                </p>
+              ) : null}
               {thread.quote_label || thread.quote_price_uah !== null ? (
                 <p className="inquiry-thread__quote">
                   Варіант:{" "}
@@ -661,7 +665,7 @@ export default function BuyerInquiryPage() {
                     <div className="inquiry-message__bubble">
                       <div className="inquiry-message__header">
                         <span className="inquiry-message__sender">
-                          {isBuyer ? "Ви" : thread.vendor_name}
+                          {isBuyer ? "Ви" : thread.vendor_name || "Майстер"}
                         </span>
                         <time
                           dateTime={message.created_at}

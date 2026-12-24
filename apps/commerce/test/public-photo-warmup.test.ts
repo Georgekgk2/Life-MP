@@ -88,32 +88,23 @@ describe("warmResizedImages", () => {
   it("stops when the cache is already well filled", async () => {
     const { getResizedImage, warmResizedImages } =
       await import("../src/modules/marketplace/listing-media-image.js");
-    // Noise does not compress, so a few copies are enough to fill the cache.
-    const noise = await sharp({
-      create: {
-        width: 1200,
-        height: 1200,
-        channels: 3,
-        background: "#808080",
-        noise: { type: "gaussian", mean: 128, sigma: 90 },
-      },
-    })
-      .png({ compressionLevel: 0 })
-      .toBuffer();
-    let bytes = 0;
-    for (let index = 0; bytes < 16 * 1024 * 1024; index += 1) {
-      expect(index).toBeLessThan(60);
-      const copy = await getResizedImage(
-        `noise-${index}`,
-        1200,
-        async () => noise,
-      );
-      bytes += copy.length;
-    }
+    // Four copies of 4 MiB reach the limit; real photos that large are slow.
+    const resize = vi
+      .spyOn(sharp.prototype, "toBuffer")
+      .mockResolvedValue(Buffer.alloc(4 * 1024 * 1024) as never);
+    try {
+      const read = vi.fn(async () => photo);
+      for (const key of ["one", "two", "three"]) {
+        await getResizedImage(key, 1200, read);
+      }
+      read.mockClear();
 
-    const read = vi.fn(async () => photo);
-    expect(await warmResizedImages("late", [640], read)).toBe(0);
-    expect(read).not.toHaveBeenCalled();
+      expect(await warmResizedImages("fits", [640, 480], read)).toBe(1);
+      expect(await warmResizedImages("late", [640], read)).toBe(0);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      resize.mockRestore();
+    }
   });
 });
 

@@ -5,7 +5,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -85,6 +87,66 @@ class ArchiveVerificationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'UUID'):
                 module.check_volume('BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB')
             self.assertEqual(run.call_count, 1)
+
+
+REPO = module.REPOS[0]
+# Newest first: one image in use, two rollback images, one removable image.
+IMAGES = {name: 'sha256:' + digit * 64 for name, digit in
+          (('used', 'a'), ('rollback1', 'b'), ('rollback2', 'c'), ('old', 'd'))}
+DOCKER_STUB = r'''#!/usr/bin/env python3
+import json, os, sys
+args, images, repo = sys.argv[1:], json.loads(os.environ['IMAGES']), os.environ['REPO']
+removed = os.environ['REMOVED']
+if args[0] == 'ps':
+    print('container')
+elif args[0] == 'inspect':
+    print(images['used'])
+elif args[0] == 'images':
+    for day, image in zip((24, 23, 22, 21), images.values()):
+        print(f'2026-12-{day} 10:00:00 +0000 UTC|{image}')
+elif args[:2] == ['image', 'inspect']:
+    ref = args[-1]
+    print(ref.split('@')[1], json.dumps([ref]), json.dumps([ref]))
+elif args[:2] == ['image', 'rm']:
+    open(removed, 'a').write(args[-1] + '\n')
+elif args[:2] == ['image', 'ls']:
+    gone = open(removed).read() if os.path.exists(removed) else ''
+    print('\n'.join(f'{repo}@{i}' for i in images.values() if i not in gone))
+else:
+    raise SystemExit(f'unexpected docker call: {args}')
+'''
+
+
+class RemoteRotationTests(unittest.TestCase):
+    def rotate(self, name):
+        root = Path(tempfile.mkdtemp(prefix='life-image-rotate-test-'))
+        stubs = {'docker': DOCKER_STUB, 'flock': '#!/bin/sh\nexit 0\n', 'sudo': '#!/bin/sh\nexit 1\n'}
+        for command, text in stubs.items():
+            (root / command).write_text(text)
+            (root / command).chmod(0o755)
+        lock = root / 'lock'
+        lock.touch()
+        server_lock = '/var/backups/life-mp/demo-3d12005.lock'
+        self.assertIn(server_lock, module.REMOTE_ROTATE)
+        removed = root / 'removed'
+        result = subprocess.run(
+            ['bash', '-se', '--', f'{REPO}@{IMAGES[name]}'],
+            input=module.REMOTE_ROTATE.replace(server_lock, str(lock)), text=True, capture_output=True,
+            env={'PATH': f'{root}:{os.environ["PATH"]}', 'HOME': str(root), 'REPO': REPO,
+                 'IMAGES': json.dumps(IMAGES), 'REMOVED': str(removed)}, check=False)
+        return result, removed.read_text().split() if removed.exists() else []
+
+    def test_removes_only_the_image_beyond_two_rollback_candidates(self):
+        result, removed = self.rotate('old')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(removed, [f'{REPO}@{IMAGES["old"]}'])
+
+    def test_refuses_used_and_rollback_images(self):
+        for name in ('used', 'rollback1', 'rollback2'):
+            with self.subTest(name):
+                result, removed = self.rotate(name)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(removed, [])
 
 
 if __name__ == '__main__':

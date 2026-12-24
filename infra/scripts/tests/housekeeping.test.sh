@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Offline behavior tests. Fixtures remain under the task prep directory.
+# Offline behavior tests. Fixtures remain in the temporary directory.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 SCRIPT="$SCRIPT_DIR/housekeeping.sh"
 TMPBASE=${TMPDIR:-/tmp}
 TMPBASE=${TMPBASE%/}
-TMP=${HOUSEKEEPING_TEST_ROOT:-$(mktemp -d "/private/tmp/life-2422-prep/housekeeping-test.XXXXXX")}
+TMP=${HOUSEKEEPING_TEST_ROOT:-$(mktemp -d "$TMPBASE/housekeeping-test.XXXXXX")}
 TMP=$(cd "$TMP" && pwd -P)
 mkdir -p "$TMP"
 PASS=0
@@ -33,7 +33,7 @@ case "$1" in
 esac
 EOF
 cat > "$BIN/gio" <<'EOF'
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 test "$1" = trash && test "$2" = --
 source=$3

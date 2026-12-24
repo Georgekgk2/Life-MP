@@ -51,10 +51,12 @@ function formatTimestamp(iso: string): string {
 
 export function ArtisanInquiriesPanel({
   onChatEnabledChange,
+  onLoadFailed,
   onUnreadCountChange,
   isActive = false,
 }: {
   onChatEnabledChange?: (enabled: boolean) => void;
+  onLoadFailed?: () => void;
   onUnreadCountChange?: (count: number) => void;
   isActive?: boolean;
 } = {}) {
@@ -107,6 +109,7 @@ export function ArtisanInquiriesPanel({
       }
     } catch (err: unknown) {
       if (listRequestRef.current !== request) return;
+      onLoadFailed?.();
       if (err instanceof InquiryApiError) {
         setErrorMessage(err.message);
       } else {
@@ -115,7 +118,7 @@ export function ArtisanInquiriesPanel({
     } finally {
       if (listRequestRef.current === request) setIsLoadingList(false);
     }
-  }, [onChatEnabledChange, onUnreadCountChange]);
+  }, [onChatEnabledChange, onLoadFailed, onUnreadCountChange]);
 
   useEffect(() => {
     void loadInquiries();
@@ -582,7 +585,7 @@ export function ArtisanInquiriesPanel({
           <div className="artisan-cabinet__workspace-heading">
             <div>
               <p className="artisan-cabinet__eyebrow">Звернення покупців</p>
-              <h2 id="artisan-inquiries-heading">
+              <h2 id="artisan-inquiries-heading" tabIndex={-1}>
                 Звернення{" "}
                 {totalUnreadCount > 0 && (
                   <span className="artisan-inquiries__unread-badge">
@@ -626,7 +629,7 @@ export function ArtisanInquiriesPanel({
                   aria-pressed={statusFilter === option.value}
                   onClick={() => setStatusFilter(option.value)}
                 >
-                  <span>{option.label}</span>
+                  <span>{option.label}</span>{" "}
                   <span className="artisan-cabinet__filter-count">{count}</span>
                 </button>
               );

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openCabinetSection } from "./helpers/cabinet";
 
 const profile = {
   vendor: {
@@ -82,10 +83,16 @@ test("artisan can combine type, category, title, and status filters", async ({
   await page.getByRole("button", { name: "Увійти в кабінет" }).click();
 
   await expect(page).toHaveURL("/artisan/cabinet");
+  await openCabinetSection(page, "Позиції");
   const list = page.getByRole("list", { name: "Позиції майстерні" });
   await expect(list.getByText("Керамічна чашка")).toBeVisible();
   await expect(list.getByText("Курс гончарства")).toBeVisible();
   await expect(list.getByText("Масаж спини")).toBeVisible();
+
+  // The label and the count are read as separate words.
+  await expect(
+    page.getByRole("button", { name: "Усі 3", exact: true }),
+  ).toHaveCount(2);
 
   // The label of the active status filter must contrast with its background.
   const contrast = await page

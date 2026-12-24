@@ -21,7 +21,12 @@ import {
 } from "@/components/workshop-contacts";
 import { parseContactForm, type ContactDraft } from "@/lib/public-contacts";
 import { ListingPhoto } from "@/components/artisan-listing-photos";
+import { ArtisanCabinetNav } from "@/components/artisan-cabinet-nav";
 import { ArtisanInquiriesPanel } from "@/components/artisan-inquiries-panel";
+import {
+  ArtisanToday,
+  type InquiryChatState,
+} from "@/components/artisan-today";
 import {
   ArtisanAiAssistant,
   jumpToArtisanAssistant,
@@ -72,6 +77,14 @@ import {
   focusFirstInvalidField,
   VALIDATION_SUMMARY_MESSAGE,
 } from "@/lib/form-validation-scroll";
+import {
+  buildTodayTasks,
+  cabinetSectionFromHash,
+  matchesFilter,
+  type CabinetFilter,
+  type CabinetSection,
+  type TodayTask,
+} from "@/lib/artisan-today";
 import { ArtisanProfilePhoto } from "@/components/artisan-profile-photo";
 import { fitPhotoToLimit, tooLargeMessage } from "@/lib/photo-file";
 import {
@@ -96,9 +109,6 @@ import {
   filterArtisanListings,
   type ListingFilters,
 } from "@/lib/artisan-listing-filters";
-
-type CabinetFilter =
-  "all" | "draft" | "review" | "changes_requested" | "approved";
 
 type ListingFormState = ArtisanListingDraft;
 
@@ -252,23 +262,12 @@ const FILTERS: { value: CabinetFilter; label: string }[] = [
   { value: "approved", label: "Схвалені" },
 ];
 
-function matchesFilter(
-  listing: Pick<VendorListing, "state" | "published_version">,
-  filter: CabinetFilter,
-): boolean {
-  if (filter === "all") return true;
-  if (filter === "draft") return listing.state === "draft";
-  if (filter === "review") {
-    return listing.state === "submitted" || listing.state === "under_review";
-  }
-  if (filter === "changes_requested")
-    return listing.state === "changes_requested";
-  return (
-    listing.state === "approved" ||
-    listing.state === "published" ||
-    !!listing.published_version
-  );
-}
+const SECTION_HEADING_IDS: Record<CabinetSection, string> = {
+  today: "artisan-today-heading",
+  listings: "artisan-listings-heading",
+  inquiries: "artisan-inquiries-heading",
+  profile: "artisan-profile-heading",
+};
 
 export function ArtisanCabinetDashboard() {
   const router = useRouter();
@@ -339,25 +338,39 @@ export function ArtisanCabinetDashboard() {
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [activeCabinetTab, setActiveCabinetTab] = useState<
-    "listings" | "inquiries"
-  >("listings");
+  const [requestedSection, setRequestedSection] =
+    useState<CabinetSection>("today");
   const [unreadInquiriesCount, setUnreadInquiriesCount] = useState(0);
-  const [inquiryChatEnabled, setInquiryChatEnabled] = useState(false);
+  const [chatState, setChatState] = useState<InquiryChatState>(null);
+  const section =
+    requestedSection === "inquiries" && chatState === "disabled"
+      ? "today"
+      : requestedSection;
   const handleInquiryChatEnabledChange = useCallback((enabled: boolean) => {
-    setInquiryChatEnabled(enabled);
-    if (!enabled) {
-      setActiveCabinetTab("listings");
-    }
+    setChatState(enabled ? "enabled" : "disabled");
+  }, []);
+  const handleInquiriesLoadFailed = useCallback(() => {
+    setChatState((current) => current ?? "failed");
   }, []);
 
   useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      window.location.hash === "#inquiries"
-    ) {
-      setActiveCabinetTab("inquiries");
+    const initial = cabinetSectionFromHash(window.location.hash);
+    if (initial) setRequestedSection(initial);
+
+    function handleHashChange() {
+      const next = cabinetSectionFromHash(window.location.hash);
+      if (!next) return;
+      setRequestedSection(next);
+      // The section is shown after this render; then it can take the focus.
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0 });
+        document
+          .getElementById(SECTION_HEADING_IDS[next])
+          ?.focus({ preventScroll: true });
+      });
     }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
   const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -514,6 +527,35 @@ export function ArtisanCabinetDashboard() {
     statusFilteredListings,
     listingFilters,
   );
+
+  function clearMessages() {
+    setStatusMessage(null);
+    setActionError(null);
+  }
+
+  function showListings(status: CabinetFilter) {
+    clearMessages();
+    setListingFilters(DEFAULT_LISTING_FILTERS);
+    setFilter(status);
+  }
+
+  function openTodayTask(
+    { target }: TodayTask,
+    event: MouseEvent<HTMLButtonElement>,
+  ) {
+    if (target.kind === "create") {
+      openCreateEditor(event);
+    } else if (target.kind === "edit") {
+      const listing = listings.find((item) => item.id === target.listingId);
+      if (listing) openEditEditor(listing, event);
+    } else if (target.kind === "listings") {
+      showListings(target.filter);
+      window.location.hash = "listings";
+    } else {
+      clearMessages();
+      window.location.hash = target.section;
+    }
+  }
 
   function openProfileEditor() {
     if (!profileData) return;
@@ -1117,6 +1159,8 @@ export function ArtisanCabinetDashboard() {
       }
       setFilter("all");
       resetEditor();
+      // The saved position is in the list, wherever the editor was opened.
+      window.location.hash = "listings";
     } catch (error) {
       if (
         error instanceof ArtisanApiError &&
@@ -1386,6 +1430,7 @@ export function ArtisanCabinetDashboard() {
     (total, listing) => total + (listing.media?.length ?? 0),
     0,
   );
+  const showProfile = editor === null && section === "profile";
   const artisanAiRefreshKey = [
     listings.length,
     latestListingUpdatedAt,
@@ -1401,61 +1446,8 @@ export function ArtisanCabinetDashboard() {
           <div className="artisan-cabinet__intro">
             <p className="artisan-cabinet__eyebrow">Кабінет майстра</p>
             <h1>{profileData.vendor.name}</h1>
-            <p className="artisan-cabinet__lead">
-              Керуйте профілем майстерні, створюйте чернетки виробів і послуг та
-              надсилайте їх на дбайливу модерацію.
-            </p>
-          </div>
-          <div className="artisan-cabinet__header-actions">
-            <button
-              type="button"
-              className="button button--secondary button--sm"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-            >
-              {isLoggingOut ? "Виходимо..." : "Вийти"}
-            </button>
           </div>
         </header>
-
-        {aiDraftEnabled || aiAssistantEnabled ? (
-          <details className={cabinetStyles["aiPreference"]}>
-            <summary>Налаштування ШІ-помічника</summary>
-            <div className={cabinetStyles["aiPreferenceContent"]}>
-              <label className="artisan-cabinet__hint">
-                <input
-                  type="checkbox"
-                  checked={!aiAssistanceHidden}
-                  onChange={(event) => {
-                    const hidden = !event.currentTarget.checked;
-                    setAiAssistanceHidden(hidden);
-                    const persisted = vendorId
-                      ? saveArtisanAiHidden(vendorId, hidden)
-                      : false;
-                    setStatusMessage(
-                      persisted
-                        ? "Налаштування ШІ-помічника збережено в цьому браузері."
-                        : "Налаштування діє до закриття вкладки, але браузер не дозволив його зберегти.",
-                    );
-                    if (hidden) {
-                      aiRequestRef.current = null;
-                      setGeneratingAiMode(null);
-                      setAiError(null);
-                      setAiWarnings([]);
-                      setAiDataConsent(false);
-                      setAssistantFocus(undefined);
-                    }
-                  }}
-                />{" "}
-                Показувати ШІ-підказки й генерацію в цьому кабінеті
-              </label>
-              <p className="artisan-cabinet__hint">
-                Налаштування зберігається лише у цьому браузері для вашої
-                майстерні. Автоматична модерація подань працює окремо.
-              </p>
-            </div>
-          </details>
-        ) : null}
 
         {statusMessage ? (
           <p
@@ -1473,112 +1465,50 @@ export function ArtisanCabinetDashboard() {
           </div>
         ) : null}
 
-        <nav
-          className={cabinetStyles["mobileNav"]}
-          aria-label="Розділи кабінету"
-        >
-          <a href="#artisan-cabinet-overview">Огляд</a>
-          <a href="#artisan-listings-heading">Позиції</a>
-          <a href="#artisan-profile-heading">Профіль</a>
-        </nav>
+        {editor === null ? (
+          <ArtisanCabinetNav
+            current={section}
+            showInquiries={chatState === "enabled" || chatState === "failed"}
+            unreadMessages={unreadInquiriesCount}
+            onNavigate={clearMessages}
+          />
+        ) : null}
 
-        <section
-          id="artisan-cabinet-overview"
-          className={cabinetStyles["overview"]}
-          aria-labelledby="artisan-cabinet-overview-heading"
-        >
-          <div className={cabinetStyles["overviewHeading"]}>
-            <div>
-              <p className="artisan-cabinet__eyebrow">Ваш простір</p>
-              <h2 id="artisan-cabinet-overview-heading">Огляд майстерні</h2>
-            </div>
-            <p>Статуси позицій та наступні кроки в одному місці.</p>
-          </div>
-          <div className={cabinetStyles["metrics"]}>
-            <a
-              href="#artisan-listings-heading"
-              className={cabinetStyles["metric"]}
-            >
-              <span>На вітрині</span>
-              <strong>
-                {
-                  listings.filter((listing) =>
-                    matchesFilter(listing, "approved"),
-                  ).length
-                }
-              </strong>
-              <small>Схвалені позиції, включно з чернетками оновлення</small>
-            </a>
-            <a
-              href="#artisan-listings-heading"
-              className={cabinetStyles["metric"]}
-            >
-              <span>На перевірці</span>
-              <strong>
-                {
-                  listings.filter((listing) => matchesFilter(listing, "review"))
-                    .length
-                }
-              </strong>
-              <small>Модерація або подання очікує розгляду</small>
-            </a>
-            <a
-              href="#artisan-listings-heading"
-              className={cabinetStyles["metric"]}
-            >
-              <span>Потрібні зміни</span>
-              <strong>
-                {
-                  listings.filter((listing) =>
-                    matchesFilter(listing, "changes_requested"),
-                  ).length
-                }
-              </strong>
-              <small>Перегляньте коментар модератора</small>
-            </a>
-            {inquiryChatEnabled ? (
-              <a
-                href="#artisan-inquiries-section"
-                className={cabinetStyles["metric"]}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setActiveCabinetTab("inquiries");
-                }}
+        <div hidden={editor !== null || section !== "today"}>
+          <ArtisanToday
+            tasks={buildTodayTasks({
+              listings,
+              profile: profileData.profile,
+              unreadMessages: unreadInquiriesCount,
+              photosEnabled: mediaUpload.enabled,
+            })}
+            listings={listings}
+            chatState={chatState}
+            createButton={
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={openCreateEditor}
               >
-                <span>Звернення</span>
-                <strong>
-                  {listings.reduce(
-                    (total, listing) => total + (listing.inquiry_count ?? 0),
-                    0,
-                  )}
-                </strong>
-                <small>Переглянути та відповісти в діалозі</small>
-              </a>
-            ) : (
-              <div className={cabinetStyles["metric"]}>
-                <span>Звернення</span>
-                <strong>
-                  {listings.reduce(
-                    (total, listing) => total + (listing.inquiry_count ?? 0),
-                    0,
-                  )}
-                </strong>
-                <small>Усього до позицій · контакти тут не зберігаються</small>
-              </div>
-            )}
-          </div>
-        </section>
+                Додати позицію
+              </button>
+            }
+            onOpenTask={openTodayTask}
+            onShowListings={showListings}
+          />
+        </div>
 
         {/* Workshop Profile Card */}
         <section
           className="artisan-cabinet__profile-card"
           id="artisan-profile-section"
           aria-labelledby="artisan-profile-heading"
+          hidden={!showProfile}
         >
           <div className="artisan-cabinet__profile-top">
             <div className="artisan-cabinet__profile-meta">
               <div className="artisan-cabinet__profile-title-row">
-                <h2 id="artisan-profile-heading">
+                <h2 id="artisan-profile-heading" tabIndex={-1}>
                   {profileData.profile.display_name}
                 </h2>
                 <span className="artisan-cabinet__status-pill artisan-cabinet__status-pill--approved">
@@ -1794,63 +1724,68 @@ export function ArtisanCabinetDashboard() {
           ) : null}
         </section>
 
-        {/* Cabinet Sections Navigation Tabs */}
-        {editor === null && inquiryChatEnabled ? (
-          <div
-            role="tablist"
-            aria-label="Розділи кабінету"
-            className="artisan-cabinet__tab-nav"
+        {showProfile && (aiDraftEnabled || aiAssistantEnabled) ? (
+          <details className={cabinetStyles["aiPreference"]}>
+            <summary>Налаштування ШІ-помічника</summary>
+            <div className={cabinetStyles["aiPreferenceContent"]}>
+              <label className="artisan-cabinet__hint">
+                <input
+                  type="checkbox"
+                  checked={!aiAssistanceHidden}
+                  onChange={(event) => {
+                    const hidden = !event.currentTarget.checked;
+                    setAiAssistanceHidden(hidden);
+                    const persisted = vendorId
+                      ? saveArtisanAiHidden(vendorId, hidden)
+                      : false;
+                    setStatusMessage(
+                      persisted
+                        ? "Налаштування ШІ-помічника збережено в цьому браузері."
+                        : "Налаштування діє до закриття вкладки, але браузер не дозволив його зберегти.",
+                    );
+                    if (hidden) {
+                      aiRequestRef.current = null;
+                      setGeneratingAiMode(null);
+                      setAiError(null);
+                      setAiWarnings([]);
+                      setAiDataConsent(false);
+                      setAssistantFocus(undefined);
+                    }
+                  }}
+                />{" "}
+                Показувати ШІ-підказки й генерацію в цьому кабінеті
+              </label>
+              <p className="artisan-cabinet__hint">
+                Налаштування зберігається лише у цьому браузері для вашої
+                майстерні. Автоматична модерація подань працює окремо.
+              </p>
+            </div>
+          </details>
+        ) : null}
+
+        {showProfile ? (
+          <button
+            type="button"
+            className={`button button--secondary button--sm ${cabinetStyles["logout"]}`}
+            onClick={handleLogout}
+            disabled={isLoggingOut}
           >
-            <button
-              type="button"
-              role="tab"
-              id="tab-listings"
-              aria-controls="panel-listings"
-              aria-selected={activeCabinetTab === "listings"}
-              className={`button ${
-                activeCabinetTab === "listings"
-                  ? "button--primary"
-                  : "button--secondary"
-              } button--sm`}
-              onClick={() => setActiveCabinetTab("listings")}
-            >
-              Вироби та послуги
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="tab-inquiries"
-              aria-controls="panel-inquiries"
-              aria-selected={activeCabinetTab === "inquiries"}
-              className={`button ${
-                activeCabinetTab === "inquiries"
-                  ? "button--primary"
-                  : "button--secondary"
-              } button--sm`}
-              onClick={() => setActiveCabinetTab("inquiries")}
-            >
-              Звернення
-              {unreadInquiriesCount > 0 ? (
-                <span className="artisan-cabinet__unread-badge">
-                  +{unreadInquiriesCount}
-                </span>
-              ) : null}
-            </button>
-          </div>
+            {isLoggingOut ? "Виходимо..." : "Вийти"}
+          </button>
         ) : null}
 
         {/* Listings Workspace */}
         <section
-          id="panel-listings"
-          role="tabpanel"
-          aria-labelledby="tab-listings"
+          aria-labelledby="artisan-listings-heading"
           className="artisan-cabinet__workspace"
-          hidden={editor !== null || activeCabinetTab !== "listings"}
+          hidden={editor !== null || section !== "listings"}
         >
           <div className="artisan-cabinet__workspace-heading">
             <div>
               <p className="artisan-cabinet__eyebrow">Каталог майстерні</p>
-              <h2 id="artisan-listings-heading">Вироби та послуги</h2>
+              <h2 id="artisan-listings-heading" tabIndex={-1}>
+                Вироби та послуги
+              </h2>
             </div>
             <button
               type="button"
@@ -1893,7 +1828,7 @@ export function ArtisanCabinetDashboard() {
                   aria-pressed={filter === option.value}
                   onClick={() => setFilter(option.value)}
                 >
-                  <span>{option.label}</span>
+                  <span>{option.label}</span>{" "}
                   <span className="artisan-cabinet__filter-count">{count}</span>
                 </button>
               );
@@ -1976,20 +1911,12 @@ export function ArtisanCabinetDashboard() {
         </section>
 
         {/* Inquiries Workspace Panel */}
-        <div
-          id="panel-inquiries"
-          role="tabpanel"
-          aria-labelledby="tab-inquiries"
-          hidden={
-            editor !== null ||
-            !inquiryChatEnabled ||
-            activeCabinetTab !== "inquiries"
-          }
-        >
+        <div hidden={editor !== null || section !== "inquiries"}>
           <ArtisanInquiriesPanel
             onUnreadCountChange={setUnreadInquiriesCount}
             onChatEnabledChange={handleInquiryChatEnabledChange}
-            isActive={editor === null && activeCabinetTab === "inquiries"}
+            onLoadFailed={handleInquiriesLoadFailed}
+            isActive={editor === null && section === "inquiries"}
           />
         </div>
 

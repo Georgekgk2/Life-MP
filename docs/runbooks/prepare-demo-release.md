@@ -29,3 +29,17 @@ python3 -I -B infra/scripts/prepare-demo-release.py /path/to/IMAGE_DIGESTS.json 
 Перегляньте обидва JSON та весь patch. Перевірте CI checks у PR і підтвердіть, що запропоновані Compose images збігаються з digest у manifest і SLSA attestations. Зміни міграцій тут fail-closed: цей інструмент не вигадує migration checks або backup scope. Якщо вихідний скрипт завершується помилкою, не застосовуйте частковий або вручну послаблений патч.
 
 Застосування патчу до репозиторію є окремим review кроком. Deployment не виконуйте, доки точний scoped grant не буде схвалено власником і PR не пройде обов’язкові checks. Після майбутнього схваленого deployment встановлюйте `backup-check-release.json` лише після повного створення та перевірки нового backup. Окремо дозволяйте та активуйте будь-який systemd timer.
+
+## Після дозволу на розгортання
+
+Runner приймає manifest лише для `promote`. Команди `discovery` і `verify` з аргументом завершуються помилкою використання (код 1):
+
+```sh
+node scripts/promote-public-demo.mjs discovery
+node scripts/promote-public-demo.mjs promote /path/to/IMAGE_DIGESTS.json
+node scripts/promote-public-demo.mjs verify
+```
+
+Перевіряйте код завершення кожної команди окремо.
+
+Зменшені копії фото зберігаються лише в пам’яті commerce й зникають після перезапуску. Завдання `public-photo-warmup` створює їх заново приблизно за хвилину після запуску та пише в лог `[public-photo-warmup] made=<кількість>`. Рядок з’являється лише тоді, коли створено хоча б одну копію. Вимірюйте швидкість каталогу після нього. Рядки `failed=` або `pass failed` не зупиняють сайт: копія створюється під час першого запиту до фото.

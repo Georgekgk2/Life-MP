@@ -13,20 +13,20 @@
     "allow_live_fiscalization": false
   },
   "scoped_demo_update": {
-    "id": "DEMO-UPDATE-7e48132",
+    "id": "DEMO-UPDATE-7fc5445",
     "environment": "public-demo",
     "host": "34.139.21.224",
     "ssh_user": "medgemma-user",
     "public_origin": "https://life-mp.pp.ua",
-    "source_commit": "7e481327d85cf0198606196b300dea2d72a0cbfa",
-    "release_run_id": 51541017734,
+    "source_commit": "7fc5445f28dc26ffdb8d9d3dab49951d8d0aab5a",
+    "release_run_id": 51558611239,
     "compose_path": "deploy/docker-compose.prod.yml",
     "project_name": "life-mp",
     "host_deploy_directory": "/opt/life-mp/current/deploy",
-    "host_backup_directory": "/var/backups/life-mp/demo-7e48132",
+    "host_backup_directory": "/var/backups/life-mp/demo-7fc5445",
     "images": {
-      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:b92245ac4e0f9430b02bd9c73fc78ee30d8385d96c8705332439fa9369b04a47",
-      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:44e1b88b35e6c4a33da0c43a4610a2a833794dd5b9aecbcdd7ace1772557c3b0"
+      "commerce": "ghcr.io/georgekgk2/life-commerce@sha256:f1feedaba592eb95577da3785a84f435b034b4f94c511b7c1e0872522de42dbf",
+      "storefront": "ghcr.io/georgekgk2/life-storefront@sha256:e944d6de98996f95c98bed8f51fd201e6255ca54b5105ad8e5a2426443c3ae92"
     },
     "operations": [
       "discovery",
@@ -40,9 +40,9 @@
     },
     "remote_script": {
       "path": "infra/scripts/promote-public-demo.sh",
-      "sha256": "7dbaa785db099bb7c36fb072c246dfdbebe9675f28249e81d50e584e33f1b0cd"
+      "sha256": "6f48e51ec3b6ad55b5fa3772694be390e283a90886096300406a1e03a1b1f299"
     }
   },
-  "rationale": "Phase P2 allows immutable CI publication and this exact scoped public-demo update only through the existing hash-bound runner. The proposed grant targets source 7e481327d85cf0198606196b300dea2d72a0cbfa and release run 51541017734; it remains subject to the required PR checks and exact owner approval before deployment. This proposal does not authorize generic deployment, change global gates, alter environment topology, or claim that a deployment occurred. No migration files differ from the prior scoped grant source.",
+  "rationale": "Phase P2 allows immutable CI publication and this exact scoped public-demo update only through the existing hash-bound runner. The proposed grant targets source 7fc5445f28dc26ffdb8d9d3dab49951d8d0aab5a and release run 51558611239; it remains subject to the required PR checks and exact owner approval before deployment. This proposal does not authorize generic deployment, change global gates, alter environment topology, or claim that a deployment occurred. No migration files differ from the prior scoped grant source.",
   "canonical_runbook": "docs/decisions/production-readiness-gate.md"
 }

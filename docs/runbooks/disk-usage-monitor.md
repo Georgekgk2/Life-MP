@@ -32,7 +32,7 @@ systemctl list-timers life-mp-disk-monitor.timer
 
 ## Контрольований перехід від housekeeping alert
 
-`infra/scripts/housekeeping.sh` наразі має свій щотижневий email alert понад 85%. Його збережено, щоб не втратити чинне покриття до встановлення й перевірки timer на хості. Після того, як новий timer успішно відпрацює та власник погодить cutover, окремо оновіть/розгорніть housekeeping без старого email-шляху. До цього переходу можливий один дубль на тиждень.
+Щотижневий `infra/scripts/housekeeping.sh` лишається окремим інвентаризаційним завданням. Disk-monitor timer описаний у цьому документі; цей текст сам по собі не підтверджує його встановлення або активацію на production. Housekeeping не читає production environment і не надсилає листів.
 
 ## Діагностика
 

@@ -413,6 +413,7 @@
   .site-footer__brand {
     display: grid;
     gap: var(--space-3);
+    min-width: 0;
     max-width: var(--content-reading);
   }
 
@@ -424,6 +425,7 @@
   .site-footer__navigation {
     display: grid;
     gap: var(--space-3);
+    min-width: 0;
   }
 
   .site-footer__heading {
@@ -851,7 +853,10 @@
     }
 
     .site-footer__inner {
-      grid-template-columns: minmax(var(--space-0), 1fr) auto;
+      grid-template-columns: minmax(var(--space-0), 1fr) minmax(
+          var(--space-0),
+          3fr
+        );
       align-items: start;
     }
 

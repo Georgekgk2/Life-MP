@@ -164,8 +164,13 @@ describe("release schema expectations", () => {
     const start = script.indexOf(`\n${name}() {`);
     return script.slice(start, script.indexOf("\n}\n", start));
   };
-  const expected = (name: string, probe: string) =>
-    Number(section(name).match(new RegExp(`\\$\\(${probe}\\)" = (\\d+)`))?.[1]);
+  const expected = (name: string, probe: string) => {
+    const value = section(name).match(
+      new RegExp(`\\$\\(${probe}\\)" = (\\d+)`),
+    )?.[1];
+    if (!value) throw new Error(`${name} has no expected value for ${probe}`);
+    return Number(value);
+  };
 
   it("starts from the schema left by the previous release", () => {
     const list = readFileSync(SCRIPT, "utf8").match(

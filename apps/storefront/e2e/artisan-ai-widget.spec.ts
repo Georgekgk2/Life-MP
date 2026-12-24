@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openCabinetSection } from "./helpers/cabinet";
 
 const LISTING_ID = "lst_widget_1";
 const LISTING_TITLE = "Глечик «Роса»";
@@ -191,6 +192,7 @@ async function openCabinet(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Майстерня «Глина та Світло»" }),
   ).toBeVisible();
+  await openCabinetSection(page, "Позиції");
   await expect(
     page.getByRole("heading", { name: LISTING_TITLE }),
   ).toBeVisible();
@@ -225,7 +227,8 @@ test.describe("Artisan AI coach widget", () => {
       for (const link of await links.all()) {
         const box = await link.boundingBox();
         if (!box || !launcherBox) throw new Error("Missing bounding box");
-        expect(box.x + box.width).toBeLessThanOrEqual(launcherBox.x);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(launcherBox.y + launcherBox.height).toBeLessThanOrEqual(box.y);
       }
     }
   });

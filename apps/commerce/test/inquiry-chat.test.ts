@@ -901,7 +901,9 @@ describe("inquiry routes and flag behaviour", () => {
     expect(sent[0].text).toContain("buyer@example.ua");
     expect(sent[0].text).toContain(inquiryBody.message);
     expect(sent[0].text).toContain("Ви можете відповісти в кабінеті майстра");
-    expect(sent[0].text).toContain("https://life-mp.pp.ua/artisan/cabinet");
+    expect(sent[0].text).toContain(
+      "https://life-mp.pp.ua/artisan/cabinet#inquiries",
+    );
     expect(JSON.stringify(sent[0])).not.toContain(fakeToken);
     // Buyer gets the saved-dialogue link with the token in the fragment.
     expect(sent[1].text).toContain(`/inquiry#t=${fakeToken}`);

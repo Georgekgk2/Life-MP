@@ -4005,18 +4005,6 @@
     text-transform: uppercase;
   }
 
-  .artisan-cabinet__lead {
-    color: var(--color-ink-subtle);
-    font-size: var(--text-md);
-    line-height: var(--leading-relaxed);
-  }
-
-  .artisan-cabinet__header-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-
   .artisan-cabinet__state-card {
     display: grid;
     gap: var(--space-4);
@@ -6453,15 +6441,6 @@
   }
 
   /* Artisan Cabinet Tabs & Inquiries Panel */
-  .artisan-cabinet__tab-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-bottom: var(--space-6);
-    padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--color-border);
-  }
-
   .artisan-cabinet__unread-badge,
   .artisan-inquiries__unread-badge {
     display: inline-flex;

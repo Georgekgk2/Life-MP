@@ -418,7 +418,7 @@ export async function notifyPersistedInquiryCreated(
   const config = readArtisanEmailConfig();
   if (!config) return;
 
-  const cabinetUrl = `${config.storefrontUrl}/artisan/cabinet`;
+  const cabinetUrl = `${config.storefrontUrl}/artisan/cabinet#inquiries`;
   const threadUrl = `${config.storefrontUrl}/inquiry#t=${input.rawToken}`;
   const mails: Promise<unknown>[] = [];
 
@@ -486,7 +486,7 @@ export async function notifyArtisanOfBuyerReply(
   if (!config) return;
   try {
     const emails = await listVendorMemberEmails(container, input.vendorId);
-    const cabinetUrl = `${config.storefrontUrl}/artisan/cabinet`;
+    const cabinetUrl = `${config.storefrontUrl}/artisan/cabinet#inquiries`;
     const idempotencyKey = `inquiry-msg/${input.inquiryId}/vendor/${utcHourBucket()}`;
     await deliverBestEffort(
       "inquiry-buyer-reply",

@@ -48,7 +48,7 @@ export function ArtisanListingFilters({
             onClick={() => onChange({ ...filters, type: option.value })}
             type="button"
           >
-            {option.label}
+            {option.label}{" "}
             <span className={styles["count"]}>
               {
                 filterArtisanListings(statusFilteredListings, {

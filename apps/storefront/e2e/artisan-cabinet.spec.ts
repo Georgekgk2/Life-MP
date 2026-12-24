@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openCabinetSection } from "./helpers/cabinet";
 
 type MockListing = {
   id: string;
@@ -442,6 +443,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
       }),
     ).toBeVisible();
 
+    await openCabinetSection(page, "Профіль");
     const settings = page.getByText("Налаштування ШІ-помічника");
     await settings.click();
     const visibleToggle = page.getByRole("checkbox", {
@@ -454,21 +456,22 @@ test.describe("Real Artisan Cabinet E2E", () => {
 
     await visibleToggle.uncheck();
     await expect(page.getByRole("status")).toContainText("збережено");
+    await openCabinetSection(page, "Профіль");
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
     await expect(page.locator("#artisan-ai-assistant-profile")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Перейти до ШІ-помічника" }),
     ).toHaveCount(0);
 
+    // The page reopens in the section that was on the screen.
     await page.reload();
-    await expect(
-      page.getByRole("heading", { name: "Огляд майстерні" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Вийти" })).toBeVisible();
     await page.getByText("Налаштування ШІ-помічника").click();
     await expect(visibleToggle).not.toBeChecked();
 
     await visibleToggle.check();
     await expect(page.getByRole("status")).toContainText("збережено");
+    await openCabinetSection(page, "Позиції");
     await page.getByRole("button", { name: "Додати позицію" }).click();
     await expect(
       page.getByRole("button", { name: "Перейти до ШІ-помічника" }),
@@ -545,7 +548,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
       page.getByRole("heading", { name: "Майстерня «Глина та Світло»" }),
     ).toBeVisible();
     await expect(
-      page.getByText("Додайте перший виріб або послугу"),
+      page.getByRole("heading", { name: "Додайте перший виріб або послугу" }),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
     expect(backend.getRegisterPayloads()[0]).not.toHaveProperty("invite_code");
@@ -564,6 +567,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     expect(serializedStorage).not.toContain("life_artisan_reg_token");
 
     // 4. Edit profile via PATCH /artisan/api/profile
+    await openCabinetSection(page, "Профіль");
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
     await page
       .getByRole("textbox", { name: "Опис майстерні" })
@@ -644,6 +648,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
       "Профіль майстерні успішно оновлено",
     );
     await expect(page.getByText(/Івано-Франківськ/)).toBeVisible();
+    await openCabinetSection(page, "Профіль");
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
     const preferred = page.getByLabel("Основний спосіб зв’язку");
     await expect(preferred).toHaveValue("telegram");
@@ -656,6 +661,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     ).toBeVisible();
 
     // 5. Create a product draft
+    await openCabinetSection(page, "Позиції");
     await page.getByRole("button", { name: "Додати позицію" }).click();
     await page.getByLabel(/Назва виробу/).fill("Керамічний глечик «Роса»");
     await page.getByLabel(/Категорія/).selectOption("keramika-i-posud");
@@ -903,6 +909,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     );
 
     // 10. Logout -> redirects to /artisan/login
+    await openCabinetSection(page, "Профіль");
     await page.getByRole("button", { name: "Вийти" }).click();
     await expect(page).toHaveURL("/artisan/login");
     await expectNoHorizontalOverflow(page);
@@ -1083,6 +1090,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Електронна пошта/).fill("photo-edit@craft.ua");
     await page.getByLabel(/Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await openCabinetSection(page, "Позиції");
 
     await page
       .getByRole("button", { name: "Редагувати: Свічник із фото" })
@@ -1211,6 +1219,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Електронна пошта/).fill("approved-photos@craft.ua");
     await page.getByLabel(/Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await openCabinetSection(page, "Позиції");
 
     await expect(page.getByText("Схвалено", { exact: true })).toBeVisible();
     await page
@@ -1302,6 +1311,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Електронна пошта/).fill("approved-editor@craft.ua");
     await page.getByLabel(/Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await openCabinetSection(page, "Позиції");
 
     await expect(page.getByText("Схвалено", { exact: true })).toBeVisible();
     await page
@@ -1367,6 +1377,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Електронна пошта/).fill("variants@craft.ua");
     await page.getByLabel(/Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Увійти в кабінет" }).click();
+    await openCabinetSection(page, "Позиції");
 
     const variants = page.getByRole("list", { name: "Варіанти та ціни" });
     await expect(variants.getByRole("listitem")).toHaveCount(2);
@@ -1503,6 +1514,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await page.getByLabel(/Пароль/).fill("StrongPassword123!");
     await page.getByRole("button", { name: "Увійти в кабінет" }).click();
     await expect(page).toHaveURL("/artisan/cabinet");
+    await openCabinetSection(page, "Позиції");
 
     // 1. Approved listing has «Редагувати» and «Видалити» buttons
     await expect(
@@ -1578,6 +1590,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     await backend.registerRoutes();
 
     await loginToArtisanCabinet(page, "profile-ai@craft.ua");
+    await openCabinetSection(page, "Профіль");
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
 
     const assistant = page.locator(".artisan-assistant");
@@ -1623,6 +1636,7 @@ test.describe("Real Artisan Cabinet E2E", () => {
     const backend = setupMockArtisanBackend(page, false, true);
     await backend.registerRoutes();
     await loginToArtisanCabinet(page, "assistant-stale-retry@craft.ua");
+    await openCabinetSection(page, "Профіль");
     await page.getByRole("button", { name: "Редагувати профіль" }).click();
 
     const assistant = page.locator("#artisan-ai-assistant-profile");

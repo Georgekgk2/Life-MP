@@ -7,12 +7,12 @@ umask 077
 OPERATION=${1:?operation required}
 CANDIDATE_BASE64=${2:?approved Compose required}
 DIR=/opt/life-mp/current/deploy
-STATE=/var/backups/life-mp/demo-ae174cc
+STATE=/var/backups/life-mp/demo-3e459ee
 # Credential checksum anchors live outside backup rotation and must never be
 # deleted by housekeeping; rotating them away would break discovery/promote/verify/rollback.
 CREDENTIAL_ANCHORS=/var/backups/life-mp/credential-anchors
-COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:0c317b7ff6e9c8e621600e553deb52eeb13485c21e787bfa29b35be288d281ff
-STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:a0c30b53565da04eaa11ccc9966a7b131f5af55374111cdcc8e990a2204296a0
+COMMERCE=ghcr.io/georgekgk2/life-commerce@sha256:e150bd4917bc9f750c41e274068db31b3824f4d44f653a7df5bbd1a0b1e0a876
+STOREFRONT=ghcr.io/georgekgk2/life-storefront@sha256:4a9763a663f7aadbe9454ea280d8ba5018af27d8ff0967a9ff1756d89f9f5ed2
 case "$OPERATION" in discovery|promote|verify|rollback) ;; *) exit 2 ;; esac
 exec </dev/null
 unset TOKENHARBOR_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GEMINI_FALLBACK_API_KEY OPENAI_ASSISTANT_ENABLED OPENAI_MODERATION_SHADOW_ENABLED OPENAI_DAILY_TOKEN_LIMIT AI_DRAFT_PROVIDER OPENAI_DRAFT_REASONING IMAGE_MODERATION_ENABLED IMAGE_GENERATION_ENABLED IMAGE_GEN_DAILY_LIMIT IMAGE_GEN_VENDOR_DAILY_LIMIT CLOUDFLARE_AI_ACCOUNTS CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_AI_TOKEN CLOUDFLARE_AI_ACCOUNT_1_ID CLOUDFLARE_AI_ACCOUNT_1_TOKEN CLOUDFLARE_AI_ACCOUNT_2_ID CLOUDFLARE_AI_ACCOUNT_2_TOKEN CLOUDFLARE_AI_ACCOUNT_3_ID CLOUDFLARE_AI_ACCOUNT_3_TOKEN CLOUDFLARE_AI_ACCOUNT_4_ID CLOUDFLARE_AI_ACCOUNT_4_TOKEN INQUIRY_CHAT_ENABLED SERVICE_REVIEWS_ENABLED PUBLIC_AI_ASSISTANT_ENABLED
@@ -167,7 +167,7 @@ archived_inquiries_missing_archive_time() {
 # Declare the migrations this grant introduces as "Name|sha256" entries. The list MAY be empty
 # (release without schema change). Preflight requires the pending set (candidate image minus
 # mikro_orm_migrations) to equal this list exactly, in any order.
-EXPECTED_MIGRATIONS=("Migration20261220100000|956220c4143fc81b2a1686416818d07d5c03722d8ffbe8be426cc91c6081253b")
+EXPECTED_MIGRATIONS=()
 MIGRATION_SOURCE=/app/apps/commerce/src/modules/marketplace/migrations
 MIGRATION_RUNNER="life-mp-migrate-${STATE##*demo-}"
 expected_names() {
@@ -230,10 +230,10 @@ migration_preflight() {
     test "$(candidate_image_file sha256sum "$MIGRATION_SOURCE/$name.ts" | awk '{print $1}')" = "$expected_sha" || return 1
   done
   test "$(schema_column)" = 'jsonb:YES' || return 1
-  test "$(migration_journal_count)" = 197 || return 1
-  test "$(inquiry_privacy_columns)" = 0 || return 1
-  test "$(application_privacy_columns)" = 0 || return 1
-  test "$(privacy_retention_index)" = 0 || return 1
+  test "$(migration_journal_count)" = 198 || return 1
+  test "$(inquiry_privacy_columns)" = 2 || return 1
+  test "$(application_privacy_columns)" = 2 || return 1
+  test "$(privacy_retention_index)" = 1 || return 1
   test "$(migration_recorded Migration20261214180000)" = 1 || return 1
   listed=$(candidate_image_file ls -1 "$MIGRATION_SOURCE") || return 1
   applied=$(psql_scalar <<< "SELECT name FROM mikro_orm_migrations") || return 1
@@ -263,8 +263,7 @@ verify_migration_result() {
   read -r -a before < "$STATE/migration.before.txt" || return 1
   read -r -a after <<< "$(migration_counts)" || return 1
   test "${#before[@]}" = 4 && test "${#after[@]}" = 4 || return 1
-  test "${before[0]}" = 197 || return 1
-  test "${after[0]}" = 198 || return 1
+  test "${after[0]}" = "$(( before[0] + ${#EXPECTED_MIGRATIONS[@]} ))" || return 1
   test "${after[1]}" = "${before[1]}" && test "${after[2]}" = "${before[2]}" || return 1
   # after[3] (catalog_listing rows) is evidence only.
   printf '%s\n' "${after[*]}" > "$STATE/migration.after.txt" || return 1

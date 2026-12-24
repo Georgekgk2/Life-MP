@@ -157,3 +157,38 @@ describe("release migration command", () => {
     expect(commands[0]).not.toContain("--all-or-nothing");
   });
 });
+
+describe("release schema expectations", () => {
+  const section = (name: string) => {
+    const script = readFileSync(SCRIPT, "utf8");
+    const start = script.indexOf(`\n${name}() {`);
+    return script.slice(start, script.indexOf("\n}\n", start));
+  };
+  const expected = (name: string, probe: string) => {
+    const value = section(name).match(
+      new RegExp(`\\$\\(${probe}\\)" = (\\d+)`),
+    )?.[1];
+    if (!value) throw new Error(`${name} has no expected value for ${probe}`);
+    return Number(value);
+  };
+
+  it("starts from the schema left by the previous release", () => {
+    const list = readFileSync(SCRIPT, "utf8").match(
+      /^EXPECTED_MIGRATIONS=\((.*)\)$/m,
+    )?.[1];
+    expect(list).toBeDefined();
+    const added = (list?.match(/Migration\d{14}\|/g) ?? []).length;
+    expect(
+      expected("migration_preflight", "migration_journal_count") + added,
+    ).toBe(expected("verify_schema", "migration_journal_count"));
+    if (added > 0) return;
+    // Without a migration the schema before and after the release is the same.
+    for (const probe of [
+      "inquiry_privacy_columns",
+      "application_privacy_columns",
+    ])
+      expect(expected("migration_preflight", probe)).toBe(
+        expected("verify_schema", probe),
+      );
+  });
+});

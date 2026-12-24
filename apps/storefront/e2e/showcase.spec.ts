@@ -993,4 +993,31 @@ test.describe("public showcase", () => {
     );
     expect(media.status()).toBe(404);
   });
+
+  test("footer columns do not overlap at tablet widths", async ({ page }) => {
+    await page.goto("/");
+    const brandLocator = page.locator(".site-footer__brand");
+    const navigationLocator = page.locator(".site-footer__navigation");
+
+    for (const width of [824, 1024, 1100]) {
+      await page.setViewportSize({ width, height: 900 });
+      const bounds = await Promise.all([
+        brandLocator.boundingBox(),
+        navigationLocator.boundingBox(),
+      ]);
+
+      const [brandBounds, navigationBounds] = bounds;
+      if (brandBounds === null || navigationBounds === null) {
+        throw new Error(`Footer elements are not visible at ${width}px.`);
+      }
+
+      expect(brandBounds.width).toBeGreaterThan(96);
+      const separatedHorizontally =
+        brandBounds.x + brandBounds.width <= navigationBounds.x;
+      const separatedVertically =
+        brandBounds.y + brandBounds.height <= navigationBounds.y;
+
+      expect(separatedHorizontally || separatedVertically).toBe(true);
+    }
+  });
 });

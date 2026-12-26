@@ -207,7 +207,7 @@ export function toBuyerInquirySummary(
   return {
     id: row["id"] ?? null,
     listing_id: row["listing_id"] ?? null,
-    listing_title: listingTitle ?? stringOrNull(row["listing_title"]),
+    listing_title: listingTitle,
     vendor_name: vendorName ?? stringOrNull(row["vendor_name"]),
     status: row["status"] ?? null,
     quote_label: stringOrNull(row["quote_label"]),
@@ -260,10 +260,8 @@ export function toBuyerInquiryThread(
   return {
     id: inquiry["id"] ?? null,
     listing_id: inquiry["listing_id"] ?? null,
-    listing_title: listingTitleOf(listingInfo, inquiry["listing_title"]),
-    listing_type: listingInfo
-      ? stringOrNull(listingInfo.listing_type)
-      : stringOrNull(inquiry["listing_type"]),
+    listing_title: listingTitleOf(listingInfo),
+    listing_type: stringOrNull(listingInfo?.listing_type),
     vendor_name: listingInfo
       ? stringOrNull(listingInfo.vendor_name ?? listingInfo.name)
       : stringOrNull(inquiry["vendor_name"]),

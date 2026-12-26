@@ -358,7 +358,9 @@ function handlerFor(options: {
       return row["vendor_id"] === params[1] ? [row] : [];
     }
     if (query.includes('FROM "catalog_listing"')) {
-      return [{ ...listingInfo }];
+      return [
+        { ...listingInfo, listing_state: "approved", listing_deleted_at: null },
+      ];
     }
     // Reload-by-id after create: no persisted row registered here, so the
     // service falls back to the (timestamp-bearing) mock create return.
@@ -625,6 +627,40 @@ describe("MarketplaceModuleService inquiry chat", () => {
         archived.tx,
       ),
     ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("provides the approved title to the buyer completion email", async () => {
+    const original = handlerFor({ row: inquiryRow({ status: "in_progress" }) });
+    const { service, tx } = buildService((query, params) =>
+      query.includes('FROM "catalog_listing"')
+        ? [
+            {
+              ...listingInfo,
+              listing_title: "Чернетка B",
+              listing_state: "draft",
+              listing_deleted_at: null,
+              listing_approved_snapshot: {
+                title: "Погоджена A",
+                listing_type: "product",
+                media: [],
+              },
+            },
+          ]
+        : original(query, params),
+    );
+    const result = await internals(service).updateVendorInquiryStatus_(
+      {
+        vendorId: "vnd_1",
+        actorId: "m",
+        inquiryId: "inq_1",
+        status: "completed",
+      },
+      tx,
+    );
+    expect(result).toMatchObject({
+      inquiry: { listing_title: "Чернетка B" },
+      completed_transition: { listing_title: "Погоджена A" },
+    });
   });
 
   it("updateVendorInquiryStatus audits only inquiry id and from/to", async () => {

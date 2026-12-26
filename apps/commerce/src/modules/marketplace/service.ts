@@ -126,6 +126,33 @@ import type {
   VendorInquiryThreadInput,
 } from "../../types/service-types.js";
 
+function buyerInquiryListingInfo(listing: Record<string, unknown> | null) {
+  if (!listing) return null;
+  const state = listing["listing_state"];
+  const isPresent = listing["listing_deleted_at"] == null;
+  const currentIsApproved = isPresent && state === "approved";
+  const publicSnapshot =
+    isPresent &&
+    (state === "draft" ||
+      state === "changes_requested" ||
+      state === "submitted" ||
+      state === "under_review")
+      ? parseApprovedListingSnapshot(listing["listing_approved_snapshot"])
+      : null;
+  const title = currentIsApproved
+    ? listing["listing_title"]
+    : publicSnapshot?.["title"];
+  const type = currentIsApproved
+    ? listing["listing_type"]
+    : publicSnapshot?.["listing_type"];
+  return {
+    listing_title:
+      typeof title === "string" && title.trim() !== "" ? title : null,
+    listing_type: type === "product" || type === "service" ? type : null,
+    vendor_name: listing["vendor_name"],
+  };
+}
+
 class MarketplaceModuleService extends MedusaService({
   Vendor,
   VendorMember,
@@ -2014,8 +2041,8 @@ class MarketplaceModuleService extends MedusaService({
 
   /**
    * A dialogue outlives its listing: once the artisan deletes the listing, both
-   * sides still need its title and the artisan's name (the inquiry lists already
-   * show them). Service reviews must keep the default, which hides deleted rows.
+   * sides still need the artisan's name. Buyer responses project approved fields
+   * separately. Service reviews use the default, which hides deleted rows.
    */
   protected async fetchInquiryListingInfo(
     manager: EntityManager,
@@ -2026,6 +2053,9 @@ class MarketplaceModuleService extends MedusaService({
     const [row] = await manager.execute<Record<string, unknown>[]>(
       `SELECT listing."title" AS "listing_title",
               listing."listing_type" AS "listing_type",
+              listing."state" AS "listing_state",
+              listing."approved_snapshot" AS "listing_approved_snapshot",
+              listing."deleted_at" AS "listing_deleted_at",
               vendor."name" AS "vendor_name"
        FROM "catalog_listing" AS listing
        LEFT JOIN "vendor" AS vendor ON vendor."id" = listing."vendor_id"
@@ -2497,11 +2527,7 @@ class MarketplaceModuleService extends MedusaService({
                 ? row["buyer_contact_value"]
                 : null,
             listing_title:
-              typeof listingInfo?.["listing_title"] === "string"
-                ? listingInfo["listing_title"]
-                : typeof listingInfo?.["title"] === "string"
-                  ? listingInfo["title"]
-                  : null,
+              buyerInquiryListingInfo(listingInfo)?.listing_title ?? null,
           }
         : null,
     };
@@ -2567,7 +2593,7 @@ class MarketplaceModuleService extends MedusaService({
     );
     const thread = toBuyerInquiryThread(
       { ...row, buyer_last_read_at: now },
-      listingInfo,
+      buyerInquiryListingInfo(listingInfo),
       messages,
     );
     if (isServiceReviewsEnabled()) {
@@ -2703,6 +2729,10 @@ class MarketplaceModuleService extends MedusaService({
     const rows = await manager.execute<Record<string, unknown>[]>(
       `SELECT inquiry.*,
               listing."title" AS "listing_title",
+              listing."listing_type" AS "listing_type",
+              listing."state" AS "listing_state",
+              listing."approved_snapshot" AS "listing_approved_snapshot",
+              listing."deleted_at" AS "listing_deleted_at",
               vendor."name" AS "vendor_name",
               (
                 SELECT message."body" FROM "inquiry_message" AS message
@@ -2753,9 +2783,7 @@ class MarketplaceModuleService extends MedusaService({
       inquiries: page.map((row) =>
         toBuyerInquirySummary(
           row,
-          typeof row["listing_title"] === "string"
-            ? row["listing_title"]
-            : null,
+          buyerInquiryListingInfo(row)?.listing_title ?? null,
           typeof row["vendor_name"] === "string" ? row["vendor_name"] : null,
           typeof row["latest_message_body"] === "string"
             ? row["latest_message_body"].slice(0, 120)
@@ -2809,7 +2837,7 @@ class MarketplaceModuleService extends MedusaService({
     );
     const thread = toBuyerInquiryThread(
       { ...row, buyer_last_read_at: now },
-      listingInfo,
+      buyerInquiryListingInfo(listingInfo),
       messages,
     );
     if (isServiceReviewsEnabled()) {

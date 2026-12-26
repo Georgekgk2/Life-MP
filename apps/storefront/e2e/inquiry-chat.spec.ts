@@ -769,3 +769,291 @@ test.describe("Buyer ↔ Artisan Inquiry Chat & Vendor Cabinet Panel", () => {
     expect(threadAttempts).toBe(3);
   });
 });
+
+const raceTimestamp = "2026-12-14T10:00:00Z";
+const replyForA = "Синтетична відповідь покупцю A";
+
+async function installInquiryRaceMock(
+  page: Page,
+  operation: "reply" | "completed" | "archived",
+  responseLost = false,
+) {
+  const responses = ["a", "b"].map((id) => ({
+    id,
+    listing_id: "lst_cup",
+    listing_title: mockListing.title,
+    buyer_name: `Покупець ${id.toUpperCase()}`,
+    buyer_contact_channel: "email",
+    buyer_contact_value: `${id}@example.com`,
+    quote_label: null,
+    quote_price_uah: null,
+    status: "new",
+    completed_at: null as string | null,
+    last_message_at: raceTimestamp,
+    latest_message_preview: null as string | null,
+    unread_count: 0,
+    created_at: raceTimestamp,
+    messages: [] as Array<Record<string, string>>,
+  }));
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let aReads = 0;
+  const writes: Array<{ id: string; body: unknown }> = [];
+
+  await page.route("**/artisan/api/profile", (route) =>
+    route.fulfill({ json: mockProfile }),
+  );
+  await page.route("**/artisan/api/listings", (route) =>
+    route.fulfill({ json: { listings: [mockListing] } }),
+  );
+  await page.route("**/artisan/api/inquiries", (route) =>
+    route.fulfill({ json: { chat_enabled: true, inquiries: responses } }),
+  );
+  await page.route(/\/artisan\/api\/inquiries\/[ab]$/, (route) => {
+    const inquiry = responses.find((item) =>
+      route.request().url().endsWith(`/${item.id}`),
+    )!;
+    if (inquiry.id === "a") aReads++;
+    return route.fulfill({ json: inquiry });
+  });
+  await page.route(
+    /\/artisan\/api\/inquiries\/[ab]\/(messages|status)$/,
+    async (route) => {
+      const id = route.request().url().split("/").at(-2)!;
+      const body = route.request().postDataJSON();
+      writes.push({ id, body });
+      started.resolve();
+      await release.promise;
+      const inquiry = responses.find((item) => item.id === id)!;
+      if (operation === "reply") {
+        const message = {
+          id: "reply-1",
+          inquiry_id: id,
+          sender: "vendor",
+          body: (body as { body: string }).body,
+          created_at: raceTimestamp,
+        };
+        inquiry.messages.push(message);
+        inquiry.latest_message_preview = message.body;
+        inquiry.status = "in_progress";
+        if (responseLost) return route.abort();
+        return route.fulfill({ json: { message, status: inquiry.status } });
+      }
+      inquiry.status = operation;
+      inquiry.completed_at = operation === "completed" ? raceTimestamp : null;
+      if (responseLost) return route.abort();
+      return route.fulfill({ json: inquiry });
+    },
+  );
+  await page.goto("/artisan/cabinet");
+  await openCabinetSection(page, "Звернення");
+  return {
+    started: started.promise,
+    release: release.resolve,
+    writes,
+    aReads: () => aReads,
+  };
+}
+
+async function openRaceInquiry(page: Page, buyer: "A" | "B") {
+  await page.getByText(`Покупець ${buyer}`, { exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: `Покупець ${buyer}` }),
+  ).toBeVisible();
+}
+
+async function moveToInquiryList(page: Page) {
+  await page.getByRole("button", { name: /До списку звернень/ }).click();
+}
+
+for (const operation of ["reply", "completed", "archived"] as const) {
+  test(`delayed ${operation} for A leaves active inquiry B unchanged`, async ({
+    page,
+  }) => {
+    const mock = await installInquiryRaceMock(page, operation);
+    const reply = page.getByLabel("Відповідь покупцю");
+    const send = page.getByRole("button", { name: "Надіслати", exact: true });
+    const complete = page.getByRole("button", {
+      name: "Послугу надано",
+      exact: true,
+    });
+    await openRaceInquiry(page, "A");
+    if (operation === "reply") {
+      await reply.fill(replyForA);
+      await send.click();
+    } else if (operation === "completed") {
+      await complete.click();
+    } else {
+      await page.getByRole("button", { name: "В архів", exact: true }).click();
+      await page.getByRole("button", { name: "Так, в архів" }).click();
+    }
+    await mock.started;
+
+    try {
+      await moveToInquiryList(page);
+      await openRaceInquiry(page, "B");
+      await expect.soft(complete).toBeEnabled({ timeout: 800 });
+      await expect.soft(reply).toBeEnabled({ timeout: 800 });
+      if (await reply.isEnabled()) await reply.fill("Чернетка B");
+      const finished = page.waitForResponse((response) =>
+        /\/artisan\/api\/inquiries\/a\/(messages|status)$/.test(response.url()),
+      );
+      mock.release();
+      await (await finished).finished();
+      // Let the fetch continuation and its React update run before inspecting B.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect(
+        page.locator(".artisan-inquiries__status-badge-wrap"),
+      ).toHaveText("Нове");
+      await expect(page.getByText(replyForA, { exact: true })).toHaveCount(0);
+      await expect(reply).toHaveValue("Чернетка B");
+      expect(mock.writes).toEqual([
+        {
+          id: "a",
+          body:
+            operation === "reply" ? { body: replyForA } : { status: operation },
+        },
+      ]);
+    } finally {
+      mock.release();
+    }
+
+    await moveToInquiryList(page);
+    await openRaceInquiry(page, "A");
+    if (operation === "reply") {
+      await expect(page.getByText(replyForA, { exact: true })).toBeVisible();
+    } else {
+      await expect(
+        page.locator(".artisan-inquiries__status-badge-wrap"),
+      ).toHaveText(operation === "completed" ? "Послугу надано" : "В архіві");
+    }
+  });
+}
+
+test("reopening A during a reply with a lost response reconciles A without replay", async ({
+  page,
+}) => {
+  const mock = await installInquiryRaceMock(page, "reply", true);
+  const body = replyForA.repeat(6);
+  const reply = page.getByLabel("Відповідь покупцю");
+  const send = page.getByRole("button", { name: "Надіслати", exact: true });
+  await openRaceInquiry(page, "A");
+  await reply.fill(body);
+  await send.click();
+  await mock.started;
+
+  try {
+    await moveToInquiryList(page);
+    await openRaceInquiry(page, "B");
+    await reply.fill("Чернетка B");
+    await moveToInquiryList(page);
+    await page.getByText("Покупець A", { exact: true }).click();
+    await expect(page.getByText("Завантаження діалогу...")).toBeVisible();
+    expect(mock.aReads()).toBe(1);
+  } finally {
+    mock.release();
+  }
+
+  await expect(page.getByRole("heading", { name: "Покупець A" })).toBeVisible();
+  await expect(
+    page.locator(".artisan-inquiries__thread-view").getByRole("alert"),
+  ).toContainText("Не вдалося підтвердити надсилання");
+  await expect(page.locator(".artisan-msg__body")).toHaveText(body);
+  await expect(reply).toHaveValue(body);
+  expect(mock.writes).toEqual([{ id: "a", body: { body } }]);
+  expect(mock.aReads()).toBe(2);
+
+  await moveToInquiryList(page);
+  const aCard = page
+    .locator(".artisan-inquiries__card")
+    .filter({ hasText: "Покупець A" });
+  await expect(aCard.locator(".artisan-inquiries__card-preview")).toHaveText(
+    body.slice(0, 120),
+  );
+  await expect(aCard.locator(".inquiry-status-pill")).toHaveText("У роботі");
+  await openRaceInquiry(page, "B");
+  await expect(
+    page.locator(".artisan-inquiries__thread-view").getByRole("alert"),
+  ).toHaveCount(0);
+  await expect(reply).toHaveValue("Чернетка B");
+  await expect(page.locator(".artisan-msg__body")).toHaveCount(0);
+  expect(mock.writes).toHaveLength(1);
+});
+
+test("a reply failure that arrives while B is open stays with A", async ({
+  page,
+}) => {
+  const mock = await installInquiryRaceMock(page, "reply", true);
+  const reply = page.getByLabel("Відповідь покупцю");
+  await openRaceInquiry(page, "A");
+  await reply.fill(replyForA);
+  await page.getByRole("button", { name: "Надіслати", exact: true }).click();
+  await mock.started;
+
+  try {
+    await moveToInquiryList(page);
+    await openRaceInquiry(page, "B");
+    await reply.fill("Чернетка B");
+    const failed = page.waitForEvent("requestfailed", (request) =>
+      request.url().endsWith("/artisan/api/inquiries/a/messages"),
+    );
+    mock.release();
+    await failed;
+    await expect.poll(mock.aReads).toBe(1);
+    await expect(
+      page.locator(".artisan-inquiries__thread-view").getByRole("alert"),
+    ).toHaveCount(0);
+    await expect(reply).toHaveValue("Чернетка B");
+  } finally {
+    mock.release();
+  }
+
+  await moveToInquiryList(page);
+  await openRaceInquiry(page, "A");
+  await expect(
+    page.locator(".artisan-inquiries__thread-view").getByRole("alert"),
+  ).toContainText("Не вдалося підтвердити надсилання");
+  await expect(page.locator(".artisan-msg__body")).toHaveText(replyForA);
+  expect(mock.writes).toHaveLength(1);
+});
+
+test("a lost completion response updates the list filter after reopening A", async ({
+  page,
+}) => {
+  const mock = await installInquiryRaceMock(page, "completed", true);
+  await openRaceInquiry(page, "A");
+  await page
+    .getByRole("button", { name: "Послугу надано", exact: true })
+    .click();
+  await mock.started;
+
+  try {
+    await moveToInquiryList(page);
+    await openRaceInquiry(page, "B");
+    await moveToInquiryList(page);
+    await page.getByText("Покупець A", { exact: true }).click();
+    await expect(page.getByText("Завантаження діалогу...")).toBeVisible();
+  } finally {
+    mock.release();
+  }
+
+  await expect(
+    page.locator(".artisan-inquiries__status-badge-wrap"),
+  ).toHaveText("Послугу надано");
+  await expect(
+    page.locator(".artisan-inquiries__thread-view").getByRole("alert"),
+  ).toContainText("Не вдалося підтвердити зміну статусу");
+  await moveToInquiryList(page);
+  await page
+    .getByRole("group", { name: "Фільтр звернень за статусом" })
+    .getByRole("button", { name: /Послугу надано/ })
+    .click();
+  await expect(page.getByText("Покупець A", { exact: true })).toBeVisible();
+  await expect(page.getByText("Покупець B", { exact: true })).toHaveCount(0);
+  expect(mock.writes).toEqual([{ id: "a", body: { status: "completed" } }]);
+});

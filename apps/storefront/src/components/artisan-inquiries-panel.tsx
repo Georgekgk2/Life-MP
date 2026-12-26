@@ -12,7 +12,6 @@ import {
   type InquiryStatus,
   type VendorInquirySummary,
   type VendorInquiryThread,
-  type InquiryMessage,
 } from "@/lib/inquiry-api";
 
 const CHANNEL_LABELS: Record<string, string> = {
@@ -34,6 +33,8 @@ const STATUS_FILTERS: Array<{
   { value: "completed", label: "Послугу надано" },
   { value: "archived", label: "Архів" },
 ];
+
+const MESSAGE_PREVIEW_MAX_LENGTH = 120;
 
 function formatTimestamp(iso: string): string {
   try {
@@ -73,11 +74,13 @@ export function ArtisanInquiriesPanel({
   );
   const [isLoadingList, setIsLoadingList] = useState(true);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
-  const [replyBody, setReplyBody] = useState("");
+  const [pendingByInquiry, setPendingByInquiry] = useState<
+    Partial<Record<string, "reply" | "status">>
+  >({});
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [threadError, setThreadError] = useState<string | null>(null);
+  const [threadErrors, setThreadErrors] = useState<Record<string, string>>({});
+  const mutationsRef = useRef(new Map<string, Promise<void>>());
   const [threadLoadError, setThreadLoadError] = useState<string | null>(null);
   const [threadLoadErrorStatus, setThreadLoadErrorStatus] = useState<
     number | null
@@ -86,6 +89,11 @@ export function ArtisanInquiriesPanel({
   const threadRequestRef = useRef<symbol | null>(null);
   const listRequestRef = useRef<symbol | null>(null);
   const wasActiveRef = useRef(isActive);
+  const pendingMutation = selectedInquiryId
+    ? pendingByInquiry[selectedInquiryId]
+    : undefined;
+  const replyBody = (selectedInquiryId && replyDrafts[selectedInquiryId]) || "";
+  const threadError = selectedInquiryId && threadErrors[selectedInquiryId];
 
   // Load once for the cabinet badge, then refresh when the tab is reopened.
   const loadInquiries = useCallback(async () => {
@@ -138,21 +146,36 @@ export function ArtisanInquiriesPanel({
     setSelectedInquiryId(inquiryId);
     setActiveThread(null);
     setIsLoadingThread(true);
-    setThreadError(null);
     setThreadLoadError(null);
     setThreadLoadErrorStatus(null);
     setConfirmingArchive(false);
-    setReplyBody("");
 
     try {
+      const pending = mutationsRef.current.get(inquiryId);
+      if (pending) await pending;
+      if (threadRequestRef.current !== request) return;
       const thread = await fetchVendorInquiryThread(inquiryId);
       if (threadRequestRef.current !== request) return;
       listRequestRef.current = null;
       setIsLoadingList(false);
       setActiveThread(thread);
+      const latestMessagePreview = thread.messages
+        .at(-1)
+        ?.body.slice(0, MESSAGE_PREVIEW_MAX_LENGTH);
       setInquiries((prev) => {
         const next = prev.map((item) =>
-          item.id === inquiryId ? { ...item, unread_count: 0 } : item,
+          item.id === inquiryId
+            ? {
+                ...item,
+                status: thread.status,
+                completed_at: thread.completed_at,
+                last_message_at: thread.last_message_at,
+                // Keep the server's legacy preview when the thread has no messages.
+                latest_message_preview:
+                  latestMessagePreview ?? item.latest_message_preview,
+                unread_count: 0,
+              }
+            : item,
         );
         const totalUnread = next.reduce((sum, i) => sum + i.unread_count, 0);
         onUnreadCountChange?.(totalUnread);
@@ -177,113 +200,121 @@ export function ArtisanInquiriesPanel({
     threadRequestRef.current = null;
     setSelectedInquiryId(null);
     setActiveThread(null);
-    setThreadError(null);
     setThreadLoadError(null);
     setThreadLoadErrorStatus(null);
     setIsLoadingThread(false);
     setConfirmingArchive(false);
   }
 
-  // Artisan reply submit
-  async function handleReplySubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!selectedInquiryId || !replyBody.trim() || isSending) return;
+  async function mutateInquiry(
+    inquiryId: string,
+    kind: "reply" | "status",
+    apply: () => Promise<void>,
+  ) {
+    if (mutationsRef.current.has(inquiryId)) return;
+    const view = threadRequestRef.current;
+    const pending = Promise.resolve().then(async () => {
+      try {
+        await apply();
+      } catch (err: unknown) {
+        const ambiguous =
+          !(err instanceof InquiryApiError) ||
+          err.status === 0 ||
+          err.status >= 500;
+        const message = ambiguous
+          ? kind === "reply"
+            ? "Не вдалося підтвердити надсилання. Перевірте, чи є повідомлення в діалозі, перш ніж надсилати його повторно."
+            : "Не вдалося підтвердити зміну статусу. Перевірте поточний стан звернення."
+          : err.message;
+        setThreadErrors((prev) => ({ ...prev, [inquiryId]: message }));
 
-    setIsSending(true);
-    setThreadError(null);
+        if (ambiguous && threadRequestRef.current === view) {
+          // Re-read the thread after the mutation settles. Never repeat the write here.
+          void handleOpenThread(inquiryId);
+        }
+      }
+    });
+    mutationsRef.current.set(inquiryId, pending);
+    setPendingByInquiry((prev) => ({ ...prev, [inquiryId]: kind }));
+    setThreadErrors((prev) => ({ ...prev, [inquiryId]: "" }));
 
     try {
-      const result = await postVendorInquiryMessage(
-        selectedInquiryId,
-        replyBody.trim(),
-      );
-      setActiveThread((prev) => {
-        if (!prev) return null;
-        const exists = prev.messages.some((m) => m.id === result.message.id);
-        const newMessages: InquiryMessage[] = exists
-          ? prev.messages
-          : [...prev.messages, result.message];
-        return {
-          ...prev,
-          status: result.status,
-          messages: newMessages,
-          last_message_at: result.message.created_at,
-        };
-      });
-
-      // Update list summary as well
-      setInquiries((prev) =>
-        prev.map((item) =>
-          item.id === selectedInquiryId
-            ? {
-                ...item,
-                status: result.status,
-                last_message_at: result.message.created_at,
-                latest_message_preview: result.message.body,
-              }
-            : item,
-        ),
-      );
-
-      setReplyBody("");
-    } catch (err: unknown) {
-      if (err instanceof InquiryApiError) {
-        setThreadError(err.message);
-      } else {
-        setThreadError("Не вдалося надіслати відповідь.");
-      }
+      await pending;
     } finally {
-      setIsSending(false);
+      mutationsRef.current.delete(inquiryId);
+      setPendingByInquiry((prev) => ({ ...prev, [inquiryId]: undefined }));
     }
   }
 
-  // Status updates: «Послугу надано» (completed) or «В архів» (archived)
+  async function handleReplySubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const inquiryId = selectedInquiryId;
+    const body = replyBody.trim();
+    if (!inquiryId || !body) return;
+
+    await mutateInquiry(inquiryId, "reply", async () => {
+      const { message, status } = await postVendorInquiryMessage(
+        inquiryId,
+        body,
+      );
+      setActiveThread((prev) => {
+        if (prev?.id !== inquiryId) return prev;
+        return {
+          ...prev,
+          status,
+          messages: prev.messages.some((item) => item.id === message.id)
+            ? prev.messages
+            : [...prev.messages, message],
+          last_message_at: message.created_at,
+        };
+      });
+
+      applyInquirySummary(inquiryId, {
+        status,
+        last_message_at: message.created_at,
+        latest_message_preview: message.body.slice(
+          0,
+          MESSAGE_PREVIEW_MAX_LENGTH,
+        ),
+      });
+      setReplyDrafts((prev) => ({ ...prev, [inquiryId]: "" }));
+    });
+  }
+
   async function handleStatusChange(
     newStatus: "in_progress" | "completed" | "archived",
   ) {
-    if (!selectedInquiryId || isUpdatingStatus) return;
+    const inquiryId = selectedInquiryId;
+    if (!inquiryId) return;
+    const view = threadRequestRef.current;
 
-    setIsUpdatingStatus(true);
-    setThreadError(null);
-
-    try {
-      const result = await updateVendorInquiryStatus(
-        selectedInquiryId,
+    await mutateInquiry(inquiryId, "status", async () => {
+      const { status, completed_at } = await updateVendorInquiryStatus(
+        inquiryId,
         newStatus,
       );
+      const updates = { status, completed_at };
 
       setActiveThread((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: result.status,
-              completed_at: result.completed_at,
-            }
-          : null,
+        prev?.id === inquiryId ? { ...prev, ...updates } : prev,
       );
+      applyInquirySummary(inquiryId, updates);
+      if (threadRequestRef.current === view) setConfirmingArchive(false);
+    });
+  }
 
-      setInquiries((prev) =>
-        prev.map((item) =>
-          item.id === selectedInquiryId
-            ? {
-                ...item,
-                status: result.status,
-                completed_at: result.completed_at,
-              }
-            : item,
-        ),
-      );
-
-      setConfirmingArchive(false);
-    } catch (err: unknown) {
-      if (err instanceof InquiryApiError) {
-        setThreadError(err.message);
-      } else {
-        setThreadError("Не вдалося оновити статус звернення.");
-      }
-    } finally {
-      setIsUpdatingStatus(false);
-    }
+  function applyInquirySummary(
+    inquiryId: string,
+    updates: Partial<VendorInquirySummary>,
+  ) {
+    // A list response started before the write can report the old status.
+    listRequestRef.current = null;
+    setIsLoadingList(false);
+    setInquiries((prev) =>
+      prev.map((item) =>
+        item.id === inquiryId ? { ...item, ...updates } : item,
+      ),
+    );
   }
 
   // If chat is disabled, render nothing (graceful kill-switch)
@@ -437,7 +468,7 @@ export function ArtisanInquiriesPanel({
                       type="button"
                       className="button button--primary button--sm"
                       onClick={() => handleStatusChange("completed")}
-                      disabled={isUpdatingStatus}
+                      disabled={Boolean(pendingMutation)}
                     >
                       Послугу надано
                     </button>
@@ -448,7 +479,7 @@ export function ArtisanInquiriesPanel({
                       type="button"
                       className="button button--ghost button--sm"
                       onClick={() => setConfirmingArchive(true)}
-                      disabled={isUpdatingStatus}
+                      disabled={Boolean(pendingMutation)}
                     >
                       В архів
                     </button>
@@ -464,7 +495,7 @@ export function ArtisanInquiriesPanel({
                         type="button"
                         className="button button--danger button--sm"
                         onClick={() => handleStatusChange("archived")}
-                        disabled={isUpdatingStatus}
+                        disabled={Boolean(pendingMutation)}
                       >
                         Так, в архів
                       </button>
@@ -472,7 +503,7 @@ export function ArtisanInquiriesPanel({
                         type="button"
                         className="button button--secondary button--sm"
                         onClick={() => setConfirmingArchive(false)}
-                        disabled={isUpdatingStatus}
+                        disabled={Boolean(pendingMutation)}
                       >
                         Скасувати
                       </button>
@@ -559,19 +590,27 @@ export function ArtisanInquiriesPanel({
                       className="artisan-cabinet__control artisan-cabinet__textarea"
                       placeholder="Напишіть відповідь покупцю..."
                       value={replyBody}
-                      onChange={(e) => setReplyBody(e.target.value)}
+                      onChange={(e) => {
+                        const draft = e.target.value;
+                        setReplyDrafts((prev) => ({
+                          ...prev,
+                          [selectedInquiryId]: draft,
+                        }));
+                      }}
                       required
                       maxLength={2000}
-                      disabled={isSending}
+                      disabled={Boolean(pendingMutation)}
                     />
                   </div>
                   <div className="artisan-inquiries__reply-actions">
                     <button
                       type="submit"
                       className="button button--primary button--sm"
-                      disabled={isSending || !replyBody.trim()}
+                      disabled={Boolean(pendingMutation) || !replyBody.trim()}
                     >
-                      {isSending ? "Надсилаємо..." : "Надіслати"}
+                      {pendingMutation === "reply"
+                        ? "Надсилаємо..."
+                        : "Надіслати"}
                     </button>
                   </div>
                 </form>

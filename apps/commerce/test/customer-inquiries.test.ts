@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticate } from "@medusajs/medusa";
 import middlewares, {
@@ -49,6 +50,8 @@ function inquiryRow(overrides: Record<string, unknown> = {}) {
 const listingInfo = {
   listing_title: "Чашка",
   listing_type: "product",
+  listing_state: "approved",
+  listing_deleted_at: null,
   vendor_name: "Глина",
 };
 
@@ -150,7 +153,15 @@ function handlerFor(options: {
     }
     if (query.includes('FROM "catalog_listing"')) {
       const hidesDeleted = query.includes('listing."deleted_at" IS NULL');
-      return options.listingDeleted && hidesDeleted ? [] : [{ ...listingInfo }];
+      if (options.listingDeleted && hidesDeleted) return [];
+      return [
+        {
+          ...listingInfo,
+          ...(options.listingDeleted
+            ? { listing_state: "archived", listing_deleted_at: new Date(0) }
+            : {}),
+        },
+      ];
     }
     // Reload-by-id after create (serializeCreatedInquiryMessage): only the
     // persisted created row matches; absence exercises the fallback path.
@@ -269,8 +280,7 @@ describe("customer inquiry service: list/detail/post scoping", () => {
     const listRows = [
       {
         ...inquiryRow({ id: "inq_2" }),
-        listing_title: "Чашка",
-        vendor_name: "Глина",
+        ...listingInfo,
         latest_message_body: longBody,
         unread_count: 3,
       },
@@ -279,8 +289,7 @@ describe("customer inquiry service: list/detail/post scoping", () => {
           id: "inq_1",
           last_message_at: new Date("2026-12-14T09:00:00.000Z"),
         }),
-        listing_title: "Чашка",
-        vendor_name: "Глина",
+        ...listingInfo,
         latest_message_body: "Так, є.",
         unread_count: 0,
       },
@@ -338,6 +347,115 @@ describe("customer inquiry service: list/detail/post scoping", () => {
     expect(service.updateListingInquiries).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["approved", "Погоджена A", null, null, "Погоджена A", "product"],
+    [
+      "draft",
+      "Чернетка B",
+      { title: "Погоджена A", listing_type: "product", media: [] },
+      null,
+      "Погоджена A",
+      "product",
+    ],
+    [
+      "changes_requested",
+      "Чернетка B",
+      { title: "Погоджена A", listing_type: "product", media: [] },
+      null,
+      "Погоджена A",
+      "product",
+    ],
+    ["draft", "Чернетка B", { title: "Чернетка B" }, null, null, null],
+    ["rejected", "Відхилена B", null, null, null, null],
+    ["archived", "Чернетка B", null, "2026-12-14T11:00:00Z", null, null],
+    [
+      "approved",
+      "Погоджена C",
+      { title: "Погоджена A", listing_type: "product", media: [] },
+      null,
+      "Погоджена C",
+      "service",
+    ],
+  ] as const)(
+    "returns only a buyer-safe title and type in state %s (%s)",
+    async (state, title, snapshot, deletedAt, safeTitle, safeType) => {
+      const db = new DatabaseSync(":memory:");
+      try {
+        db.exec(`
+        CREATE TABLE catalog_listing (id TEXT PRIMARY KEY, vendor_id TEXT, title TEXT,
+          listing_type TEXT, state TEXT, approved_snapshot TEXT, deleted_at TEXT);
+        CREATE TABLE vendor (id TEXT PRIMARY KEY, name TEXT);
+        CREATE TABLE listing_inquiry (id TEXT PRIMARY KEY, listing_id TEXT,
+          vendor_id TEXT, customer_id TEXT, last_message_at TEXT,
+          buyer_last_read_at TEXT, deleted_at TEXT, listing_title TEXT);
+        CREATE TABLE inquiry_message (inquiry_id TEXT, sender TEXT, body TEXT,
+          created_at TEXT, deleted_at TEXT);
+        INSERT INTO vendor VALUES ('vnd_1', 'Глина');
+        INSERT INTO listing_inquiry VALUES ('inq_1', 'lst_1', 'vnd_1', 'cus_1',
+          '2026-12-14T10:00:00Z', NULL, NULL, 'Застаріла чернетка');
+      `);
+        db.prepare(
+          "INSERT INTO catalog_listing VALUES ('lst_1', 'vnd_1', ?, ?, ?, ?, ?)",
+        ).run(
+          title,
+          title === "Погоджена A" ? "product" : "service",
+          state,
+          snapshot ? JSON.stringify(snapshot) : null,
+          deletedAt,
+        );
+
+        const original = handlerFor({
+          row: inquiryRow({ listing_title: "Застаріла чернетка" }),
+        });
+        const { service, tx } = buildService((query, params) => {
+          if (
+            query.includes('"latest_message_body"') ||
+            query.includes('FROM "catalog_listing"')
+          ) {
+            // The ordinary SELECTs also run in SQLite once the PostgreSQL cast
+            // on the unread count is removed. The transactional writes are faked.
+            return db
+              .prepare(query.replace("COUNT(*)::int", "COUNT(*)"))
+              .all(...(params as (string | number)[]));
+          }
+          return original(query, params);
+        });
+        const buyer = internals(service);
+        const list = await buyer.listCustomerInquiries(
+          { customerId: "cus_1", limit: 10 },
+          tx,
+        );
+        const detail = await buyer.getCustomerInquiryThread_(
+          { customerId: "cus_1", inquiryId: "inq_1" },
+          tx,
+        );
+        const guest = await buyer.getBuyerInquiryThread_(
+          { rawToken: fakeToken },
+          tx,
+        );
+        expect({
+          list: list.inquiries[0],
+          detail,
+          guest,
+        }).toMatchObject({
+          list: { listing_title: safeTitle, vendor_name: "Глина" },
+          detail: {
+            listing_title: safeTitle,
+            listing_type: safeType,
+            vendor_name: "Глина",
+          },
+          guest: {
+            listing_title: safeTitle,
+            listing_type: safeType,
+            vendor_name: "Глина",
+          },
+        });
+      } finally {
+        db.close();
+      }
+    },
+  );
+
   it("detail for a NULL-customer (anonymous) thread is a uniform 404", async () => {
     const { service, tx } = buildService(
       handlerFor({ row: inquiryRow({ customer_id: null }) }),
@@ -350,11 +468,11 @@ describe("customer inquiry service: list/detail/post scoping", () => {
     ).rejects.toMatchObject({ statusCode: 404, code: "inquiry_not_found" });
   });
 
-  it("keeps the listing title and artisan name after the listing is deleted", async () => {
+  it("keeps the artisan name and hides the title after the listing is deleted", async () => {
     const { service, tx } = buildService(
       handlerFor({ row: inquiryRow(), listingDeleted: true }),
     );
-    const names = { listing_title: "Чашка", vendor_name: "Глина" };
+    const names = { listing_title: null, vendor_name: "Глина" };
     expect(
       await internals(service).getCustomerInquiryThread_(
         { customerId: "cus_1", inquiryId: "inq_1" },

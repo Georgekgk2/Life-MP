@@ -14,8 +14,8 @@
     "sha256": "3f7c97c472bb8044ef2c947bf1a6f5f3c63dad69248bbea7c950b5d3dd2e6a4c"
   },
   "scope_sha256": "17b3922fe00914d27f04f7491ccc77a8c2daf910fde03e316e784c47cb06d825",
-  "deployment_policy_sha256": "a0e2f88534b6876d7e15f18cf48141ee3f41797b7e45bf802826204d925f2f4c",
-  "client_sha256": "a2947c3e75694cb9c6d1ce130e739f85330374c291c8363f137fbec22bdf3cad",
+  "deployment_policy_sha256": "9724c5c1d9db9b16226216b10ef7bc8ed418e71884690de68a17552490c1c12a",
+  "client_sha256": "ee83fc2a4867ac136a537a5d12990853ef3c2fc966774da2485e23563157e215",
   "attempt": {
     "count": 1,
     "expires_after_seconds": 1800,
